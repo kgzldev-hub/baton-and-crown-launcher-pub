@@ -1,0 +1,566 @@
+class_name General
+# The generals of the player's divisions and corps in battle. He tells them what he wants, they see to it.
+# A corps is a dictionary in Battle.corps: n (name), chief, order, phase (march, stand, fight), post (where it stands or is going),
+# yaw, path (places still to come), aim (what it attacks), help (whom it supports). Only static functions, no drawing
+
+const ORDER := { # name, key, what the general does, how the plate says it
+	"attack": ["Attack", "Shift 4", "He marches up to the nearest enemy in good order and beats them. Or right click on an enemy to choose.", "Attacking"],
+	"left": ["Attack left", "Shift 5", "He goes round the left end of the enemy and falls on their flank.", "Going round the left"],
+	"right": ["Attack right", "Shift 6", "He goes round the right end of the enemy and falls on their flank.", "Going round the right"],
+	"hold": ["Hold", "Shift 7", "He holds this ground: the second line fills the gaps, the cavalry strikes back at whoever comes too close, nobody runs after a beaten enemy. Or right click on the ground, or drag, to choose the place.", "Holding"],
+	"support": ["Support", "Shift 8", "Then click on another corps. He stays close behind it and goes in where it is hard pressed.", "Supporting"],
+	"reserve": ["Reserve", "Shift 9", "He takes his men out of range behind the army and keeps them fresh.", "In reserve"],
+	"retire": ["Fall back", "Shift 0", "He draws back in order, about 180 metres.", "Falling back"]}
+const OWN := "You lead the infantry, he the rest"
+
+static func form(b: Battle, list: Array) -> void: # after the armies have taken their places
+	b.corps = []
+	for q in list: b.corps.append({"side": 0, "nat": b.nations[0], "n": q.n, "chief": q.get("chief", {}), "order": "hold", "phase": "stand", "path": [], "aim": Vector2.ZERO, "help": -1, "yaw": 0.0, "post": Vector2.ZERO, "men0": 0, "t": randf(), "told": {}, "fallen": false, "say": ""})
+	for u in b.units:
+		if u.side != 0 or u.ally or u.corps >= 100: continue
+		u.corps = b.brigs[u.brigade].get("c", -1) if u.brigade >= 0 and u.brigade < b.brigs.size() else -1
+		if u.corps >= b.corps.size(): u.corps = -1
+	b.mine = b.corps.size()
+	for k in b.corps.size(): settle(b, k)
+
+static func add(b: Battle, side: int, name_: String, nat: String, chief: Dictionary, own: Array) -> void: # a corps he cannot command: the enemy's, or an ally's
+	b.corps.append({"n": name_, "chief": chief, "side": side, "nat": nat, "order": "hold", "phase": "stand", "path": [], "aim": Vector2.ZERO, "help": -1, "yaw": 0.0 if side == 0 else PI, "post": Vector2.ZERO, "men0": 0, "t": randf(), "told": {}, "fallen": false, "say": ""})
+	for u in own: u.corps = b.corps.size() - 1
+	settle(b, b.corps.size() - 1)
+
+static func settle(b: Battle, k: int) -> void:
+	var c: Dictionary = b.corps[k]
+	var own := of(b, k)
+	if own.is_empty():
+		c.fallen = true
+		return
+	c.post = middle(own)
+	c.horse = not own.any(func(u): return u.d.k == "inf")
+	for u in own:
+		u.slot = (u.pos2() - c.post).rotated(c.yaw)
+		u.led = true
+		c.men0 += u.men
+
+static func of(b: Battle, k: int) -> Array: # who still obeys
+	return b.units.filter(func(u): return u.corps == k and u.state == "ready" and u.men > 0)
+
+static func middle(l: Array) -> Vector2:
+	var s := Vector2.ZERO
+	var n := 0.0
+	if l.any(func(u): return not (u.posted or u.staying)): l = l.filter(func(u): return not (u.posted or u.staying)) # guns that stand apart do not count
+	for u in l:
+		s += u.centre() * u.men
+		n += u.men
+	return s / maxf(1.0, n)
+
+static func skill(c: Dictionary) -> float: # 0 to 1
+	if c.chief.get("deputy", false): return 0.2
+	if not c.chief.has("t"): return 0.5 # a man of the other side of whom we know only the name
+	return clampf(float(Staff.his(c.chief).tact) / 80.0, 0.15, 1.0) if not c.chief.is_empty() else 0.1
+
+static func leads(b: Battle, u: Battalion) -> bool:
+	return u.led and u.corps >= 0 and u.corps < b.corps.size()
+
+static func mass(b: Battle, from: Vector2, far := 1e9, wide := 260.0, side := 0) -> Dictionary: # the body of enemies nearest to a place
+	var best: Battalion = null
+	for e in b.units:
+		if e.side == side or not e.alive() or not e.seen: continue
+		var l := from.distance_to(e.centre())
+		if l < far:
+			far = l
+			best = e
+	if best == null: return {}
+	var near := b.units.filter(func(e): return e.side != side and e.alive() and e.seen and e.centre().distance_to(best.centre()) < wide)
+	return {"at": middle(near), "all": near, "first": best}
+
+static func sees(b: Battle, u: Battalion) -> bool: # has this battery a good place: enemies in range and nobody in the way?
+	if u.left or u.towed or u.order != "none" or not u.fighting.is_empty(): return false
+	for e in b.units:
+		if e.side != u.side and e.alive() and e.seen and e.state != "rout" and u.gap_to(e) < u.d.far * 0.8 and not b.gun_masked(u, e): return true
+	return false
+
+static func detach(b: Battle, l: Array, out: bool) -> void: # batteries out of their corps, or back into it
+	for u in l:
+		if u.d.k != "art" or u.corps < 0 or u.corps >= b.corps.size(): continue
+		u.posted = out
+		u.staying = false
+		u.led = not out
+		if not out: u.remove_meta("sight")
+
+static func line_out(b: Battle, k: int, from: Vector2, to: Vector2) -> Dictionary: # where everybody stands when a corps is drawn out along a line
+	var along := (to - from).normalized()
+	var yaw := atan2(along.y, -along.x)
+	var ahead := Vector2(sin(yaw), cos(yaw))
+	var mid := (from + to) * 0.5
+	var foot := []
+	var light := []
+	var horse := []
+	var guns := []
+	for u in of(b, k):
+		if u.posted or u.staying: continue
+		(guns if u.d.k == "art" else horse if u.is_cav() else light if u.d.get("light", false) else foot).append(u)
+	if foot.is_empty():
+		foot = light
+		light = []
+	if foot.is_empty():
+		foot = horse
+		horse = []
+	var near := func(p, q): return p.pos2().dot(along) < q.pos2().dot(along)
+	foot.sort_custom(func(p, q): return p.pos2().dot(ahead) > q.pos2().dot(ahead)) # who stands in front stays in front
+	var room := maxf(from.distance_to(to), 60.0)
+	var out := []
+	var put := func(row: Array, back: float, role: String) -> void:
+		var sum := 0.0
+		for u in row: sum += wide(u)
+		var gap := 0.0 if row.size() < 2 else clampf((room - sum) / (row.size() - 1), 10.0, 45.0)
+		var x := -(sum + gap * (row.size() - 1)) * 0.5
+		for u in row:
+			var w := wide(u)
+			out.append({"u": u, "at": mid + along * (x + w * 0.5) - ahead * back, "yaw": yaw, "w": w, "form": shape(u), "role": role})
+			x += w + gap
+	var cannon := 0.0
+	for u in guns: cannon += wide(u) + 10.0
+	var rows := []
+	var space := room
+	while true: # as many beside each other as the line allows, three rows at most
+		rows = [[]]
+		var left := space - minf(cannon, space * 0.5)
+		for u in foot:
+			var w: float = wide(u) + 10.0
+			if left < w - 10.0 and not rows[-1].is_empty():
+				rows.append([])
+				left = space
+			rows[-1].append(u)
+			left -= w
+		if rows.size() <= 3: break
+		space *= 1.15
+	for i in rows.size(): rows[i].sort_custom(near)
+	guns.sort_custom(near)
+	var first: Array = rows[0]
+	if not guns.is_empty() and not first.is_empty(): # the batteries stand in the gaps of the first row
+		var mixed := []
+		var g := 0
+		for i in first.size() + 1:
+			while g < guns.size() and (g + 0.5) / guns.size() * (first.size() + 1) < i + 1:
+				mixed.append(guns[g])
+				g += 1
+			if i < first.size(): mixed.append(first[i])
+		first = mixed
+	elif first.is_empty(): first = guns
+	put.call(first, 0.0, "front")
+	for i in range(1, rows.size()): put.call(rows[i], 75.0 * i, "back")
+	light.sort_custom(near)
+	horse.sort_custom(near)
+	if not light.is_empty(): put.call(light, -50.0, "light")
+	if not horse.is_empty(): put.call(horse, 75.0 * (rows.size() - 1) + 80.0, "wing")
+	return {"mid": mid, "yaw": yaw, "all": out}
+
+static func shape(u: Battalion) -> String: return u.form if u.form not in ["square", "march", "attack"] else u.default_form()
+static func wide(u: Battalion) -> float: return u.natural_width(shape(u))
+
+static func stand(b: Battle, k: int, q: Dictionary) -> void: # the order to take up that line
+	for g in q.all:
+		g.u.slot = (g.at - q.mid).rotated(q.yaw)
+		if g.u.d.k != "art": g.u.role = g.role
+		if g.u.has_meta("filled"): g.u.remove_meta("filled")
+	give(b, k, "hold", q.mid, q.yaw)
+
+static func goal(b: Battle, k: int) -> Array: # where everybody will stand when the present order is carried out
+	var c: Dictionary = b.corps[k]
+	var at: Vector2 = c.post if c.path.is_empty() else c.path[-1]
+	var out := []
+	for u in of(b, k):
+		if u.led and not u.staying: out.append({"u": u, "at": at + u.slot.rotated(-c.yaw), "yaw": c.yaw, "w": wide(u), "form": shape(u)})
+	return out
+
+static func tell(b: Battle, k: int, c: Dictionary, own: Array, far: float) -> void: # for the player: whom does he face, how does it go, does he stand idle?
+	var men := 0
+	var kills := 0
+	var foe: Battalion = null
+	var bd := 330.0
+	for u in b.units:
+		if u.corps == k and u.side == c.side:
+			men += u.men if u.state in ["ready", "rout"] else 0
+			kills += u.kills
+	var mid := middle(own)
+	for x in b.units:
+		if x.side == c.side or not x.alive() or not x.seen or x.state == "rout": continue
+		var l: float = x.centre().distance_to(c.aim if c.phase == "fight" else mid)
+		if l < bd:
+			bd = l
+			foe = x
+	c.foe = ""
+	if foe != null:
+		c.foe = foe.title
+		if foe.corps >= 0 and foe.corps < b.corps.size(): c.foe = b.corps[foe.corps].chief.get("n", b.corps[foe.corps].n)
+	var h: Array = c.get("past", [])
+	h.append([b.now, men, kills])
+	while h.size() > 2 and h[0][0] < b.now - 45.0: h.pop_front()
+	c.past = h
+	var lost: int = maxi(0, h[0][1] - men)
+	var hurt: int = kills - int(h[0][2])
+	c.going = "" if lost + hurt < 12 else "Winning" if hurt > lost * 1.35 else "Losing" if hurt < lost * 0.7 else "Even"
+	var others := range(b.mine).any(func(q): return q != k and b.corps[q].phase == "fight")
+	if c.phase == "stand" and c.order in ["hold", "own"] and far > 380.0 and others and lost + hurt < 12: c.idle = c.get("idle", 0.0) + lerpf(2.4, 1.0, skill(c))
+	else: c.idle = 0.0
+	if c.idle > 45.0 and c.going == "": c.going = "Idle"
+
+static func slot(c: Dictionary, u: Battalion) -> Vector2: return c.post + u.slot.rotated(-c.yaw)
+
+static func give(b: Battle, k: int, what: String, at = null, yaw = null, help := -1) -> void: # his order
+	var c: Dictionary = b.corps[k]
+	var own := of(b, k)
+	if own.is_empty(): return
+	if k < b.mine and not c.get("staff", false):
+		c.his_t = b.now
+		if b.started: c.his_n = c.get("his_n", 0) + 1
+	c.order = what
+	c.help = help
+	c.path = []
+	c.t = 0.1
+	c.fallen = false
+	c.beaten = what in ["retire", "reserve"]
+	c.since = b.now
+	for u in own:
+		if u.posted: continue
+		u.led = true
+		if what in ["retire", "reserve"]: u.staying = false
+		u.ai_t = randf_range(0.1, 0.9)
+	var mid := middle(own)
+	var foe := mass(b, at if at != null and what in ["attack", "left", "right"] else mid, 1e9, 260.0, c.side)
+	if foe.is_empty() and what in ["attack", "left", "right"]: foe = Fog.guess(b, c.side, mid) # nobody in sight: they go and look
+	var ahead := Vector2(sin(c.yaw), cos(c.yaw))
+	if not foe.is_empty(): ahead = (foe.at - mid).normalized()
+	match what:
+		"attack", "left", "right":
+			if foe.is_empty():
+				c.order = "hold"
+				c.phase = "stand"
+				return
+			c.aim = foe.at
+			var way := mid
+			if what != "attack": # out to the side first, then in on the end of their line
+				var side := Vector2(ahead.y, -ahead.x) * (1.0 if what == "left" else -1.0)
+				var wide := 0.0
+				for e in b.units: # the end of the whole line, not of the nearest body
+					if e.side != c.side and e.alive() and e.seen and absf((e.centre() - foe.at).dot(ahead)) < 260.0: wide = maxf(wide, (e.centre() - foe.at).dot(side) + e.hx)
+				wide = minf(wide, 750.0)
+				way = foe.at + side * (wide + 240.0) - ahead * 60.0
+				way = Vector2(clampf(way.x, -b.edge * 1.3, b.edge * 1.3), clampf(way.y, -b.edge * 0.92, b.edge * 0.92))
+				c.path.append(way)
+				c.aim = foe.at + side * wide * 0.8
+			c.path.append(c.aim - (c.aim - way).normalized() * minf(way.distance_to(c.aim) * 0.6, 125.0))
+			c.phase = "march"
+			c.yaw = atan2(ahead.x, ahead.y) if what == "attack" else atan2((way - mid).x, (way - mid).y)
+			c.post = mid
+			step(c)
+		"support":
+			c.phase = "stand"
+			behind(b, c)
+		_:
+			if at != null: c.post = at
+			elif what == "reserve":
+				var line := b.units.filter(func(u): return u.side == c.side and u.alive() and u.corps != k)
+				var from := middle(line) if not line.is_empty() else mid
+				c.post = Vector2(mid.x, from.y) - ahead * 300.0
+			elif what == "retire": c.post = mid - ahead * 180.0
+			else: c.post = mid
+			c.post = Vector2(clampf(c.post.x, -b.edge * 1.3, b.edge * 1.3), clampf(c.post.y, -b.edge * 0.95, b.edge * 0.95))
+			c.phase = "march" if c.post.distance_to(mid) > 25.0 or yaw != null else "stand"
+			c.yaw = yaw if yaw != null else atan2(ahead.x, ahead.y)
+			if what == "hold" and c.post.distance_to(mid) > 150.0: # a long way: by bounds, so that they arrive together and in their order
+				c.path = [c.post]
+				c.post = mid
+				step(c)
+
+static func step(c: Dictionary) -> void: # the next leg: the corps goes forward by bounds, so that horse, foot and guns stay together
+	if c.path.is_empty(): return
+	var way: Vector2 = c.path[0] - c.post
+	if way.length() <= 120.0:
+		c.post = c.path[0]
+		c.path.pop_front()
+		if not c.path.is_empty(): way = c.path[0] - c.post
+	else: c.post += way.normalized() * 110.0
+	if way.length() > 20.0 and c.order != "hold": c.yaw = atan2(way.x, way.y)
+	if c.path.is_empty() and c.order in ["attack", "left", "right"]: c.yaw = atan2((c.aim - c.post).x, (c.aim - c.post).y)
+
+static func behind(b: Battle, c: Dictionary) -> void: # stay close to those he supports
+	if c.help < 0: return
+	var who := of(b, c.help)
+	if who.is_empty(): return
+	var h: Dictionary = b.corps[c.help]
+	var to: Vector2 = middle(who) - Vector2(sin(h.yaw), cos(h.yaw)) * 170.0
+	if to.distance_to(c.post) > 60.0 or c.phase == "fight":
+		c.post = to
+		c.yaw = h.yaw
+
+static func report(b: Battle, c: Dictionary, k: String, t: String, good: bool, again := 90.0) -> void:
+	if b.now - c.told.get(k, -999.0) < again: return
+	c.told[k] = b.now
+	if c.side != 0: return # what the enemy's generals write to each other stays with them
+	c.say = t
+	b.say("%s: %s" % [c.n if c.chief.is_empty() else "%s, %s" % [c.chief.n, c.n], t], good)
+
+static func tick(b: Battle, dt: float) -> void:
+	for k in b.corps.size():
+		var c: Dictionary = b.corps[k]
+		if c.fallen: continue
+		if c.side in b.ai_sides or k >= b.mine: command(b, k, c)
+		elif not b.over_him.is_empty() and c.order != "own" and b.now - c.get("his_t", -999.0) > 75.0: # the marshal tells those who have no order from the player
+			var was: String = c.order
+			c.staff = true
+			command(b, k, c)
+			c.staff = false
+			if c.order != was: b.say("%s wants %s to %s" % [b.over_him.n, c.n, ORDER[c.order][0].to_lower()], true)
+		c.t -= dt
+		if c.t <= 0.0:
+			c.t = lerpf(2.4, 1.0, skill(c)) # a good man sees things sooner
+			watch(b, k, c)
+
+static func watch(b: Battle, k: int, c: Dictionary) -> void:
+	var own := of(b, k)
+	if own.is_empty():
+		c.fallen = true
+		b.say("%s is gone from the field." % c.n, c.side == 1)
+		return
+	var men := 0
+	var mood := 0.0
+	var off := 0.0
+	var n := 0
+	var touch := false
+	var far := 1e9
+	for u in own:
+		men += u.men
+		mood += u.mor
+		if not u.led: continue
+		if not u.fighting.is_empty(): touch = true
+		var e := b.nearest(u)
+		if e != null:
+			var g: float = u.gap_to(e)
+			far = minf(far, g)
+			if u.d.k == "inf" and g < (u.reach() * 1.05 if not u.d.get("light", false) else 75.0): touch = true # skirmishers at long range are not the battle yet
+		if u.d.k == "inf" or not own.any(func(o): return o.d.k == "inf"):
+			off += u.pos2().distance_to(slot(c, u))
+			n += 1
+	mood /= own.size()
+	if c.side == 0 and k < b.mine: tell(b, k, c, own, far)
+	off /= maxi(1, n)
+	var share: float = float(men) / maxf(1.0, c.men0)
+	var mid := middle(own)
+	if c.order == "own": # he leads the foot himself: horse and guns keep their places round it
+		var foot := own.filter(func(u): return u.d.k == "inf")
+		if not foot.is_empty():
+			var to := middle(foot)
+			var turn := Vector2.ZERO
+			for u in foot: turn += u.fwd() * u.men
+			if to.distance_to(c.post) > 25.0 or absf(angle_difference(c.yaw, atan2(turn.x, turn.y))) > 0.35:
+				c.post = to
+				c.yaw = atan2(turn.x, turn.y)
+		return
+	match c.phase:
+		"march":
+			if c.order in ["attack", "left", "right"] and touch and (c.path.size() < 2 or far < 90.0) or c.order in ["attack", "left", "right"] and c.path.is_empty() and off < 40.0:
+				c.phase = "fight"
+				c.path = []
+				var f := mass(b, mid, 1e9, 260.0, c.side)
+				if not f.is_empty() and f.at.distance_to(c.aim) > 260.0: c.aim = f.at
+				report(b, c, "met", "We are at them.", true)
+			elif not c.path.is_empty():
+				if (off < 46.0 or c.get("hurry", false) and off < 105.0 or c.order == "hold" and off < 70.0) and not early(b, k, c): step(c)
+			elif off < 14.0:
+				c.phase = "stand"
+				if b.now - c.get("since", 0.0) > 15.0: report(b, c, "there", "We are in place.", true)
+		"fight":
+			var f := mass(b, c.aim, 330.0, 260.0, c.side)
+			if f.is_empty(): f = mass(b, mid, 300.0, 260.0, c.side)
+			if c.order == "support" and f.is_empty(): c.phase = "stand"
+			elif f.is_empty():
+				report(b, c, "won", "The field before us is ours. We hold it." if not b.fog else "Nobody is left in our sight. We hold here.", true, 40.0)
+				c.order = "hold"
+				c.phase = "march"
+				c.post = mid
+			else: c.aim = c.aim.lerp(f.at, 0.35)
+		"stand":
+			if c.order == "support":
+				behind(b, c)
+				var hard := of(b, c.help).filter(func(u): return not u.fighting.is_empty() or u.mor < Data.SHAKEN + 2.0 or u.men < u.n0 * 0.7)
+				if not hard.is_empty():
+					var f := mass(b, middle(hard), 260.0, 200.0, c.side)
+					if not f.is_empty():
+						c.aim = f.at
+						c.phase = "fight"
+						report(b, c, "help", "%s needs us. We are going in." % b.corps[c.help].n, true)
+			elif c.order in ["hold", "retire"] and b.now - c.get("turned", -99.0) > 10.0 and not touch: # front to the enemy
+				var f := mass(b, mid, 380.0, 260.0, c.side)
+				if not f.is_empty():
+					var way: Vector2 = f.at - mid
+					if absf(angle_difference(c.yaw, atan2(way.x, way.y))) > 0.6:
+						c.yaw = atan2(way.x, way.y)
+						c.turned = b.now
+	if share < 0.72: report(b, c, "loss1", "We have lost more than a quarter of our men.", false, 9999.0)
+	var iron: bool = c.chief.get("t", "") == "iron"
+	if not c.get("beaten", false) and share < (0.34 if iron else 0.48) and mood < 5.0: # he saves what is left
+		give(b, k, "retire")
+		report(b, c, "beaten", "We can do no more. I am falling back.", false, 9999.0)
+	elif touch and c.order != "support":
+		var here := 0
+		var there := 0
+		for u in b.units:
+			if u.alive() and u.centre().distance_to(mid) < 330.0:
+				if u.side == c.side: here += u.men
+				elif u.seen: there += u.men
+		if there > here * 1.7: report(b, c, "many", "They are too many for us. Send help!", false, 120.0)
+
+static func early(b: Battle, k: int, c: Dictionary) -> bool: # the computer's corps go forward side by side, not one after the other
+	if not (c.side in b.ai_sides) or c.order != "attack" or c.get("late", 0) > 25: return false
+	var ahead := Vector2(sin(c.yaw), cos(c.yaw))
+	for q in b.corps.size():
+		var o: Dictionary = b.corps[q]
+		if q == k or o.side != c.side or o.fallen or o.order != "attack" or o.phase != "march" or o.get("kept", false) or o.get("horse", false): continue
+		if (c.post - o.post).dot(ahead) > 120.0:
+			c.late = c.get("late", 0) + 1
+			return true
+	return false
+
+static func take(b: Battle, k: int) -> void: # the player leads the infantry of this corps himself. The general keeps the horse and the guns
+	var c: Dictionary = b.corps[k]
+	var own := of(b, k)
+	var foot := own.filter(func(u): return u.d.k == "inf")
+	c.order = "own"
+	c.phase = "stand"
+	c.path = []
+	for u in own: u.led = foot.is_empty() == false and u.d.k != "inf" and not u.posted
+	if foot.is_empty(): return
+	c.post = middle(foot)
+	var turn := Vector2.ZERO
+	for u in foot: turn += u.fwd() * u.men
+	c.yaw = atan2(turn.x, turn.y)
+
+static func pass_on(b: Battle, k: int, what: String, at = null, yaw = null, help := -1) -> void: # his order: with aides switched on it has to be carried, like the player's
+	var j := {"k": k, "t": what, "f": func(): give(b, k, what, at, yaw, help)}
+	if b.corps[k].side == 1 and Aide.active(b) and not Aide.near(b, j, 1): Aide.dispatch(b, [j], 1)
+	else: give(b, k, what, at, yaw, help)
+
+static func command(b: Battle, k: int, c: Dictionary) -> void: # the commander of an army the player does not lead tells his corps what to do
+	if b.practice or b.now < c.get("next", 4.0 + 2.0 * (k % 3)): return
+	if c.side == 1 and Aide.how != "off" and Aide.rides_to(b, k): return # his last order is still on its way
+	c.next = b.now + randf_range(9.0, 14.0)
+	var all := range(b.corps.size()).filter(func(q): return b.corps[q].side == c.side and not b.corps[q].fallen and (q >= b.mine or c.side in b.ai_sides or not b.over_him.is_empty()))
+	var line := all.filter(func(q): return not b.corps[q].get("horse", false) and not b.corps[q].get("kept", false))
+	var busy := line.filter(func(q): return b.corps[q].phase == "fight")
+	if c.get("beaten", false):
+		if c.order == "retire" and c.phase == "stand" and b.now - c.since > 90.0 and of(b, k).all(func(u): return u.mor > 4.0): c.beaten = false # they have caught their breath
+		return
+	if c.get("horse", false): # the cavalry waits behind the line until the fight is on, then goes for a flank
+		if c.order != "hold" or c.phase != "stand": return
+		var shaky := b.units.filter(func(e): return e.side != c.side and e.alive() and e.seen and not e.is_cav() and (e.state == "rout" or e.mor < Data.SHAKEN + 1.0) and e.centre().distance_to(middle(of(b, k))) < 480.0)
+		if shaky.size() >= 3: # their line is giving way: now is the moment
+			pass_on(b, k, "attack", middle(shaky))
+			return
+		if not busy.is_empty() and b.now - c.get("since", 0.0) > 60.0: pass_on(b, k, "left" if middle(of(b, k)).x > 0.0 == (c.side == 0) else "right")
+		elif not line.is_empty() and middle(of(b, k)).distance_to(middle(of(b, line[0]))) > 330.0: pass_on(b, k, "hold", middle(of(b, line[0])) - Vector2(sin(b.corps[line[0]].yaw), cos(b.corps[line[0]].yaw)) * 190.0)
+		return
+	if c.get("kept", false): # the reserve follows, and goes in when it is needed or when time runs out
+		if c.order == "support":
+			var worst := -1
+			var most := 0.0
+			for q in line:
+				var s := Fog.strain(b, q)
+				if s > most:
+					most = s
+					worst = q
+			if b.now > 420.0 or line.is_empty() or line.any(func(q): return b.corps[q].get("beaten", false)) or most > 0.5:
+				c.kept = false
+				if worst >= 0 and b.corps[worst].phase == "fight": pass_on(b, k, "attack", b.corps[worst].aim)
+				else: pass_on(b, k, "attack")
+			elif worst >= 0 and c.help >= 0 and worst != c.help and most > Fog.strain(b, c.help) + 0.12: c.help = worst # he stands behind whoever needs him most
+		elif not line.is_empty(): pass_on(b, k, "support", null, null, line[line.size() / 2])
+		else: c.kept = false
+		return
+	if c.phase != "stand" or c.order not in ["hold", "attack", "left", "right"] or Fog.waits(b, c.side): return
+	c.late = 0
+	var here := middle(of(b, k))
+	var spot := Fog.weak_spot(b, k, c, here)
+	if spot == Vector2.INF:
+		pass_on(b, k, "attack")
+		return
+	var end := Fog.outer(b, k, line, (spot - here).normalized())
+	if end != "" and not c.has("went") and b.might(c.side) > b.might(1 - c.side) * 0.95 and randf() < 0.2 + 0.5 * skill(c): # one of the outer corps goes round
+		c.went = true
+		if not all.any(func(q): return q != k and b.corps[q].order in ["left", "right"] and not b.corps[q].get("horse", false)):
+			pass_on(b, k, end)
+			return
+	pass_on(b, k, "attack", spot)
+
+static func may(b: Battle, u: Battalion, e: Battalion) -> bool: # is this enemy his business?
+	if not leads(b, u) or u.has_meta("camp") and b.now - float(u.get_meta("camp")) < 40.0: return true # he drives them out of the camp
+	var c: Dictionary = b.corps[u.corps]
+	if c.phase == "fight": return e.centre().distance_to(c.aim) < 360.0 or u.gap_to(e) < 150.0
+	if u.is_cav() and c.get("horse", false) and c.phase == "stand" and c.order == "hold": return e.centre().distance_to(slot(c, u)) < 420.0 # a body of cavalry guards the whole line
+	var leash: float = 90.0 if c.order == "reserve" else 150.0 if c.phase == "march" else 210.0
+	return e.centre().distance_to(slot(c, u)) < leash + (60.0 if u.is_cav() else 0.0)
+
+static func guide(b: Battle, u: Battalion) -> bool: # what one regiment does about the order. true: done, false: let it think for itself
+	var c: Dictionary = b.corps[u.corps]
+	if not u.fighting.is_empty(): return not u.is_cav()
+	if c.phase == "fight": return false
+	var at := slot(c, u)
+	var l := u.pos2().distance_to(at)
+	var going: bool = u.order == "move" and u.goal.distance_to(at) < 22.0
+	match u.d.k:
+		"art":
+			var e := b.nearest(u)
+			if e != null and u.gap_to(e) < 75.0 and (e.is_cav() or e.charge) and not u.towed and u.order == "none" and b.friends_near(u) == 0 and l < 60.0: # nobody guards them: save the guns
+				u.go(at - Vector2(sin(c.yaw), cos(c.yaw)) * 85.0, c.yaw)
+				return true
+			if c.order in ["retire", "reserve"]: u.staying = false
+			else:
+				if sees(b, u): u.set_meta("sight", b.now)
+				var stay: bool = u.order == "none" and b.now - float(u.get_meta("sight", -99.0)) < 12.0 and l > 60.0
+				if stay and not u.staying: report(b, c, "guns", "Some of our guns stay: they have a clear shot.", true, 60.0)
+				u.staying = stay
+				if stay: return true
+			if e != null and u.gap_to(e) < u.d.far * 0.72 and c.order not in ["retire", "reserve"] and l < 170.0: return true # in range: let them work
+			var way := Vector2(sin(c.yaw), cos(c.yaw))
+			if e != null and c.order not in ["retire", "reserve"] and (at - u.pos2()).dot(way) > 0.0: at = b.behind_foot(u, at, way) # they follow the infantry, they do not lead it
+			l = u.pos2().distance_to(at)
+			going = u.order == "move" and u.goal.distance_to(at) < 22.0
+			if not going and l > 30.0: u.go(at, c.yaw)
+			return true
+		"cav":
+			if u.order == "attack": return false
+			if c.order not in ["retire", "reserve"] and u.tired < Data.TIRED * 0.8:
+				if b.prey_for(u) != null or Park.prize(b, u) != null: return false
+			if not going and l > 30.0: u.go(at, c.yaw, 0.0, l > 260.0)
+			return true
+	var best: Battalion = null
+	var g := 1e9
+	for e in b.units:
+		if e.side == u.side or not e.alive() or not e.seen: continue
+		var q := u.gap_to(e)
+		if q < g:
+			g = q
+			best = e
+	if u.order == "attack":
+		if u.target == null or u.target.state != "ready" or not may(b, u, u.target): u.halt()
+		return true
+	if best != null and g < u.reach() * 0.95 and not (c.order in ["retire", "reserve"] and c.phase == "march" and g > 60.0):
+		if going and u.order == "move" and c.phase == "march": u.halt()
+		var bold: bool = c.chief.get("t", "") == "dash"
+		if not u.d.get("light", false) and g < (85.0 if bold else 60.0) and best.mor < (4.0 if bold else 2.5) and u.mor > 4.5 and best.form != "square" and not best.is_cav() and c.order != "reserve" and randf() < 0.4: # a blow at the right moment
+			u.attack(best, true)
+			b.sound("cheer", u.centre(), 1.0)
+		elif u.order == "none" and u.foe_in_range() == null:
+			var way := best.centre() - u.pos2()
+			if absf(angle_difference(u.rotation.y, atan2(way.x, way.y))) > 0.3: u.face(atan2(way.x, way.y))
+		if u.form == "two" and not best.is_cav() and u.threat() == null and u.order == "none": u.reform("line")
+		return true
+	if u.role == "back" and c.phase == "stand": # the second line fills the holes
+		for o in b.units:
+			if o.corps == u.corps and o.role == "front" and not o.has_meta("filled") and (o.state != "ready" or o.men < o.n0 * 0.5 or o.mor < 1.0):
+				o.set_meta("filled", true)
+				u.role = "front"
+				u.slot = o.slot
+				return true
+	if not going and l > 16.0: u.go(at, c.yaw, 0.0, c.get("hurry", false) and l > 40.0 and (best == null or g > 240.0)) # who comes up from the road does not stroll
+	return true

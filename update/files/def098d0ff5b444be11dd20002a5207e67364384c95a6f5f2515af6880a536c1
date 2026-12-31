@@ -1,0 +1,579 @@
+class_name Park
+extends Node3D
+# The camp behind an army in battle (v0.066): tents and ammunition wagons. Regiments close to it fill their pouches by themselves and rest twice as fast.
+# To the others a wagon drives when they run low: by itself, or when the player asks. The enemy can take the camp or a wagon on the road; round shot blows wagons up.
+# Both armies have one, and the computer's cavalry looks for his. Battle.parks holds one for each side, or null. How all this works is a proposal; numbers in Data.PARK, all ours.
+
+var game
+var side := 0
+var spot := Vector2.ZERO
+var yaw := 0.0
+var loads := 0.0                     # wagon loads left in the camp
+var full := 0.0                      # and at the beginning
+var used := {"shot": 0.0, "ball": 0.0}  # what the regiments took: musket shots and cannon shots
+var wagons := []                     # {p, yaw, v, ph, state: home, out, serve, back, wreck; u, load, slot, t}
+var grip := 0.0                      # how long the enemy has been among the tents
+var lost := false
+var taker: Battalion = null
+var known := false                   # the other side has seen it
+var told := {}
+var look_t := 0.0
+var smoke_t := 0.0
+var give_t := 0.0
+var gun_key := ""
+var foot_key := ""
+
+static func P(k: String): return Data.PARK[k]
+
+static func of(b, s: int) -> Park: return b.parks[s] if b.parks[s] != null and not b.parks[s].lost else null
+
+static func pitch(b) -> void: # both camps, as soon as the armies stand
+	for q in b.parks: if q != null: q.queue_free()
+	b.parks = [null, null]
+	for s in 2:
+		var own: Array = b.units.filter(func(u): return u.side == s and u.men > 0)
+		if own.is_empty() or b.nations[s] == "xx" or Wall.on and s == Wall.side or b.practice and s == 1: continue
+		if own.reduce(func(n, u): return n + u.men, 0) < P("least"): continue # a handful of men carries what it has
+		var k := Park.new()
+		k.game = b
+		k.side = s
+		k.loads = b.stores_of[s] if b.stores_of[s] >= 0.0 else capacity(own) * P("spare")
+		k.full = k.loads
+		b.add_child(k)
+		b.parks[s] = k
+		k.build(own)
+		k.settle()
+
+static func capacity(own: Array) -> float: # wagon loads that fill every pouch and every limber once
+	var n := 0.0
+	for u in own: n += u.pouch * (u.n0 / P("shot") if u.d.k == "inf" else u.d.guns / P("ball") if u.d.k == "art" else 0.0)
+	return n
+
+func settle() -> void: # behind the last line, clear of woods
+	var own: Array = game.units.filter(func(u): return u.side == side and u.men > 0)
+	var way := 1.0 if side == 0 else -1.0
+	var mid := General.middle(own)
+	var back := 1e9
+	for u in own: back = minf(back, u.pos2().y * way)
+	var at := Vector2(clampf(mid.x, -game.edge * 0.5, game.edge * 0.5), way * maxf(back - P("behind"), -game.edge * 0.9))
+	for q in [0, 60, -60, 120, -120, 180, -180, 240, -240]:
+		var p := at + Vector2(q, 0)
+		if not game.woods.any(func(w): return Vector2(w.x, w.y).distance_to(p) < w.z + 34.0):
+			at = p
+			break
+	move_to(at)
+
+func move_to(at: Vector2) -> void:
+	spot = Vector2(clampf(at.x, -game.edge, game.edge), clampf(at.y, -game.edge * 0.93, game.edge * 0.93))
+	yaw = 0.0 if side == 0 else PI
+	for w in wagons:
+		if w.state != "home": continue
+		w.p = place(w.slot)
+		w.yaw = yaw
+	raise_()
+
+func place(q: Vector2) -> Vector2: return spot + q.rotated(-yaw)
+
+# ---------- the work of the camp ----------
+
+func low(u: Battalion) -> float: return float(u.ammo) / maxf(1.0, u.pouch)
+
+func can_use(u: Battalion) -> bool: return u.side == side and u.alive() and u.state == "ready" and u.d.k != "cav" and u.pouch > 0
+
+func served(u: Battalion) -> bool: return wagons.any(func(w): return w.u == u and w.state in ["out", "serve"])
+
+func near(u: Battalion) -> bool: return u.pos2().distance_to(spot) < P("near")
+
+func ask(u: Battalion) -> String: # the player wants cartridges for them. What becomes of it
+	if not can_use(u): return "%s need no cartridges" % u.title if u.is_cav() else ""
+	if served(u): return "A wagon is already on its way to %s" % u.title
+	if low(u) > 0.9: return "%s still have enough" % u.title
+	if near(u): return "%s stand beside the camp and fill up there" % u.title
+	if loads < 0.05: return "The camp has nothing left"
+	var w = spare()
+	if w == null: return "Every wagon is on the road"
+	send(w, u)
+	return ""
+
+func spare() -> Variant:
+	for w in wagons: if w.state == "home" and game.now >= w.t: return w
+	return null
+
+func send(w: Dictionary, u: Battalion) -> void:
+	w.u = u
+	w.load = minf(1.0, loads)
+	loads -= w.load
+	w.state = "out"
+
+func fill(u: Battalion, rounds: int) -> float: # hand out that many rounds a man or a gun. How much of a load it took
+	var n := u.refill(rounds)
+	if u.d.k == "inf": used.shot += n
+	else: used.ball += n
+	return n / (P("shot") if u.d.k == "inf" else P("ball"))
+
+func tick(dt: float) -> void:
+	drive(dt)
+	if lost:
+		if game.now < grip + 90.0 and not game.fx_mm.is_empty():
+			smoke_t -= dt
+			if smoke_t < 0.0:
+				smoke_t = 0.5
+				var at := place(Vector2(fposmod(game.now * 7.3, 26.0) - 13.0, -fposmod(game.now * 3.1, 16.0)))
+				game.fx(Battle.SOOT, at, 1.0, Vector2(0.4, 0.2), 1.3)
+				if fposmod(game.now, 2.0) < 0.6: game.fx(Battle.BLAZE, at, 0.4, Vector2.ZERO, 0.5)
+		return
+	give_t += dt
+	if give_t >= P("beat"):
+		give_t = 0.0
+		for u in game.units:
+			if loads <= 0.0: break
+			if can_use(u) and u.ammo < u.pouch and near(u) and u.fighting.is_empty() and u.speed < 0.5: loads = maxf(0.0, loads - fill(u, 1))
+	look_t -= dt
+	if look_t > 0.0: return
+	look_t = 1.0
+	watch()
+	if not known: known = game.units.any(func(u): return u.side != side and u.alive() and u.pos2().distance_to(spot) < P("seen") and Fog.clear(game, u.pos2(), spot, 2.4))
+	if not game.fx_mm.is_empty() and not Weather.kind in ["rain", "storm"] and int(game.now) % 2 == 0: for q in fires: game.fx(Battle.WISP, place(q), 0.6, Vector2(0.3, 0.1), 0.6)
+	if loads < 0.05:
+		once("empty", "The camp has given out its last cartridges", false)
+		return
+	var w = spare()
+	if w == null: return
+	var worst: Battalion = null # who needs it most
+	for u in game.units:
+		if not can_use(u) or low(u) > P("low") or not u.fighting.is_empty() or near(u) or served(u): continue
+		if worst == null or low(u) < low(worst): worst = u
+	if worst == null: return
+	send(w, worst)
+	if side == 0: game.say("A wagon with cartridges drives to %s" % worst.title, true)
+
+func once(k: String, t: String, good: bool) -> void:
+	if told.has(k): return
+	told[k] = true
+	if side == 0: game.say(t, good)
+
+func watch() -> void: # is somebody after the tents?
+	var foe: Battalion = null
+	var guard := false
+	var close := 1e9
+	for u in game.units:
+		if not u.alive() or u.state != "ready" or u.dummy: continue
+		var l: float = u.edge_to(spot)
+		if u.side == side: guard = guard or l < P("guard") and u.d.k != "art"
+		elif l < close:
+			close = l
+			foe = u
+	if foe == null or close > P("reach"):
+		grip = maxf(0.0, grip - 1.0)
+		if foe != null and close < 160.0 and not guard and foe.seen: once("near", "Enemies are close to our camp!", false)
+		if foe != null and close < 220.0 and (side in game.ai_sides): defend(foe)
+		return
+	if guard or not foe.fighting.is_empty():
+		grip = maxf(0.0, grip - 1.0)
+		return
+	if grip == 0.0 and side == 0: game.say("%s are among our tents! Drive them out, or the wagons are lost." % foe.title, false)
+	grip += 1.0
+	if side in game.ai_sides: defend(foe)
+	if grip >= P("hold"): take(foe)
+
+func defend(foe: Battalion) -> void: # the computer sends the nearest regiment that has nothing better to do
+	if game.units.any(func(u): return u.side == side and u.has_meta("camp") and game.now - float(u.get_meta("camp")) < 40.0): return
+	var best: Battalion = null
+	var bd := 420.0
+	for u in game.units:
+		if u.side != side or not u.alive() or u.state != "ready" or u.d.k == "art" or not u.fighting.is_empty() or u.shaky() or u.order == "attack" or u.d.get("light", false) and foe.is_cav(): continue
+		var l: float = u.pos2().distance_to(spot) + (0.0 if u.role == "back" or u.is_cav() else 150.0)
+		if l < bd:
+			bd = l
+			best = u
+	if best == null: return
+	best.set_meta("camp", game.now)
+	best.attack(foe, best.is_cav())
+
+func take(foe: Battalion) -> void:
+	lost = true
+	taker = foe
+	grip = game.now
+	for w in wagons: if w.state == "home": blow(w, false)
+	game.sound("cheer", spot, 1.0)
+	if side == 0: game.say("The camp is lost. No more cartridges from the rear.", false)
+	else: game.say("%s have taken the enemy camp!" % foe.title, true)
+	for i in tents.size(): # some of the tents stay up, the others are pulled down
+		if tents[i].mesh == shape("tent") and i % 3 != 0: tents[i].transform = tents[i].transform * Transform3D(Basis(Vector3.UP, i * 0.4) * Basis(Vector3(1.15, 0, 0), Vector3(0.12, 0.16, 0), Vector3(0, 0.05, 1.05)), Vector3.ZERO)
+
+func blow(w: Dictionary, bang: bool, by: Battalion = null) -> void: # a wagon is gone
+	w.state = "wreck"
+	w.v = 0.0
+	w.u = null
+	if not bang: return
+	game.sound("cannon", w.p, 1.0)
+	if not game.fx_mm.is_empty():
+		for q in 5: game.fx(Battle.BLAZE, w.p + Vector2.from_angle(q * 1.26) * 1.4, 0.8 + q * 0.5, Vector2.ZERO, 1.6)
+		for q in 10: game.fx(Battle.SOOT, w.p + Vector2.from_angle(q * 0.63) * 1.5, 1.0 + q * 0.6, Vector2.from_angle(q * 0.63) * 0.8, 1.8)
+	if by != null: game.shell_bursts(w.p, by)
+
+func struck(from: Vector2, way: Vector2, l: float, by: Battalion) -> bool: # round shot against a powder wagon
+	for w in wagons:
+		if w.state == "wreck": continue
+		var at: Vector2 = body(w)
+		var t := clampf((at - from).dot(way), 0.0, l)
+		if (from + way * t).distance_to(at) > 1.3: continue
+		if randf() > P("blow"): return true
+		blow(w, true, by)
+		if side == 0: game.say("An ammunition wagon has blown up!", false)
+		else: game.say("An enemy powder wagon has blown up!", true)
+		return true
+	return false
+
+func body(w: Dictionary) -> Vector2: return w.p - Vector2(sin(w.yaw), cos(w.yaw)) * 2.4
+
+func behind(u: Battalion) -> Vector2: return u.centre() - u.fwd() * (u.depth(u.form) * 0.5 + 16.0)
+
+func drive(dt: float) -> void:
+	for w in wagons:
+		match w.state:
+			"home", "wreck": continue
+			"out":
+				var u: Battalion = w.u
+				if u == null or not is_instance_valid(u) or not can_use(u) or low(u) > 0.95:
+					w.state = "back"
+					w.u = null
+					continue
+				roll(w, behind(u), dt)
+				if w.p.distance_to(behind(u)) < 7.0:
+					w.state = "serve"
+					w.t = 0.0
+			"serve":
+				var u: Battalion = w.u
+				w.v = 0.0
+				if not is_instance_valid(u) or not can_use(u) or w.load <= 0.0 or u.ammo >= u.pouch:
+					if side == 0 and is_instance_valid(u) and u.alive(): game.say("%s have fresh cartridges" % u.title if u.d.k == "inf" else "%s have fresh ammunition" % u.title, true)
+					w.state = "back"
+					w.u = null
+					continue
+				if w.p.distance_to(behind(u)) > 45.0:
+					w.state = "out"
+					continue
+				if not u.fighting.is_empty(): continue
+				w.t += dt
+				if w.t >= P("hand"):
+					w.t = 0.0
+					w.load = maxf(0.0, w.load - fill(u, 1))
+			"back":
+				if lost:
+					w.v = 0.0
+					continue
+				roll(w, place(w.slot), dt)
+				if w.p.distance_to(place(w.slot)) < 3.0:
+					w.state = "home"
+					w.v = 0.0
+					w.t = game.now + P("load")
+					loads += w.load
+					w.load = 0.0
+		for e in game.units: # caught on the road
+			if e.side == side or not e.alive() or e.state != "ready" or e.dummy or absf(e.mid.x - w.p.x) > 90.0 or absf(e.mid.y - w.p.y) > 90.0 or e.edge_to(w.p) > 6.0: continue
+			if game.units.any(func(u): return u.side == side and u.state == "ready" and u.alive() and u.edge_to(w.p) < 30.0): continue
+			blow(w, false)
+			if side == 0: game.say("The enemy has taken one of our ammunition wagons", false)
+			else: game.say("%s have taken an enemy ammunition wagon" % e.title, true)
+			break
+
+func roll(w: Dictionary, to: Vector2, dt: float) -> void:
+	var way: Vector2 = to - w.p
+	var l := way.length()
+	var off := wrapf(atan2(way.x, way.y) - w.yaw, -PI, PI)
+	w.yaw = wrapf(w.yaw + clampf(off, -dt * 0.9, dt * 0.9), -PI, PI)
+	var top: float = P("speed") * Weather.of("foot")
+	w.v = move_toward(w.v, minf(top if absf(off) < 0.9 else 1.0, maxf(0.6, l * 0.5)), dt * 1.4)
+	w.p += Vector2(sin(w.yaw), cos(w.yaw)) * w.v * dt
+	w.ph = fposmod(w.ph + w.v * dt / (1.75 if w.v < 2.4 else 2.7) * TAU, TAU)
+	w.turn = fposmod(w.turn + w.v * dt / 0.55, TAU)
+
+static func prize(b, u: Battalion) -> Park: # an open camp of the enemy that horsemen could reach
+	var k := of(b, 1 - u.side)
+	if k == null or not k.known or not u.is_cav() or u.tired > Data.TIRED or u.pos2().distance_to(k.spot) > P("ride"): return null
+	if u.pos2().distance_to(k.spot) < P("reach"): return k
+	var way := (k.spot - u.pos2()).normalized()
+	for e in b.units:
+		if e.side == u.side or not e.alive() or e.state != "ready" or e.d.k == "art": continue
+		if e.centre().distance_to(k.spot) < P("cover"): return null
+		var t: float = (e.centre() - u.pos2()).dot(way)
+		if t > 0.0 and absf((e.centre() - u.pos2()).cross(way)) < 70.0 + e.hx and t < u.pos2().distance_to(k.spot): return null
+	return k
+
+static func ride(b, u: Battalion) -> bool: # true: he is after their camp
+	var k := prize(b, u)
+	if k == null: return false
+	if u.pos2().distance_to(k.spot) < P("reach") * 0.6: return u.order == "none"
+	if u.order == "move" and u.goal.distance_to(k.spot) < 30.0: return true
+	var way := k.spot - u.pos2()
+	u.go(k.spot, atan2(way.x, way.y), 0.0, true)
+	b.sound("bugle", u.centre(), 1.0)
+	return true
+
+# ---------- what one sees ----------
+
+const HORSE := 1.3
+var fires := [Vector2(-10.0, -3.0), Vector2(12.0, -5.0)]
+var tents := []
+var beds: MultiMesh
+var tops: MultiMesh
+var wheels: MultiMesh
+var pulls := []                      # [multimesh, material, how far beside the pole]
+var men := []                        # [three distances of nodes, material, buffer, how many]
+var stand := []                      # where the men of the camp stand: [spot, facing, what]
+static var meshes := {}
+
+static func piece(parts: Array) -> ArrayMesh: # [box size or [radius, height, sides], place, colour, tilt round z]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for q in parts:
+		var m: PrimitiveMesh
+		if q[0] is Vector3:
+			m = BoxMesh.new()
+			m.size = q[0]
+		else:
+			m = CylinderMesh.new()
+			m.top_radius = q[0][0]
+			m.bottom_radius = q[0][0]
+			m.height = q[0][1]
+			m.radial_segments = q[0][2]
+			m.rings = 1
+		var a := m.get_mesh_arrays()
+		var turn: Basis = q[3] if q.size() > 3 else Basis()
+		for k in a[Mesh.ARRAY_INDEX]:
+			st.set_color(q[2])
+			st.set_normal((turn * (a[Mesh.ARRAY_NORMAL][k] as Vector3)).normalized())
+			st.add_vertex(turn * (a[Mesh.ARRAY_VERTEX][k] as Vector3) + q[1])
+	return st.commit()
+
+static func shape(k: String) -> ArrayMesh:
+	if meshes.has(k): return meshes[k]
+	var wood := Color(0.40, 0.27, 0.16)
+	var parts := []
+	match k:
+		"bed": # an open wagon: planks, a pole, chests of cartridges
+			parts.append([Vector3(1.25, 0.10, 2.7), Vector3(0, 0.80, 0), wood.darkened(0.3)])
+			for y in 3: for x in [-0.64, 0.64]: parts.append([Vector3(0.05, 0.17, 2.7), Vector3(x, 0.95 + y * 0.19, 0), wood.darkened(0.06 * ((y + int(x > 0)) % 3))])
+			for y in 3: for z in [-1.34, 1.34]: parts.append([Vector3(1.3, 0.17, 0.05), Vector3(0, 0.95 + y * 0.19, z), wood.lightened(0.05 * y)])
+			for x in [-0.68, 0.68]: for z in [-1.2, 0.0, 1.2]: parts.append([Vector3(0.06, 0.75, 0.08), Vector3(x, 1.08, z), wood.darkened(0.35)])
+			parts.append([Vector3(0.10, 0.10, 3.4), Vector3(0, 0.70, 2.9), wood.darkened(0.2)])
+			for z in [-0.95, 0.95]: parts.append([Vector3(1.5, 0.12, 0.12), Vector3(0, 0.62 if z < 0 else 0.5, z), wood.darkened(0.4)])
+			for q in [Vector3(-0.28, 1.18, -0.75), Vector3(0.28, 1.18, -0.75), Vector3(0.0, 1.18, 0.05), Vector3(-0.27, 1.18, 0.8), Vector3(0.28, 1.18, 0.8)]:
+				parts.append([Vector3(0.52, 0.40, 0.62), q, Color(0.47, 0.34, 0.20)])
+				parts.append([Vector3(0.54, 0.05, 0.64), q + Vector3(0, 0.21, 0), Color(0.33, 0.22, 0.13)])
+		"top": # canvas over hoops
+			var n := 9
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var c := Color(0.70, 0.66, 0.56)
+			for i in n:
+				var a := PI * i / n
+				var b := PI * (i + 1) / n
+				for z in 6:
+					var z0 := -1.42 + z * 0.473
+					var z1 := z0 + 0.473
+					var sag := func(t: float) -> float: return 1.0 - 0.035 * absf(sin(t * 4.0))
+					var p := func(t: float, z_: float) -> Vector3: return Vector3(cos(t) * 0.70, 1.40 + sin(t) * 0.92 * sag.call(z_), z_)
+					var v := [p.call(a, z0), p.call(b, z0), p.call(b, z1), p.call(a, z1)]
+					for q in [0, 2, 1, 0, 3, 2]:
+						st.set_color(c.darkened(0.08 * (z % 2)))
+						st.set_normal(Vector3(cos(a + 0.17), sin(a + 0.17), 0))
+						st.add_vertex(v[q])
+			meshes[k] = st.commit()
+			return meshes[k]
+		"wheel":
+			var flat := Basis(Vector3.BACK, PI / 2)
+			for i in 14:
+				var a := TAU * i / 14.0
+				parts.append([Vector3(0.09, 0.09, 0.27), Vector3(0, sin(a) * 0.55, cos(a) * 0.55), Color(0.24, 0.17, 0.11), Basis(Vector3.RIGHT, -a + PI / 2)])
+			for i in 6: parts.append([Vector3(0.05, 1.05, 0.05), Vector3.ZERO, Color(0.36, 0.25, 0.15), Basis(Vector3.RIGHT, PI * i / 6.0)])
+			parts.append([[0.10, 0.22, 8], Vector3.ZERO, Color(0.22, 0.15, 0.10), flat])
+		"goods": # chests, barrels and sacks on the ground
+			for q in [Vector3(0, 0.25, 0), Vector3(0.95, 0.25, 0.2), Vector3(0.45, 0.72, 0.1), Vector3(-0.9, 0.25, 0.5), Vector3(-0.8, 0.25, -0.5)]:
+				parts.append([Vector3(0.80, 0.46, 0.55), q, Color(0.46, 0.33, 0.20), Basis(Vector3.UP, q.x * 0.4)])
+				parts.append([Vector3(0.83, 0.05, 0.58), q + Vector3(0, 0.24, 0), Color(0.33, 0.23, 0.14), Basis(Vector3.UP, q.x * 0.4)])
+			for q in [Vector3(2.3, 0.38, 0.1), Vector3(2.9, 0.38, 0.5), Vector3(2.8, 0.38, -0.3)]:
+				parts.append([[0.27, 0.76, 10], q, Color(0.36, 0.22, 0.13)])
+				for y in [-0.22, 0.22]: parts.append([[0.285, 0.07, 10], q + Vector3(0, y, 0), Color(0.16, 0.14, 0.13)])
+			for q in 5: parts.append([[0.21, 0.62, 7], Vector3(-2.4 + 0.42 * (q % 3), 0.2 + 0.36 * (q / 3), 0.3), Color(0.66, 0.57, 0.40), Basis(Vector3.RIGHT, PI / 2)])
+		"fire":
+			for i in 5: parts.append([[0.06, 0.8, 5], Vector3(0, 0.12, 0), Color(0.13, 0.10, 0.08), Basis(Vector3.UP, i * 1.25) * Basis(Vector3.RIGHT, 1.25)])
+			for i in 9: parts.append([Vector3(0.2, 0.14, 0.16), Vector3(sin(i * 0.7) * 0.6, 0.05, cos(i * 0.7) * 0.6), Color(0.40, 0.39, 0.36)])
+			parts.append([[0.035, 1.5, 5], Vector3(-0.75, 0.7, 0), Color(0.22, 0.16, 0.11)])
+			parts.append([[0.035, 1.5, 5], Vector3(0.75, 0.7, 0), Color(0.22, 0.16, 0.11)])
+			parts.append([[0.03, 1.6, 5], Vector3(0, 1.4, 0), Color(0.22, 0.16, 0.11), Basis(Vector3.BACK, PI / 2)])
+			parts.append([[0.17, 0.26, 9], Vector3(0, 0.85, 0), Color(0.09, 0.09, 0.09)])
+		"tent":
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var c := Color(0.88, 0.84, 0.74)
+			var w := 1.35
+			var l := 1.7
+			var y := 2.0
+			var luck := FastNoiseLite.new()
+			luck.frequency = 0.9
+			for s in [-1.0, 1.0]: # both sides of the roof: cloth that sags between the poles, with folds and dirt
+				var p := func(i: int, j: int) -> Vector3: # i along the tent, j from the ground up
+					var a := i / 14.0
+					var b := j / 6.0
+					var fold := sin(a * 41.0 + b * 3.0) * 0.022 * (1.0 - b * 0.6) + luck.get_noise_2d(a * 3.0 + s * 9.0, b * 2.0) * 0.05
+					var sag := sin(b * PI) * 0.09 + sin(a * PI) * 0.05 * b
+					return Vector3(s * (w * (1.0 - b) + 0.02 - sag - fold), y * b - sin(a * PI) * 0.07 * b, lerpf(-l, l, a))
+				var dye := func(i: int, j: int) -> Color:
+					var n := luck.get_noise_2d(i * 0.31 + s * 20.0, j * 0.5) * 0.5 + 0.5
+					var mud := clampf(1.0 - j / 1.6, 0.0, 1.0) * (0.45 + 0.5 * n)
+					return c.darkened(0.16 * n + 0.05 * float(i % 5 == 0)).lerp(Color(0.42, 0.34, 0.22), mud * 0.7)
+				for i in 14: for j in 6:
+					for q in ([[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]] if s < 0.0 else [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]):
+						var v: Vector3 = p.call(i + q[0], j + q[1])
+						var dx: Vector3 = p.call(i + q[0] + 1, j + q[1]) - v
+						var dy: Vector3 = p.call(i + q[0], j + q[1] + 1) - v
+						st.set_uv(Vector2.ZERO)
+						st.set_color(dye.call(i + q[0], j + q[1]))
+						st.set_normal((dx.cross(dy) * -s).normalized())
+						st.add_vertex(v)
+				for z in [-1.2, 0.0, 1.2]: # the ropes
+					Scenery.quad(st, Vector3(s * (w + 0.65), 0, z), Vector3(s * (w + 0.65), 0, z + 0.03), Vector3(s * w * 0.62, y * 0.36, z + 0.03), Vector3(s * w * 0.62, y * 0.36, z), Color(0.45, 0.38, 0.26))
+			for z in [-l - 0.02, l + 0.02]: Scenery.quad(st, Vector3(-0.04, 0, z), Vector3(0.04, 0, z), Vector3(0.04, y + 0.12, z), Vector3(-0.04, y + 0.12, z), Color(0.26, 0.19, 0.12))
+			Scenery.quad(st, Vector3(-w, 0, l), Vector3(-0.22, 0, l), Vector3(-0.02, y, l), Vector3(-0.02, y, l), c.darkened(0.16)) # the entrance stands open a hand
+			Scenery.quad(st, Vector3(0.22, 0, l), Vector3(w, 0, l), Vector3(0.02, y, l), Vector3(0.02, y, l), c.darkened(0.16))
+			Scenery.quad(st, Vector3(-0.3, 0, l - 0.05), Vector3(0.3, 0, l - 0.05), Vector3(0, y, l - 0.05), Vector3(0, y, l - 0.05), Color(0.12, 0.11, 0.10))
+			Scenery.quad(st, Vector3(w, 0, -l), Vector3(-w, 0, -l), Vector3(0, y, -l), Vector3(0, y, -l), c.darkened(0.22))
+			meshes[k] = st.commit()
+			return meshes[k]
+	meshes[k] = piece(parts)
+	return meshes[k]
+
+static var paint_: StandardMaterial3D
+static var cloth_: StandardMaterial3D
+
+static func canvas() -> StandardMaterial3D: # daylight shines through it
+	if cloth_ == null:
+		cloth_ = coat().duplicate()
+		cloth_.backlight_enabled = true
+		cloth_.backlight = Color(0.42, 0.39, 0.32)
+		cloth_.emission_enabled = true
+		cloth_.emission = Color(0.075, 0.07, 0.058)
+	return cloth_
+
+static func coat() -> StandardMaterial3D:
+	if paint_ == null:
+		paint_ = StandardMaterial3D.new()
+		paint_.vertex_color_use_as_albedo = true
+		paint_.vertex_color_is_srgb = true
+		paint_.roughness = 0.95
+		paint_.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return paint_
+
+func many(m: Mesh, n: int, mat: Material = null) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = mat != null
+	mm.mesh = m
+	mm.instance_count = n
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat if mat != null else coat()
+	mi.custom_aabb = AABB(Vector3(-2000, -100, -2000), Vector3(4000, 300, 4000))
+	add_child(mi)
+	return mm
+
+func one(m: Mesh) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = coat()
+	add_child(mi)
+	return mi
+
+func build(own: Array) -> void:
+	var total: int = own.reduce(func(n, u): return n + u.n0, 0)
+	var n := clampi(roundi(total / P("men_wagon")), 2, 8)
+	for i in n:
+		wagons.append({"p": Vector2.ZERO, "yaw": 0.0, "v": 0.0, "ph": i * 0.9, "turn": 0.0, "state": "home", "u": null, "load": 0.0, "t": 0.0, "slot": Vector2((i - (n - 1) * 0.5) * 6.0, 14.0)})
+	if DisplayServer.get_name() == "headless": return
+	for i in clampi(total / 320, 5, 16): # two rows of tents behind the wagons
+		var t := one(shape("tent"))
+		t.material_override = canvas()
+		t.set_meta("at", [Vector2((i / 2 - (clampi(total / 320, 5, 16) - 1) / 4.0) * 5.2 + (i % 2) * 0.7, -9.0 - (i % 2) * 8.0 + 0.7 * sin(i * 3.7)), 0.17 * sin(i * 2.3), 0.94 + 0.13 * sin(i * 5.1)])
+		tents.append(t)
+	for q in [["goods", Vector2(-3.5, 6.5), 0.2], ["goods", Vector2(6.5, 5.5), 2.9], ["fire", fires[0], 0.4], ["fire", fires[1], 1.3]]:
+		var t := one(shape(q[0]))
+		t.set_meta("at", [q[1], q[2]])
+		if q[0] == "fire": keep.append(t)
+		else: tents.append(t)
+	for u in own:
+		if foot_key == "" and u.d.k == "inf" and Ntw.has(u.key): foot_key = u.key
+		if u.d.k == "art" and Ntw.crew(u.key, "r") != "" and Ntw.crew(u.key, "h") != "": gun_key = u.key
+	var nat: String = own[0].key.left(2)
+	if gun_key == "" and Data.T.has(nat + "_gun") and Ntw.crew(nat + "_gun", "r") != "": gun_key = nat + "_gun"
+	beds = many(shape("bed"), n)
+	tops = many(shape("top"), n)
+	get_child(get_child_count() - 1).material_override = canvas()
+	wheels = many(shape("wheel"), n * 4)
+	if gun_key != "" and not Ntw.off:
+		for q in ["r", "h"]:
+			var id := Ntw.crew(gun_key, q)
+			var m := Ntw.paint(id, Color(0.36, 0.48, 0.66) if gun_key.begins_with("fr_") else Data.coat(gun_key), Data.face(gun_key))
+			m.set_shader_parameter("told", 0.0)
+			Ntw.dress(m, gun_key)
+			pulls.append([many(Ntw.models(id)[1], n, m), m, 0.55 if q == "r" else -0.55])
+	if foot_key != "" and not Ntw.off:
+		for q in [[Vector2(-10.9, -1.6), 2.6], [Vector2(-8.7, -2.2), -2.0], [Vector2(-9.4, -4.6), 0.4], [Vector2(12.9, -3.7), -2.5], [Vector2(11.0, -6.4), 0.5], [Vector2(-3.0, 8.3), 3.0], [Vector2(5.2, 7.6), 2.7],
+			[Vector2(-20.0, 13.0), 0.2], [Vector2(20.0, 13.0), -0.2], [Vector2(-17.0, -21.0), 3.0], [Vector2(17.0, -21.0), 3.3], [Vector2(0.4, 11.0), -1.2]]: stand.append(q)
+		var m := Ntw.paint(foot_key, Data.coat(foot_key), Data.face(foot_key, own[0].title))
+		Ntw.dress(m, foot_key)
+		var mm := many(Ntw.models(foot_key)[1], stand.size(), m)
+		men = [mm, m]
+
+var keep := []
+
+func on_ground(p: Vector2, turn: float, up := 0.0) -> Transform3D: # tilted as the ground is
+	var s := Vector2(sin(turn), cos(turn))
+	var a := Vector3(s.x * 2.0, Land.h(p.x + s.x, p.y + s.y) - Land.h(p.x - s.x, p.y - s.y), s.y * 2.0).normalized()
+	var x := Vector3.UP.cross(a).normalized()
+	return Transform3D(Basis(x, a.cross(x), a), Vector3(p.x, Land.h(p.x, p.y) + up, p.y))
+
+func raise_() -> void: # everything that does not move
+	for t in tents + keep:
+		var q: Array = t.get_meta("at")
+		t.transform = on_ground(place(q[0]), yaw + q[1])
+		if q.size() > 2: t.transform = t.transform.scaled_local(Vector3(q[2], 1.0 + (q[2] - 0.94) * 0.5, q[2]))
+	if not men.is_empty(): for i in stand.size():
+		var p := place(stand[i][0])
+		men[0].set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw + stand[i][1]), Vector3(p.x, 0, p.y)))
+		men[0].set_instance_custom_data(i, Color(128.0 * 15.0 + fposmod(i * 0.377, 0.99), 0.0, 0.0, 0.0))
+
+func show_it(eye: Vector3) -> void:
+	if beds == null: return
+	var seen_: bool = side == 0 or known or not game.fog
+	visible = seen_
+	if not seen_: return
+	var l := eye.distance_to(Vector3(spot.x, Land.h(spot.x, spot.y), spot.y))
+	if not men.is_empty():
+		var m: Mesh = Ntw.models(foot_key)[0 if l < game.detail * 0.32 else 1 if l < game.detail else 2]
+		if men[0].mesh != m: men[0].mesh = m
+		men[1].set_shader_parameter("told", game.now)
+		if lost: men[0].visible_instance_count = 0
+	for q in pulls:
+		var id := Ntw.crew(gun_key, "r" if q[2] > 0.0 else "h")
+		var m: Mesh = Ntw.models(id)[0 if l < 40.0 else 1 if l < game.detail * 1.5 else 2]
+		if q[0].mesh != m: q[0].mesh = m
+		q[1].set_shader_parameter("told", game.now)
+	for i in wagons.size():
+		var w: Dictionary = wagons[i]
+		var bad: bool = w.state == "wreck"
+		var t := on_ground(body(w), w.yaw)
+		if bad: t.basis = t.basis * Basis(Vector3.BACK, 0.42) # it lies on one side
+		beds.set_instance_transform(i, t)
+		tops.set_instance_transform(i, t if i % 3 != 1 and not bad else t.scaled_local(Vector3.ONE * 0.001))
+		for k in 4:
+			var small := k > 1 # the front wheels are lower
+			var o := Vector3(-0.78 if k % 2 == 0 else 0.78, 0.46 if small else 0.60, 0.95 if small else -0.95)
+			var b := Basis(Vector3.RIGHT, w.turn) if not bad else Basis(Vector3.BACK, 1.3 if k == 0 else 0.0)
+			wheels.set_instance_transform(i * 4 + k, t * Transform3D(b.scaled(Vector3(1, 0.8, 0.8) if small else Vector3.ONE), o))
+		for q in pulls:
+			var s := Vector2(sin(w.yaw), cos(w.yaw))
+			var p: Vector2 = w.p + s * HORSE + Vector2(s.y, -s.x) * q[2]
+			q[0].set_instance_transform(i, Transform3D(Basis(Vector3.UP, w.yaw) if not bad else Basis().scaled(Vector3.ONE * 0.001), Vector3(p.x, 0 if not bad else -60, p.y)))
+			q[0].set_instance_custom_data(i, Color(128.0 * 15.0 + fposmod(i * 0.31 + q[2], 0.99), fposmod(w.ph + q[2], TAU), w.v, 0.0))

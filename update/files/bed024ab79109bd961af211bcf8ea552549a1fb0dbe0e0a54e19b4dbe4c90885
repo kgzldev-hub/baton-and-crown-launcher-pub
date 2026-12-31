@@ -1,0 +1,335 @@
+class_name Staff
+extends RefCounted
+# The six skills of the player and of his officers, the posts of his staff, the scouts, and the desk with reports and orders.
+# In each field the better of the two leads, and the other adds a third of what he knows.
+
+const SKILL := {"lead": ["Leadership", "spirit of the army, stragglers"], "tact": ["Tactics", "steadier fire in battle, battles your officers fight alone"], "march": ["Marching", "pace on the road"],
+	"scout": ["Scouting", "how far you see, how good reports are"], "supply": ["Supply", "bread, upkeep and wounded"], "polit": ["Politics", "whom your orders find, and what they cost"]}
+const POST := { # post: title, field, what it does, the rank it opens at
+	"chief": ["Chief of staff", "march", "keeps the columns in order", 1], "light": ["Commander of the scouts", "scout", "sends out patrols and weighs what they bring", 0],
+	"supply": ["Quartermaster", "supply", "feeds, arms and mounts the army by your standing orders", 1], "doctor": ["Chief surgeon", "lead", "brings the wounded back", 2], "guns": ["Chief of artillery", "tact", "lays the guns and plans the battle", 2], "letters": ["Secretary", "polit", "letters, recruits, people of influence", 2]}
+const PERK := { # one to pick with each promotion
+	"beloved": ["Beloved", "lead", "your words to the men count double"], "father": ["Leaves no man behind", "lead", "a quarter fewer stragglers"],
+	"eye": ["Eye for ground", "tact", "three more steps of tactics"], "steady": ["Calm under fire", "tact", "your regiments panic less"],
+	"legs": ["They march with their legs", "march", "six per cent faster"], "frost": ["Winter soldier", "march", "winter slows you only half as much"],
+	"spies": ["A few well paid men", "scout", "reports are twice as exact"], "riders": ["Good horses", "scout", "one more patrol"],
+	"purse": ["Counts every franc", "supply", "upkeep eight per cent lower"], "carts": ["More wagons", "supply", "a quarter more on the wagons"],
+	"name": ["A name in the gazettes", "polit", "a sixth more renown"], "doors": ["Doors open", "polit", "recruits cost a tenth less"]}
+const WISH := {"round": ["All round", "Two circles about the army"], "ahead": ["Ahead", "Along the road you take"], "enemy": ["The enemy", "After the army reported last"], "off": ["Nobody", "They stay with the regiments"]}
+
+static func set_up(r: Realm) -> void:
+	var m: Dictionary = r.me
+	if m.is_empty(): return
+	for q in [["sk", {}], ["posts", {}], ["perks", []], ["picks", 0], ["news", {}], ["desk", []], ["orders", []], ["stand", {"scouts": "round", "bread": true, "prison": false, "fill": false, "find": false, "watch": false, "ring": true}]]:
+		if not m.has(q[0]): m[q[0]] = q[1]
+	for k in SKILL: if not m.sk.has(k): m.sk[k] = 5.0
+
+# ---------- skills ----------
+
+static func his(o: Dictionary) -> Dictionary: # an officer's skills: two he is good at, the rest so so. The same for the same man
+	if o.has("sk"): return o.sk
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(o.n + o.t)
+	var best := {"drill": "lead", "dash": "tact", "iron": "lead", "march": "march", "guns": "tact", "care": "supply", "teach": "polit"}
+	var sk := {}
+	for k in SKILL: sk[k] = g.randf_range(4.0, 20.0) + 7.0 * o.s
+	sk[best.get(o.t, "lead")] += 14.0 + 9.0 * o.s
+	var second: String = SKILL.keys()[g.randi() % 6]
+	sk[second] += 10.0 + 8.0 * o.s
+	o.sk = sk
+	return sk
+
+static func own(r: Realm, k: String) -> float: # 0 to 100
+	return minf(100.0, r.me.get("sk", {}).get(k, 5.0) + (15.0 if k == "tact" and has(r, "eye") else 0.0))
+
+static func helper(r: Realm, k: String) -> Dictionary:
+	for p in POST:
+		if POST[p][1] == k and p != "doctor":
+			var o: Dictionary = r.me.get("posts", {}).get(p, {})
+			if r.fit_to_lead(o): return o
+	return {}
+
+static func level(r: Realm, k: String) -> float: # 0 to 10. The better one leads, the other adds a third
+	if r.me.is_empty(): return 0.0
+	var a := own(r, k)
+	var o := helper(r, k)
+	var b: float = his(o)[k] if not o.is_empty() else 0.0
+	return minf(100.0, maxf(a, b) + minf(a, b) / 3.0) / 10.0
+
+static func learn(r: Realm, k: String, x: float) -> void: # by doing. It gets harder the more he knows, and the lesser learns from the better
+	if r.me.is_empty() or not r.me.has("sk"): return
+	var o := helper(r, k)
+	var teacher: float = his(o)[k] if not o.is_empty() else 0.0
+	var was := int(r.me.sk[k] / 10.0)
+	r.me.sk[k] = minf(100.0, r.me.sk[k] + x * (1.0 - r.me.sk[k] / 115.0) * (1.5 if teacher > r.me.sk[k] else 1.0) * (Life.quick(r.me.life, r.day) if r.me.has("life") else 1.0))
+	if int(r.me.sk[k] / 10.0) > was: r.say("Your %s has grown." % SKILL[k][0].to_lower())
+	if not o.is_empty(): o.sk[k] = minf(100.0, o.sk[k] + x * 0.6 * (1.0 - o.sk[k] / 115.0))
+
+static func has(r: Realm, perk: String) -> bool:
+	return r.me.get("perks", []).has(perk)
+
+static func choices(r: Realm) -> Array: # three to pick from, always the same three until he does
+	var l: Array = PERK.keys().filter(func(k): return not has(r, k))
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(r.me.n) + r.me.perks.size() * 77
+	var out := []
+	while out.size() < 3 and l.size() > 0: out.append(l.pop_at(g.randi() % l.size()))
+	return out
+
+static func pick(r: Realm, k: String) -> void:
+	if r.me.picks <= 0 or has(r, k): return
+	r.me.picks -= 1
+	r.me.perks.append(k)
+	r.led()
+
+# ---------- posts ----------
+
+static func open_posts(r: Realm) -> Array:
+	return POST.keys().filter(func(p): return r.rank() >= POST[p][3])
+
+static func put(r: Realm, post: String, o: Dictionary) -> void: # an empty officer: the player does it himself
+	for q in r.me.posts.keys(): if is_same(r.me.posts[q], o): r.me.posts.erase(q)
+	for b in r.me.brig + r.me.corps: if not o.is_empty() and is_same(b.chief, o): b.chief = {}
+	for k in range(r.me.staff.size() - 1, -1, -1): if is_same(r.me.staff[k], o): r.me.staff.remove_at(k)
+	var old: Dictionary = r.me.posts.get(post, {})
+	if not old.is_empty() and not is_same(old, o): r.me.staff.append(old)
+	if o.is_empty(): r.me.posts.erase(post)
+	else:
+		his(o)
+		r.me.posts[post] = o
+	r.led()
+
+static func leave(r: Realm, o: Dictionary) -> void: # he gets another job, or goes
+	for q in r.me.get("posts", {}).keys(): if is_same(r.me.posts[q], o): r.me.posts.erase(q)
+
+# ---------- what he knows of others ----------
+
+static func live(r: Realm, p: Dictionary) -> bool: # he sees them with his own eyes, or they are his friends
+	return r.allied(p.o, r.me.o) or p.p.distance_to(r.me.p) < 16.0
+
+static func error(r: Realm) -> float: # how far off a count may be
+	return (0.42 - 0.032 * level(r, "scout")) * (0.5 if has(r, "spies") else 1.0)
+
+static func guess(r: Realm, p: Dictionary) -> int: # the strength as it is reported. The same for some days, so it does not flicker
+	var n := r.men(p.units)
+	if live(r, p): return n
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(p.id * 7919 + int(r.day / 4.0))
+	n = int(n * (1.0 + error(r) * g.randf_range(-1.0, 1.0)))
+	var step := 10 if n < 300 else 50 if n < 1500 else 100
+	return maxi(step, int(round(float(n) / step)) * step)
+
+static func count(r: Realm, p: Dictionary) -> String:
+	var t := str(guess(r, p))
+	if t.length() > 3: t = t.left(-3) + "," + t.right(3)
+	return t if live(r, p) else "about " + t
+
+# ---------- scouts ----------
+
+static func out(r: Realm) -> Array:
+	return r.parties.filter(func(p): return p.kind == "scout" and not p.has("rider") and not p.get("gone", false))
+
+static func many(r: Realm) -> int: # patrols he can keep out at once
+	if r.me.stand.scouts == "off": return 0
+	var riders: bool = r.me.units.any(func(u): return Data.T[u.k].k == "cav" and u.men > 40)
+	var light: bool = r.me.units.any(func(u): return Data.T[u.k].get("hunt", 0.0) > 1.2 and u.men > 60)
+	if not riders and not light: return 0
+	return 1 + int(r.rank() >= 2) + int(has(r, "riders")) + int(level(r, "scout") >= 5.0)
+
+static func ride(r: Realm) -> void: # sends one out if one is missing. They choose the way themselves
+	if r.me.get("sail", false) or out(r).size() >= many(r) or r.day < r.me.get("rode", -9.0) + 1.0: return
+	var from := {}
+	for u in r.me.units:
+		if (Data.T[u.k].k == "cav" and u.men > 40 or Data.T[u.k].get("hunt", 0.0) > 1.2 and u.men > 60) and (from.is_empty() or Data.T[u.k].k == "cav"): from = u
+	if from.is_empty(): return
+	r.me.rode = r.day
+	var wish: String = r.me.stand.scouts
+	var to: Vector2 = r.me.p
+	if wish == "ahead" and r.me.path.size() > 0: to = Van.ahead(r.me, 85.0)
+	elif wish == "enemy":
+		var best := -1.0
+		for id in r.me.news:
+			var q: Dictionary = r.me.news[id]
+			if q.day > best and r.hostile(q.o, r.me.o) and q.p.distance_to(r.me.p) < 260.0:
+				best = q.day
+				to = q.p
+	if to == r.me.p: # round about, another side each time
+		r.me.side = r.me.get("side", randf() * TAU) + 2.4
+		for tries in 6:
+			to = r.me.p + Vector2.from_angle(r.me.side + tries) * randf_range(60.0, 125.0)
+			if r.dry(to): break
+	if not r.dry(to): return
+	var n := 12
+	from.men -= n
+	var u := {"k": from.k, "n": from.n, "men": n, "xp": from.xp}
+	var p := r.spawn({"kind": "scout", "o": r.me.o, "n": "Your scouts", "p": r.me.p, "units": [u], "boss": 0, "to": to, "home": -1, "back": false, "full": n, "saw": {}, "since": r.day})
+	if not r.send(p, to): come_in(r, p)
+
+static func think(r: Realm, p: Dictionary) -> void:
+	if p.has("rider"): # he only wants to reach him
+		p.to = r.me.p
+		if p.p.distance_to(r.me.p) < 7.0: come_in(r, p)
+		elif r.day - p.since > 20.0 or not r.send(p, r.me.p): p.gone = true
+		return
+	if not p.has("trail"): p.trail = []
+	p.trail.append([p.p, r.day])
+	for q in r.parties: # what they see
+		if q.get("gone", false) or q.kind in ["scout", "trader", "convoy"] or r.allied(q.o, p.o): continue
+		var d: float = q.p.distance_to(p.p)
+		if d > 34.0: continue
+		if q.kind in ["army", "van", "band"]:
+			note(r, p.saw, q)
+			if q.kind == "army" and r.hostile(q.o, p.o) and not r.seen(q) and not Lookout.told(r, q.id): # one of them rides back with it, the others stay and watch
+				if p.p.distance_to(r.me.p) < Lookout.CLOSE: hear(r, {q.id: p.saw[q.id]}, "")
+				else: Lookout.rider(r, p.p, "your patrol", {q.id: p.saw[q.id]})
+		if d < 6.0 and r.hostile(q.o, p.o) and randf() < 0.10 * (1.3 - 0.08 * level(r, "scout")) * (2.0 if Van.has_horse(q.units) else 0.7): # they are caught
+			p.gone = true
+			r.say("One of your patrols has not come back.")
+			return
+	if p.path.is_empty() and p.p.distance_to(p.to) < 12.0 or r.day - p.since > 5.0: p.back = true
+	if p.back:
+		if p.p.distance_to(r.me.p) < 7.0: come_in(r, p)
+		elif r.day - p.since > 12.0: p.gone = true
+		else: r.send(p, r.me.p)
+	elif p.path.is_empty() and not r.send(p, p.to): p.back = true
+
+static func note(r: Realm, book: Dictionary, q: Dictionary) -> void:
+	var e := error(r)
+	book[q.id] = {"n": q.n, "o": q.o, "kind": q.kind, "p": q.p + Vector2.from_angle(randf() * TAU) * randf() * 14.0 * e, "men": maxi(10, int(round(r.men(q.units) * (1.0 + randf_range(-e, e)) / 50.0)) * 50), "day": r.day, "to": q.path[-1] if q.path.size() > 0 else q.p, "sure": clampi(int((1.0 - e * 1.6) * 100.0), 30, 95)}
+
+static func come_in(r: Realm, p: Dictionary) -> void:
+	p.gone = true
+	for u in r.me.units if not p.units.is_empty() else []:
+		if u.n == p.units[0].n:
+			u.men = mini(Data.T[u.k].men, int(u.men) + int(p.units[0].men))
+			break
+	for q in p.get("trail", []): Lookout.mark(r, q[0], 30.0, int(q[1]))
+	if not p.has("rider"): learn(r, "scout", 0.5 + 0.5 * p.saw.size())
+	if not p.has("rider") and randf() < 0.05 * (1.2 - 0.1 * level(r, "scout")): # honest men who heard a rumour and took it for true
+		var foe: String = "AT" if r.bloc(r.me.o) == "fr" else "FR"
+		p.saw[-int(r.day)] = {"n": "An army", "o": foe, "kind": "army", "p": p.to, "men": randi_range(8, 40) * 100, "day": r.day, "to": p.to, "sure": randi_range(25, 45)}
+	hear(r, p.saw, p.get("who", ""))
+	if not p.get("words", {}).is_empty(): file(r, "word%d" % p.id, p.words.head, p.words.t, [], true)
+
+static func hear(r: Realm, saw: Dictionary, who: String) -> void: # word of the enemy. who: from whom it comes, nobody: his own scouts
+	for id in saw:
+		var q: Dictionary = saw[id]
+		var old: Dictionary = r.me.news.get(id, {})
+		if not old.is_empty() and old.day > q.day: continue # he has heard later news
+		r.me.news[id] = q
+		if q.kind != "army" or not r.hostile(q.o, r.me.o) or r.me.stand.get("watch", false) and q.men < r.men(r.me.units) * 0.7: continue
+		if old.is_empty() or q.day - old.day > 6.0 or old.p.distance_to(q.p) > 60.0:
+			var near := r.nearest_town(q.p)
+			file(r, "army%d" % id, "%s near %s" % [q.n, r.map.towns[near].n], "%s about %d men%s%s. They are %s of it." % ["Your scouts count" if who == "" else "Word from %s:" % who, q.men, "" if r.day - q.day < 1.0 else ", seen %d days ago" % ceili(r.day - q.day), "" if q.to.distance_to(q.p) < 15.0 else ", on the way to %s" % r.map.towns[r.nearest_town(q.to)].n, sure(q.sure)], ["enemy", "van"], q.men > r.men(r.me.units) * 0.7)
+
+static func sure(x: int) -> String:
+	return "quite sure" if x > 75 else "fairly sure" if x > 55 else "not at all sure"
+
+# ---------- the desk ----------
+
+const ANSWER := {"enemy": "Keep watching them", "van": "Send a brigade", "bread": "Send for bread", "fill": "Fetch recruits", "prison": "Send them to the depot", "find": "Find me somebody", "rise": "Show me", "pick": "Choose", "town": "Show me the town", "write": "Write back", "council": "Open the council", "convoy": "Send for a convoy", "buy": "Buy them", "caught": "Turn him out", "wink": "Say nothing"}
+
+static func file(r: Realm, id: String, head: String, t: String, answers := [], urgent := false) -> void: # one report for each matter
+	for q in r.me.desk.duplicate(): if q.id == id: r.me.desk.erase(q)
+	r.me.desk.push_front({"id": id, "head": head, "t": t, "a": answers, "day": r.day, "u": urgent, "new": true})
+	if r.me.desk.size() > 12: r.me.desk.pop_back()
+
+static func off(r: Realm, id: String) -> void:
+	for q in r.me.desk.duplicate(): if q.id == id: r.me.desk.erase(q)
+
+static func fresh(r: Realm) -> int:
+	return r.me.desk.filter(func(q): return q.get("new", false)).size()
+
+static func who(r: Realm, k: String) -> String: # who does it
+	var o := helper(r, k)
+	return o.n if not o.is_empty() else "One of your adjutants"
+
+static func busy(r: Realm, what: String) -> bool:
+	if what == "fill": return Draft.waiting(r, "fill")
+	if what in ["bread", "convoy"]: return not Stores.coming(r).is_empty()
+	return r.me.orders.any(func(q): return q.what == what)
+
+static func friend(r: Realm, i: int) -> bool:
+	return r.allied(r.towns[i].o, r.me.o)
+
+static func order(r: Realm, what: String, arg := "") -> String: # a short order. Somebody rides off and does it
+	match what:
+		"buy": return Stores.grant(r)
+		"caught", "wink": return Stores.caught(r, what == "caught")
+	if busy(r, what): return "Somebody is already seeing to it."
+	if what in ["bread", "convoy"]:
+		off(r, "short")
+		return Stores.call_for(r)
+	if what == "fill": return Draft.fill(r)
+	if r.me.get("sail", false): return "Not at sea."
+	var i := r.nearest_town(r.me.p, func(q): return friend(r, q) and r.isle[q] == r.isle[r.nearest_town(r.me.p)] and not (what == "find" and r.small[q] == 1))
+	if i < 0: return "There is no friendly town he could ride to."
+	var km: float = r.town_pos(i).distance_to(r.me.p)
+	var k: String = {"find": "polit", "prison": "supply"}[what]
+	var days: float = km / 45.0 * 2.0 + {"find": 5.0, "prison": 0.5}[what]
+	var cost := 0
+	match what:
+		"find": cost = 150
+	if r.me.gold < cost: return "It would cost about %d francs. You do not have them." % cost
+	r.me.gold -= cost
+	var man := who(r, k)
+	r.me.orders.append({"what": what, "since": r.day, "arg": arg, "who": man, "till": r.day + days * randf_range(0.85, 1.25), "town": i, "cost": cost, "k": k})
+	return "%s rides to %s, %s. Back in about %d days." % [man, r.map.towns[i].n, "with %d francs" % cost if cost > 0 else "at once", ceili(days)]
+
+static func done(r: Realm, q: Dictionary) -> void:
+	var there: String = r.map.towns[q.town].n
+	learn(r, q.k, 1.5)
+	if not friend(r, q.town):
+		r.me.gold += q.cost
+		return file(r, "order", "%s is back with empty hands" % q.who, "%s is no longer ours. He brings the money back." % there)
+	match q.what:
+		"find":
+			var s := 1 + int(randf() < 0.25 + 0.06 * level(r, "polit")) + int(randf() < 0.03 * level(r, "polit"))
+			var best := {}
+			for t in 5: # he looks at several and brings the one who suits the post
+				var o := r.officer(r.me.o, s)
+				his(o)
+				if best.is_empty() or q.arg != "" and his(o)[POST[q.arg][1]] > his(best)[POST[q.arg][1]]: best = o
+			if r.officers().size() >= Realm.STAFF_MOST: return file(r, "order", "%s found a man" % q.who, "But your staff is full, and you had to send him away.")
+			if q.arg != "" and r.me.posts.get(q.arg, {}).is_empty(): r.me.posts[q.arg] = best
+			else: r.me.staff.append(best)
+			off(r, "post")
+			file(r, "order", "%s %s reports for duty" % [r.officer_rank(), best.n], "%s found him at %s. %s" % [q.who, there, "He takes over as %s." % POST[q.arg][0].to_lower() if q.arg != "" else "He waits for a post."])
+		"prison":
+			off(r, "prison")
+			file(r, "order", "The prisoners are gone", Crown.hand_over(r))
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	var m: Dictionary = r.me
+	for q in m.orders.duplicate():
+		if r.day >= q.till:
+			m.orders.erase(q)
+			done(r, q)
+	for id in m.news.keys(): if r.day - m.news[id].day > 30.0: m.news.erase(id) # a month old: forgotten
+	for q in m.desk.duplicate(): if r.day - q.day > 12.0: m.desk.erase(q)
+	learn(r, "march", 0.10 * clampf(m.get("walked", 0.0), 0.0, 1.0))
+	learn(r, "lead", 0.02 + 0.004 * m.units.size())
+	learn(r, "supply", 0.03 if m.food > 3.0 else 0.0)
+	# what the staff puts before him
+	var full := 0
+	for u in m.units: full += Data.T[u.k].men
+	if r.men(m.units) + r.lagging(m.units) < full * 0.72 and not busy(r, "fill"):
+		if m.stand.fill and int(r.day) % 5 == 0: order(r, "fill")
+		elif not m.desk.any(func(q): return q.id == "fill"): file(r, "fill", "The ranks are thin", "You have %d of %d men. An officer can fetch recruits from the nearest town." % [r.men(m.units), full], ["fill"])
+	if Crown.caught(r) > 60 and not busy(r, "prison"):
+		if m.stand.prison: order(r, "prison")
+		elif not m.desk.any(func(q): return q.id == "prison"): file(r, "prison", "%d prisoners slow you" % Crown.caught(r), "An escort can take them to the nearest depot.", ["prison"])
+	if int(r.day) % 10 == 3:
+		for p in open_posts(r):
+			if m.posts.get(p, {}).is_empty() and not busy(r, "find"):
+				if m.stand.get("find", false):
+					order(r, "find", p)
+					break
+				file(r, "post", "You have no %s" % POST[p][0].to_lower(), "You do it yourself for now. He %s." % POST[p][2], ["find:" + p])
+				break
+	var able: Array = m.units.filter(func(u): return not Realm.RISE.get(u.k, []).is_empty() and u.xp >= Realm.needed(u.k))
+	if able.size() > 0 and r.day > m.get("told", -99.0) + 25.0:
+		m.told = r.day
+		file(r, "rise", "%s can be promoted" % (able[0].n if able.size() == 1 else "%d regiments" % able.size()), Rooms.rise_note(r, able[0], -1) if Rooms.rise_note(r, able[0], -1) != "" else "They have earned it, but no town of yours has the barracks or stables for it yet.", ["rise"])
+	ride(r)

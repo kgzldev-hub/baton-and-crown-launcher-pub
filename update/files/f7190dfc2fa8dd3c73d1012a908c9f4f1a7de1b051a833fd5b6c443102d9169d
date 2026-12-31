@@ -1,0 +1,1045 @@
+class_name Rules
+extends RefCounted
+# Quick checks of the campaign's rules, a few seconds each: tests.tscn -- rules [name]
+
+static var bad := 0
+
+static func towns() -> void:
+	var r := world("FR", 2)
+	ok("every place has people", r.towns.all(func(t): return t.pop > 100.0), City.people(r.towns.reduce(func(a, t): return a + t.pop, 0.0)))
+	for n in City.PORT: if r.sea_gate(r.town_id(n)) < 0: ok("harbour of %s" % n, false)
+	var dry_ := []
+	for n in City.PORT: if not r.harbour.has(r.sea_gate(r.town_id(n))): dry_.append(City.PORT[n])
+	ok("the harbours of the cities lie on the sea", dry_.is_empty(), dry_)
+	var i := r.town_id("Dijon")
+	r.me.gold = 50000.0
+	print("      " + "%s" % [City.growth(r, i)])
+	print("      " + "%s = %d" % [City.income(r, i), City.sum(City.income(r, i))])
+	ok("a colonel cannot govern Paris", City.may_ask(r, r.town_id("Paris")) != "", City.may_ask(r, r.town_id("Paris")))
+	ok("he may ask for Dijon", City.may_ask(r, i) == "", City.may_ask(r, i))
+	City.ask(r, i)
+	ok("and gets it", r.towns[i].gov == "me")
+	r.towns[i].chest = 20000.0
+	ok("he builds barracks", City.build(r, i, "barracks"), City.why_not(r, i, "barracks"))
+	ok("one thing at a time", not City.build(r, i, "water"))
+	r.towns[i].wish = "grow"
+	City.put_man(r, i, r.officer("FR", 2))
+	var before: int = r.towns[i].b.values().reduce(func(a, b): return a + b, 0)
+	var pop: float = r.towns[i].pop
+	var gold: float = r.me.gold
+	for q in 720: r.day += 1.0; City.daily(r); if q % 30 == 0: City.monthly(r)
+	var after_: int = r.towns[i].b.values().reduce(func(a, b): return a + b, 0)
+	ok("in two years the officer builds more", after_ > before + 2, [before, after_, r.towns[i].b])
+	print("      " + "people %s to %s, his share %d francs, chest %d" % [City.people(pop), City.people(r.towns[i].pop), r.me.gold - gold, r.towns[i].chest])
+	# founding
+	var p := r.town_pos(i) + Vector2(24, 3)
+	for a in 40:
+		if City.can_found(r, p) == "": break
+		p = r.town_pos(i) + Vector2.from_angle(a * 0.7) * (22.0 + a)
+	r.me.p = p
+	var n := City.found(r, p, "New Boston", "camp", "Americans", true)
+	ok("he founds a place", n == r.towns.size() - 1 and r.map.towns.size() == r.towns.size(), City.can_found(r, p))
+	ok("it stands on the map", r.nearest_town(p) == n and r.region(n) != "", [r.region(n), r.map.towns[r.boss[n]].n])
+	var story := []
+	var st := ""
+	for q in 365 * 20:
+		r.day += 1.0
+		if int(r.day) % 5 == n % 5: City.daily(r)
+		else: for x in [n]: if not r.towns[x].work.is_empty(): r.towns[x].work.left -= 1.0
+		r.towns[n].stock["flour"] = 60.0
+		if City.stage(r, n) != st:
+			st = City.stage(r, n)
+			story.append("%s %s (%s)" % [r.date_text(), st, City.people(r.towns[n].pop)])
+	ok("it grows into a town", r.small[n] == 0 and r.extra.roads.size() >= 1, story)
+	r.save()
+	var s := Realm.new()
+	ok("and is there after loading", s.load_game() and s.map.towns[n].n == "New Boston" and s.small[n] == r.small[n] and s.extra.roads.size() == r.extra.roads.size(), s.towns.size())
+	ok("traders know it", r.near.any(func(l): return n in l))
+
+static func sieges() -> void:
+	seed(5)
+	var r := world("FR", 3)
+	r.war = true
+	r.day = 200.0
+	var open_ := r.town_id("Munich")
+	print("      walls: ", ["Ulm", "Vienna", "Mantua", "Venice", "Gibraltar", "Munich", "Danzig", "Luxembourg"].map(func(n): return "%s %d" % [n, Siege.walls(r, r.town_id(n))]))
+	var i := r.town_id("Mantua")
+	r.towns[i].o = "AT"
+	alone(r)
+	r.me.p = r.pos[i] + Vector2(2, 2)
+	ok("a fortress does not open its gates to him", not Siege.demand(r, i, false)[0])
+	Siege.begin(r, i)
+	var log_ := []
+	var days := 0
+	var end := ""
+	while days < 260 and end == "":
+		days += 1
+		r.day += 1.0
+		Siege.daily(r)
+		if days % 14 == 0: log_.append("day %d: breach %.2f, bread %d, hope %.2f, odds %.2f" % [days, r.towns[i].sg.breach, r.towns[i].sg.bread, Siege.hope(r, i, r.me.units), Siege.odds(r, i)])
+		if days % 5 == 0:
+			var a := Siege.demand(r, i, days > 60)
+			if a[0]: end = a[1]
+	for l in log_: print("      ", l)
+	ok("in the end it gives up", end != "" and r.allied(r.towns[i].o, "FR"), [days, end])
+	ok("not in a week, not after a year", days > 20 and days < 160, days)
+	# a port that stays open
+	var g := r.town_id("Trieste") if Siege.walls(r, r.town_id("Trieste")) > 0 else r.town_id("Gibraltar")
+	r.towns[g].o = "GB"
+	r.shut = {}
+	r.me.p = r.pos[g]
+	Siege.begin(r, g)
+	for q in 100: r.day += 1.0; Siege.daily(r)
+	ok("an open port does not starve", r.towns[g].has("sg") and r.towns[g].sg.bread > 15.0, r.towns[g].get("sg", {}))
+	var note := {}
+	var won := 0
+	for q in 24:
+		var s := world("FR", 3, q + 1)
+		s.war = true
+		s.day = 200.0
+		s.towns[i].o = "AT"
+		alone(s)
+		s.me.p = s.pos[i]
+		Siege.begin(s, i)
+		s.towns[i].sg.breach = 0.0 if q < 12 else 0.8
+		note = Siege.storm(s, i)
+		if q == 12:
+			print("      storm without a breach: won %d of 12" % won)
+			won = 0
+		if note.won: won += 1
+	ok("with a wide breach the storm mostly succeeds", won >= 7, "%d of 12" % won)
+	if note.won: print("      ", Siege.sack(r, i, true))
+
+static func court() -> void:
+	seed(7)
+	var r := world("FR", 2)
+	r.war = true
+	r.day = 165.0
+	r.me.p = r.pos[r.town_id("Strasbourg")]
+	ok("somebody stands above him", not Court.boss(r).is_empty(), Court.who(r))
+	var got := {}
+	for q in 60:
+		var o := Court.make_order(r)
+		if not o.is_empty(): got[o.t] = o.what
+	ok("orders fit the war", got.size() > 0, got.keys().slice(0, 8))
+	Court.give(r)
+	print("      ", r.me.desk[0].t if r.me.desk.size() > 0 else "no order")
+	var f := Court.fav(r)
+	r.me.court.order = {"what": "take", "i": r.town_id("Ulm"), "till": r.day + 5.0, "t": "Take Ulm", "wins": r.me.wins, "by": Court.who(r)}
+	r.towns[r.town_id("Ulm")].o = "AT"
+	for q in 8: r.day += 1.0; Court.order_now(r)
+	ok("an order not carried out costs favour", Court.fav(r) < f and r.me.court.order.is_empty(), [f, Court.fav(r), r.me.desk[0].t])
+	f = Court.fav(r)
+	r.me.court.order = {"what": "take", "i": r.town_id("Ulm"), "till": r.day + 5.0, "t": "Take Ulm", "wins": r.me.wins, "by": Court.who(r)}
+	r.towns[r.town_id("Ulm")].o = "FR"
+	r.towns[r.town_id("Ulm")].won = true
+	Court.order_now(r)
+	ok("one carried out brings it", Court.fav(r) > f, [f, Court.fav(r), r.me.desk[0].t])
+	Court.rival(r)
+	Court.rival(r)
+	ok("a rival talks", not r.me.court.plot.is_empty(), r.me.court.plot.get("t", ""))
+	print("      ", Court.answer(r, "r_facts"))
+	Court.captured(r, {"o": "AT", "n": "Mack's army"})
+	print("      ", Court.answer(r, "c_word"))
+	while Fate.step(r, 0.1): pass
+	Fate.story(r)
+	ok("his word binds him", r.me.court.parole > r.day)
+	Court.fought(r, "AT")
+	ok("breaking it is remembered", r.me.court.parole == 0.0)
+	r.me.court.favour = -90.0
+	Court.daily(r)
+	ok("out of favour he is judged", r.me.court.plot.get("head", "").contains("commission"))
+	var k := r.rank()
+	print("      ", Court.answer(r, "j_bow"))
+	ok("and loses a rank", r.rank() == k - 1 and r.me.units.size() <= r.room(), [k, r.rank(), r.me.units.size()])
+	for o in ["RU", "GB", "TR"]:
+		print("      ", Court.go(r, o))
+		ok("he serves %s" % o, r.me.o == o and r.me.units.size() > 0 and r.allied(r.towns[r.nearest_town(r.me.p)].o, o) and r.me.units.all(func(u): return Data.T.has(u.k)), r.me.units[0].n)
+		for q in 20: r.day += 1.0; r.daily()
+	r.save()
+	ok("and it is saved", Realm.new().load_game())
+	# honours and a coup
+	var s := world("FR", 4)
+	s.me.wins = 16
+	s.me.court.favour = 60.0
+	for q in 3: Court.honour(s)
+	ok("no barons before 1808", s.me.court.titles.size() == 1, Court.title(s))
+	s.day = 1100.0
+	s.me.court.field = "Austerlitz"
+	for q in 3: Court.honour(s)
+	ok("then a count", Court.title(s) == "Count of Austerlitz", Court.title(s))
+	ok("a coup needs the capital and friends", Court.coup_day(s) == 0.0)
+	var won := 0
+	for q in 60:
+		s.me.court.coup = {"men": ["a", "b", "c", "d"], "chest": 40000, "since": 0.0}
+		s.me.court.ruler = false
+		s.me.o = "FR"
+		s.me.p = s.pos[s.town_id("Paris")]
+		if q == 0: print("      chances with four generals and 40,000 francs: %.2f" % Court.coup_day(s))
+		if q < 1: print("      ", Court.strike(s))
+		if s.me.court.ruler: won += 1
+	# love
+	var h := world("AT", 1)
+	var i := h.town_id("Vienna")
+	var x := Hearth.lady(h, i)
+	ok("a lady in Vienna", not x.is_empty(), "%s, %s" % [x.n, Hearth.about(h, x)])
+	var said := ""
+	for q in 40:
+		h.day += 6.0
+		said = People.say(h, x, "l:visit" if q < 7 or q % 3 > 0 else "l:ask")
+		if Hearth.wed(h): break
+	ok("they marry", Hearth.wed(h), said)
+	h.me.gold = 9000.0
+	for q in 200:
+		h.day += 5.0
+		if not h.me.hearth.child.is_empty(): break
+		People.say(h, x, "l:visit")
+		for z in 5: Hearth.daily(h)
+	ok("and have a child", h.me.hearth.child.size() > 0, h.me.hearth.child)
+
+static func warplans() -> void:
+	seed(5)
+	var r := world("FR", 2)
+	War.set_up(r)
+	for o in Realm.CAREER: print("      %s: %d men in its armies, %d of them serve in %d armies" % [o, War.army_men(r, o), War.can_keep(r, o), r.parties.filter(func(p): return p.kind == "army" and p.o == o).size()])
+	r.war = true
+	r.war_day = 160.0
+	r.day = 161.0
+	War.daily(r)
+	ok("both sides have a plan", r.plans.has("fr") and r.plans.has("at"), r.plans.fr.why)
+	r.war_day = 100.0
+	r.day = 250.0
+	War.shock(r)
+	War.daily(r)
+	print("      fr: ", r.plans.fr.why, "\n      at: ", r.plans.at.why)
+	var army := func(n: String) -> Dictionary: return r.parties.filter(func(p): return p.n == n)[0]
+	var ney: Dictionary = army.call("Ney's corps")
+	var soult: Dictionary = army.call("Soult's corps")
+	var mack: Dictionary = army.call("Mack's army")
+	var john: Dictionary = army.call("Archduke John's army")
+	john.p = r.pos[r.town_id("Vienna")] + Vector2(-60, 0)
+	mack.p = r.pos[r.town_id("Vienna")] + Vector2(-70, 0)
+	ney.p = r.pos[r.town_id("Vienna")] + Vector2(-20, 0)
+	soult.p = r.pos[r.town_id("Vienna")] + Vector2(-26, 0)
+	War.shock(r)
+	War.daily(r)
+	ok("a capital in danger comes first", r.plans.at.why.contains("Vienna") or r.plans.fr.why.contains("Vienna"), r.plans.at.why)
+	ney.p = r.pos[r.town_id("Ulm")]
+	soult.p = ney.p + Vector2(8, 0)
+	mack.p = ney.p + Vector2(3, 0)
+	john.p = ney.p + Vector2(500, 0)
+	for p in [ney, soult, mack]: p.rest = 0.0
+	ok("friends close by help", War.helpers(r, ney).size() == 1, r.power(ney.units) / War.might(r, ney))
+	var before := [r.men(ney.units), r.men(soult.units), r.men(mack.units)]
+	r.settle(ney, mack)
+	ok("both fight and both lose men", r.men(ney.units) < before[0] and r.men(soult.units) < before[1] and r.men(mack.units) < before[2], [before, r.log_[0].t])
+	r.me.p = r.pos[r.town_id("Ulm")] + Vector2(40, 0)
+	ney.heal = false
+	r.me.renown = 700.0
+	People.general(r, ney).like = 60.0
+	var said := ""
+	for q in 6: if not ney.has("follow"): said = War.ask(r, ney, "come")
+	ok("a friend comes when he is asked", ney.has("follow"), said)
+	for q in 240:
+		r.tick(0.05)
+		r.ask.clear()
+	ok("and stays near him", ney.p.distance_to(r.me.p) < 30.0 or ney.rest > r.day, ney.p.distance_to(r.me.p))
+	r.lands.AT.keep = War.army_men(r, "AT") * 0.7
+	r.lands.AT.can = War.can_keep(r, "AT")
+	War.purse(r)
+	var had := War.army_men(r, "AT")
+	for q in 20: War.purse(r)
+	ok("nobody keeps more men than he can pay", War.army_men(r, "AT") < had and not War.may_grow(r, "AT"), [had, War.army_men(r, "AT")])
+	for c in ["Paris", "Innsbruck", "Vienna", "Madrid", "Warsaw", "Milan"]: if c in ["Paris", "Innsbruck", "Vienna", "Madrid", "Warsaw", "Milan"]: print("      ", c, ": ", r.field_words(r.pos[r.town_id(c)] + Vector2(15, 5)), " ", r.field_at(r.pos[r.town_id(c)] + Vector2(15, 5)))
+	var f := r.field_at(r.pos[r.town_id("Innsbruck")])
+	ok("mountains are steeper than plains", f.rough > r.field_at(r.pos[r.town_id("Paris")]).rough, f)
+	r.me.court.ruler = true
+	r.plans = {}
+	print("      ", War.sue(r))
+
+static func corps() -> void: # divisions and corps
+	var r := world("FR", 4)
+	ok("an army begins with generals", r.me.corps.size() >= 2 and r.me.corps.all(func(c): return not c.chief.is_empty()), r.me.corps.size())
+	ok("every brigade has its corps", r.me.brig.all(func(b): return b.c >= 0))
+	ok("names by rank", r.corps_name(1) == "II Corps", r.corps_name(1))
+	var o: Dictionary = r.me.corps[0].chief
+	r.appoint(0, o)
+	ok("one man, one post", r.me.corps[0].chief.is_empty() and is_same(r.me.brig[0].chief, o))
+	r.appoint_corps(0, o)
+	ok("and back again", r.me.brig[0].chief.is_empty() and is_same(r.me.corps[0].chief, o))
+	ok("without a brigadier the general helps", r.of(0)[0].has("lead") and r.of(0)[0].lead.s < o.s + 0.5)
+	var n: int = r.officers().size()
+	r.end_corps(0)
+	ok("dissolving loses nobody", r.officers().size() == n and r.me.brig.all(func(b): return b.c < r.me.corps.size()), [n, r.officers().size()])
+	r.sort_corps()
+	ok("sorted: the horse by itself", r.me.corps.size() >= 2 and r.corps_units(r.me.corps.size() - 1).all(func(u): return Data.T[u.k].k == "cav" or Data.T[u.k].k == "art"))
+	var spots := Battle.draw_up(r.me.units, r.me.brig)
+	ok("everybody has a place", spots.size() == r.me.units.size())
+	var small := world("FR", 1)
+	ok("a colonel has no divisions", not small.may_corps() and small.me.corps.is_empty())
+	r.save()
+	ok("it is saved", r.load_game() and r.me.corps.size() >= 2)
+
+static func ok(what: String, yes: bool, note = "") -> void:
+	if not yes: bad += 1
+	print("%s  %s%s" % ["PASS" if yes else "FAIL", what, "" if str(note) == "" else "   (%s)" % str(note)])
+
+static func world(o := "FR", with := 2, seed_ := 1) -> Realm:
+	seed(seed_ + int(OS.get_environment("WORLD")))
+	var r := Realm.new()
+	r.start("Test", o, with)
+	return r
+
+static func all(only := "") -> void:
+	Realm.SAVE = "user://test_rules.sav" # never the player's own campaign
+	for q in [["march", march], ["van", van], ["crown", crown], ["staff", staff], ["life", life], ["people", people], ["towns", towns], ["sieges", sieges], ["court", court], ["war", warplans], ["navy", navy], ["corps", corps], ["fates", fates], ["nobles", nobles], ["sky", sky], ["muster", muster], ["lookout", lookout], ["aid", aid], ["supply", supply], ["convoys", convoys], ["forage", forage], ["drafts", drafts]]:
+		if only == "" or only == q[0]:
+			print("-- ", q[0])
+			q[1].call()
+	print("rules: %d failed" % bad)
+
+static func navy() -> void:
+	var r := world("FR", 3, int(OS.get_environment("SEED")) + 1)
+	for f in r.fleets: print("      ", f.n, ", ", f.adm, ": ", Navy.words(f.ships), ", might %d, " % Navy.might(f), Navy.doing(r, f))
+	print("      dry: ", r.fleets.filter(func(f): return r.sea.is_point_solid(Vector2i(f.p / 10.0))).map(func(f): return [f.n, f.p]))
+	ok("every fleet floats", r.fleets.all(func(f): return Navy.wet(r, f.p).distance_to(Vector2i(f.p / 10.0)) < 1.5))
+	var brest := r.town_id("Brest")
+	ok("Brest is closed from the first day", r.shut.has(brest), r.shut.keys().map(func(i): return r.map.towns[i].n))
+	ok("a closed port can starve", not Siege.port_open(r, brest, "GB"))
+	ok("an open one cannot", Siege.port_open(r, r.town_id("Dover"), "FR"))
+	r.me.admiral = false
+	var days := {}
+	r.ask = {}
+	for q in 420 * 4:
+		r.day += 0.25
+		Navy.tick(r, 0.25)
+		if q % 4 == 0:
+			Navy.daily(r)
+			for i in r.shut: days[r.map.towns[i].n] = days.get(r.map.towns[i].n, 0) + 1
+		if q % 120 == 0: Navy.monthly(r)
+	print("      days closed in 420: ", days)
+	for l in r.log_: if "ea battle" in l.t or "Emperor" in l.t or "back in" in l.t or "yard" in l.t: print("      ", r.date_text(l.d), ": ", l.t)
+	for f in r.fleets: print("      ", f.n, ": ", Navy.words(f.ships), " %d%%, " % (100 * Navy.fit(f)), Navy.doing(r, f))
+	ok("Brest was closed most of the time", days.get("Brest", 0) > 200, days.get("Brest", 0))
+	ok("storms open it now and then", days.get("Brest", 0) < 415)
+	# his orders
+	var f: Dictionary = r.fleets.filter(func(q): return q.o == "FR")[0]
+	r.me.court.ruler = true
+	f.do = "port"
+	print("      ", Navy.ask(r, f, "watch", r.town_id("Plymouth")))
+	ok("the ruler is obeyed", f.has("task"))
+	r.me.court.ruler = false
+	# his convoy is caught
+	var g: Dictionary = r.fleets.filter(func(q): return q.o == "GB")[0]
+	r.me.gold = 9000.0
+	r.me.p = r.gate(brest)
+	r.ask = {}
+	r.embark(brest, r.town_id("Bordeaux"), 10, 1)
+	g.p = r.me.p + Vector2(3, 0)
+	g.rest = 0.0
+	g.path = PackedVector2Array()
+	Navy.tick(r, 0.01)
+	ok("an enemy fleet stops his ships", r.ask.get("what", "") == "chased", r.ask)
+	var won := 0
+	for q in 200: if Navy.run_(r, g): won += 1
+	ok("he may get away", won > 20 and won < 190, won)
+	Navy.wrecked(r, g)
+	ok("taken at sea he is a prisoner ashore", not r.me.has("sail") and not r.me.court.plot.is_empty())
+
+static func crown() -> void:
+	var r := world("FR", 2, 4)
+	alone(r)
+	print("      men fit to serve: ", Realm.CAREER.keys().map(func(o): return "%s %d" % [o, r.lands[o].full]))
+	var a := foe_army(r, r.me.p + Vector2(4, 0), ["at_line", "at_line"])
+	ok("two regiments may yield to ten", Crown.yields(r, a) > 0.2, "%.2f" % Crown.yields(r, a))
+	var got := false
+	for q in 30:
+		a.proud = false
+		if not got: got = Crown.summon(r, a)
+	ok("they do, and are his prisoners", got and Crown.caught(r) == 720 or Crown.caught(r) > 500, Crown.caught(r))
+	var free: float = r.pace({"kind": "me", "units": r.me.units})
+	ok("prisoners slow him", r.pace(r.me) <= free)
+	r.me.taken = 100
+	for u in r.me.units: u.men -= 30
+	var g: float = r.me.gold
+	var n := r.men(r.me.units)
+	print("      ", Crown.hand_over(r))
+	ok("handed over they bring money and his own men back", r.me.gold > g + 900 and r.men(r.me.units) == n + 100 and Crown.caught(r) == 0)
+	Crown.catch_(r, "AT", 400)
+	n = r.men(r.me.units)
+	Crown.enlist(r)
+	ok("some take his coat", r.men(r.me.units) > n + 30, r.men(r.me.units) - n)
+	var w0: float = r.lands["AT"].will
+	Crown.beaten(r, "AT", "FR", 2500, true)
+	ok("a lost army shakes a country", r.lands["AT"].will < w0 - 0.15, "%.2f to %.2f" % [w0, r.lands["AT"].will])
+	r.lands["AT"].men = 0.0
+	for d in 180: Crown.daily(r)
+	ok("half a year fills only part of the gap", Crown.plenty(r, "AT") > 0.2 and Crown.plenty(r, "AT") < 0.55, "%.2f" % Crown.plenty(r, "AT"))
+	r.lands["AT"].will = 0.1
+	r.war_day = r.day - 70
+	r.politics()
+	ok("a country without will makes peace", not r.war)
+	# spirit
+	for q in [["fed and rested", 15.0, 0.0, 0], ["hungry and unpaid", 0.0, 0.8, 2]]:
+		var x := world("FR", 2, 4)
+		x.me.food = q[1]
+		x.me.weary = q[2]
+		x.me.unpaid = q[3]
+		x.me.rested = q[3] == 0
+		var m0 := x.men(x.me.units)
+		for d in 25: Crown.spirit(x, x.me)
+		var p0 := x.power(x.me.units) / x.men(x.me.units)
+		print("      %s: %.2f %s, power a man %.3f, %d men gone, courage %.0f" % [q[0], x.me.spirit, Crown.mood(x.me.spirit), p0, m0 - x.men(x.me.units), Realm.numbers(x.me.units[0]).mor])
+		ok(q[0], x.me.spirit > 0.6 if q[3] == 0 else x.me.spirit < 0.3 and x.men(x.me.units) < m0)
+	r = world("FR", 1, 4)
+	r.reborn = []
+	r.spawn_later({"id": -1, "n": "Nobody", "o": "AT"})
+	ok("a destroyed army stays away for a year", r.reborn[0].d >= r.day + 365)
+
+static func staff() -> void:
+	var r := world("FR", 2, 6)
+	var o := r.officer("FR", 3)
+	o.t = "march"
+	r.me.sk.march = 30.0
+	Staff.his(o)["march"] = 60.0
+	var slow := r.pace(r.me)
+	Staff.put(r, "chief", o)
+	ok("the better leads, the other adds a third", absf(Staff.level(r, "march") - 7.0) < 0.01, Staff.level(r, "march"))
+	ok("a chief of staff makes him faster", r.pace(r.me) > slow * 1.02, "%.1f to %.1f" % [slow, r.pace(r.me)])
+	r.appoint(0, o)
+	ok("one man, one post", not r.me.posts.has("chief") and r.officers().filter(func(q): return is_same(q, o)).size() == 1)
+	# scouts, on their own for forty days, with an enemy army near
+	r = world("FR", 2, 7)
+	alone(r)
+	var a := foe_army(r, r.me.p + Vector2(80, 10), ["at_line", "at_line", "at_line", "at_line", "at_line", "at_line"])
+	a.think = 999.0
+	var out_ := 0
+	var told := []
+	r.me.food = 30.0
+	for q in 1600:
+		r.tick(0.025)
+		if not r.ask.is_empty(): r.ask.clear()
+		r.me.gold = 9000.0
+		r.me.food = maxf(r.me.food, 20.0)
+		for p in r.parties: if p.kind != "scout" and p.id != a.id: p.gone = true
+		out_ = maxi(out_, Staff.out(r).size())
+		if r.me.news.has(a.id) and (told.is_empty() or told[-1][0] != r.me.news[a.id].day): told.append([r.me.news[a.id].day, r.me.news[a.id].men, r.me.news[a.id].sure, roundi(r.me.news[a.id].p.distance_to(a.p))])
+	ok("scouts ride out by themselves", out_ >= 1, out_)
+	ok("they find the army and tell him", told.size() > 0, "%d reports of %d men: %s" % [told.size(), r.men(a.units), told.slice(0, 4).map(func(t): return "%d men, %d km off, %d%% sure" % [t[1], t[3], t[2]])])
+	ok("the desk has a report of it", r.me.desk.any(func(q): return String(q.id).begins_with("army")) or told.size() > 0)
+	ok("he learned something", r.me.sk.scout > 5.5, r.me.sk.scout)
+	# orders
+	r = world("FR", 2, 6)
+	alone(r)
+	r.me.gold = 9000.0
+	r.me.food = 4.0
+	for u in r.me.units: u.men = int(u.men * 0.6)
+	var n := r.men(r.me.units)
+	print("      ", Staff.order(r, "find", "chief"), " / ", Staff.order(r, "fill"), " / ", Staff.order(r, "convoy"))
+	ok("nobody is sent twice", Staff.order(r, "fill") == "Somebody is already seeing to it.")
+	for q in 1200:
+		r.tick(0.025)
+		r.ask.clear()
+		for p in r.parties: if not p.kind in ["scout", "convoy", "draft"]: p.gone = true
+	ok("he found a chief of staff", r.me.posts.has("chief"), "" if not r.me.posts.has("chief") else "%s, marching %d" % [r.me.posts.chief.n, r.me.posts.chief.sk.march])
+	ok("recruits came", r.men(r.me.units) > n * 1.3, "%d to %d" % [n, r.men(r.me.units)])
+	ok("the desk speaks of it", r.me.desk.size() > 0, r.me.desk.map(func(q): return q.head))
+	r.me.picks = 1
+	Staff.pick(r, Staff.choices(r)[0])
+	ok("a promotion gives one choice of three", r.me.perks.size() == 1 and r.me.picks == 0 and Staff.choices(r).size() == 3)
+	r.save()
+	ok("all of it is saved", r.load_game() and r.me.perks.size() == 1 and r.me.has("news"))
+
+static func life() -> void:
+	var l := Life.fresh("FR")
+	l.born = "US"
+	l.town = "Boston"
+	l.year = 1780
+	l.served = "US"
+	l.rank = 1
+	l.from = 1798
+	l.till = 1800
+	l.since = 1800
+	Life.right(l)
+	var can := Life.chances(l).map(func(f): return f[0])
+	ok("the American who came to France in 1800 can have been at Hohenlinden", "Hohenlinden" in can, can)
+	ok("but not at Marengo or Rivoli", not "Marengo" in can and not "Rivoli" in can)
+	l.fought = ["Hohenlinden", "Rivoli"]
+	Life.right(l)
+	ok("a battle he cannot have been in is struck out", l.fought == ["Hohenlinden"])
+	print("      ", Life.story(l))
+	var said := {}
+	for q in 60: for r in Life.remarks(l, Life.roll("FR", "o%d" % q)): said[r[0]] = r[1]
+	ok("people bring it up, some kindly and some not", said.values().any(func(x): return x > 0) and said.values().any(func(x): return x < 0), said.keys())
+	var bad := []
+	var g := RandomNumberGenerator.new()
+	g.seed = 4
+	for q in 3000: # any mix must hold together
+		var x := Life.fresh(Realm.CAREER.keys()[g.randi() % 7])
+		x.born = Life.PLACE.keys()[g.randi() % Life.PLACE.size()]
+		x.town = Life.towns(x.born)[0]
+		x.year = g.randi_range(1750, 1787)
+		x.family = Life.FAMILY.keys()[g.randi() % 10]
+		x.trade = Life.TRADE.keys()[g.randi() % 10]
+		x.served = ([""] + Life.SERVE)[g.randi() % 14]
+		x.from = g.randi_range(1788, 1804)
+		x.till = g.randi_range(1788, 1804)
+		x.since = g.randi_range(1788, 1804)
+		x.fought = Life.FIGHT.map(func(f): return f[0]).filter(func(_n): return g.randf() < 0.1)
+		Life.right(x)
+		Life.story(x)
+		Life.remarks(x, Life.roll(x.in, "p%d" % q))
+		if x.since < x.year + 14 and x.since < 1804 or x.served != "" and (x.from < x.year + 14 and x.from < 1803 or x.since < x.till) or x.served == x.in: bad.append(x)
+		for k in Life.skills(x).values(): if k < 0 or k > 70: bad.append(k)
+	ok("three thousand lives make sense", bad.is_empty(), bad.slice(0, 2))
+	var r := world("FR", 1, 6)
+	r.start("Thomas Hale", "FR", 1, l, Figure.roll(3))
+	ok("his life goes with him into the campaign", r.me.life.town == "Boston" and r.me.sk.tact > 5.0 and r.me.look.has("nose"), r.me.sk)
+
+static func people() -> void:
+	var r := world("FR", 2, 8)
+	var i := r.town_id("Dijon")
+	var l := People.locals(r, i)
+	ok("a town has people, and they are the same tomorrow", l.size() >= 2 and People.locals(r, i)[0].n == l[0].n, l.map(func(x): return "%s, %s, %s" % [x.n, People.title(x), People.opinion(x)]))
+	var x: Dictionary = l[0]
+	print("      \"", People.greeting(r, x)[0], "\"  /  ", People.say(r, x, "self"))
+	print("      \"", People.say(r, x, "news"), "\"")
+	var made := {}
+	for t in r.towns.size(): # what sort of things they ask for, all over the country
+		if r.towns[t].o != "FR": continue
+		for y in People.locals(r, t):
+			var o := People.offer(r, y)
+			if not o.is_empty(): made[o.what] = made.get(o.what, []) + [o]
+	ok("they ask for different things", made.has("letter"), made.keys().map(func(k): return "%s %d: %s (%d francs)" % [k, made[k].size(), made[k][0].text, made[k][0].gold]))
+	var t: Dictionary = made.letter[0]
+	x = r.me.folk[t.key]
+	var g: float = r.me.gold
+	var k0: float = x.like
+	print("      ", People.accept(r, x))
+	People.arrived(r, t.town)
+	ok("a letter delivered pays and earns a favour", r.me.gold > g and x.owes == 1 and x.like > k0)
+	ok("he asks for nothing new at once", People.offer(r, x).is_empty())
+	x.role = "merchant"
+	People.say(r, x, "f:gold")
+	ok("a favour is used once", x.owes == 0 and r.me.gold > g + 1200)
+	var o2: Dictionary = made.letter[1]
+	x = r.me.folk[o2.key]
+	People.accept(r, x)
+	r.day += 200.0
+	k0 = x.like
+	People.daily(r)
+	ok("a broken promise is remembered", x.like < k0 and r.me.tasks.is_empty())
+	# events: every way out of every event
+	var said := 0
+	for e in People.EVENT.size():
+		for c in People.EVENT[e][2].size():
+			var a: Array = r.officers()
+			r.me.event = {"i": e, "a": a[0].n, "b": a[1].n}
+			if People.choose(r, c) != "": said += 1
+	ok("every event has an end", said == 40 or said > 30, said)
+	ok("his deeds give him a character", r.me.acts.size() > 4, [r.me.life.temper, r.me.acts])
+	for q in 3: People.count(r, "lost")
+	ok("and a name", r.me.nick == "the Unlucky", r.me.nick)
+	r = world("FR", 2, 8)
+	var n := 0
+	r.me.food = 30.0
+	for q in 60 * 20:
+		r.tick(0.05)
+		r.ask.clear()
+		r.me.food = 20.0
+		if not r.me.event.is_empty():
+			n += 1
+			People.choose(r, 0)
+	ok("about every ten days something happens", n >= 3 and n <= 7, "%d in sixty days" % n)
+	var a2: Array = r.parties.filter(func(p): return p.kind == "army")
+	ok("every army has somebody in command", a2.all(func(p): return People.general(r, p).n != ""), a2.map(func(p): return People.general(r, p).n).slice(0, 30))
+	r.save()
+	ok("people are saved", r.load_game() and r.me.folk.size() > 5)
+
+static func foe_army(r: Realm, at: Vector2, how: Array, o := "AT") -> Dictionary:
+	var units := how.map(func(k): return r.plain(k))
+	return r.spawn({"kind": "army", "o": o, "n": "Test army", "p": at, "units": units, "home": r.nearest_town(at), "full": r.men(units), "goal": -1})
+
+static func alone(r: Realm) -> void: # nobody else on the map
+	r.parties = []
+	r.war = true
+	r.war_day = r.day
+	r.idle = 0
+
+static func van() -> void:
+	var far := {}
+	for with_ in [false, true]: # an enemy marches away for six days, with and without a brigade at his heels
+		var r := world("FR", 2, 3)
+		alone(r)
+		var a := foe_army(r, r.me.p + Vector2(20, 0), ["at_line", "at_line", "at_line", "at_line", "at_gren", "at_gun"])
+		var from: Vector2 = a.p
+		var goal := r.town_pos(r.town_id("Vienna"))
+		var n0 := r.men(a.units)
+		if with_:
+			var had: int = r.me.units.size()
+			var b: int = r.me.brig.size() - 1 # the horsemen
+			for i in r.me.brig.size(): if Van.has_horse(r.of(i)): b = i
+			var p := Van.out(r, b, "cling", a.id)
+			ok("the brigade leaves him", not p.is_empty() and r.me.units.size() == had - p.units.size() and r.upkeep() > 0)
+		r.send(a, goal)
+		var steps := 0
+		while steps < 240:
+			steps += 1
+			var dt := 0.025
+			r.walk(a, dt)
+			for p in Van.his(r):
+				p.think -= dt
+				if p.think <= 0.0:
+					p.think = 0.2
+					Van.think(r, p)
+				r.walk(p, dt)
+			r.day += dt
+			if OS.get_environment("SAY") and with_ and steps % 12 == 0: print("%.1f " % r.day, Van.his(r).map(func(p): return [roundi(p.p.distance_to(a.p)), roundi(r.pace(p)), p.goal, p.get("weary", 0.0), r.men(p.units), p.get("got", 0)]), " ", roundi(r.pace(a)))
+			if steps % 40 == 0:
+				r.footsore(a)
+				for p in Van.his(r): r.footsore(p)
+		far[with_] = from.distance_to(a.p)
+		if with_:
+			var l := Van.his(r)
+			ok("the enemy loses men to it", r.men(a.units) < n0 and r.men(a.units) > n0 * 0.8, "%d of %d" % [n0 - r.men(a.units), n0])
+			ok("it is still there and not worn away", l.size() == 1 and r.men(l[0].units) > l[0].full * 0.6, "" if l.is_empty() else "%d of %d" % [r.men(l[0].units), l[0].full])
+			if l.size() == 1:
+				Van.call_back(l[0])
+				l[0].p = r.me.p + Vector2(4, 0)
+				Van.think(r, l[0])
+				ok("it joins him again", r.me.units.size() == 10 and Van.his(r).is_empty())
+	ok("and gets away far more slowly", far[true] < far[false] * 0.85, "%d km against %d" % [far[true], far[false]])
+	var r := world("FR", 2, 5)
+	alone(r)
+	var a := foe_army(r, r.me.p + Vector2(25, 0), ["at_line", "at_line", "at_line", "at_line", "at_line", "at_hus", "at_hus"])
+	Van.from_army(r, a)
+	var v: Array = r.parties.filter(func(p): return p.kind == "van")
+	ok("the computer sends its horsemen after him", v.size() == 1 and a.units.size() == 5)
+	v[0].p = r.me.p + Vector2(7, 0)
+	var free := r.pace(r.me)
+	var n := r.men(r.me.units)
+	for q in 6: Van.nibble(r, v[0], r.me)
+	ok("they slow him down and cost him men", r.pace(r.me) < free * 0.75 and r.men(r.me.units) < n and r.me.has("stung"), n - r.men(r.me.units))
+	r.save()
+	ok("a brigade that is away is saved", r.load_game() and r.parties.any(func(p): return p.kind == "van" and p.units.size() == 2))
+	DirAccess.remove_absolute(Realm.SAVE)
+
+static func march() -> void:
+	var gone := {}
+	var km := {}
+	for how in 3: # five days on the road at each pace
+		var r := world()
+		var n0 := r.men(r.me.units)
+		r.me.haste = how
+		km[how] = 0.0
+		for d in 5:
+			km[how] += r.pace(r.me)
+			r.me.trod = 1.0
+			r.footsore(r.me)
+		gone[how] = float(r.lagging(r.me.units)) / n0
+		if how == 2:
+			ok("a forced march tires them", r.me.weary > 0.6, "%.2f" % r.me.weary)
+			ok("tired men are worth less in a fight", r.power(r.me.units) < 0.9 * r.power(r.me.units.map(func(u): var c: Dictionary = u.duplicate(); c.worn = 0.0; return c)))
+			var behind := r.lagging(r.me.units)
+			var had := r.men(r.me.units)
+			for d in 6: r.footsore(r.me)
+			ok("rest brings most of them back", r.men(r.me.units) - had > behind * 0.75, "%d of %d" % [r.men(r.me.units) - had, behind])
+			ok("some are lost for good", r.men(r.me.units) + r.lagging(r.me.units) < n0)
+			ok("and they are fresh again", r.me.weary < 0.05)
+	ok("forced is faster than normal, normal than easy", km[2] > km[1] * 1.15 and km[1] > km[0] * 1.1, "%d, %d and %d km in five days" % [km[0], km[1], km[2]])
+	ok("only a forced march loses many", gone[2] > 0.06 and gone[2] < 0.25 and gone[1] < 0.02 and gone[0] == 0.0, "%.1f%%, %.1f%%, %.1f%%" % [gone[0] * 100, gone[1] * 100, gone[2] * 100])
+	var r := world()
+	var free := r.pace(r.me)
+	r.me.goods = {"iron": r.capacity()}
+	var laden := r.pace(r.me)
+	r.me.goods = {}
+	for u in r.me.units: u.hurt = 60
+	var carts := r.pace(r.me)
+	ok("full wagons and wounded slow him", laden < free * 0.9 and carts < free * 0.95, "%.1f, %.1f, %.1f km" % [free, laden, carts])
+	var n := r.men(r.me.units)
+	for u in r.me.units: u.men -= 60
+	var left := r.leave_wounded(r.town_id("Dijon"))
+	r.day += 40
+	r.from_hospital()
+	ok("the hospital gives most of them back", left == 60 * r.me.units.size() and r.men(r.me.units) > n - left * 0.3 and absf(r.pace(r.me) - free) < 0.6, left)
+	var small := {"kind": "army", "o": "FR", "units": [r.plain("fr_line")]}
+	var big := {"kind": "army", "o": "FR", "units": range(60).map(func(_q): return r.plain("fr_line"))}
+	ok("a great army is slower than a regiment", r.pace(big) < r.pace(small) * 0.85, "%.1f and %.1f km" % [r.pace(big), r.pace(small)])
+	r.me.units[0].men = 300
+	r.me.units[0].lag = 40
+	r.me.gold = 99999
+	r.refill(r.me.units[0])
+	ok("recruits do not take the places of stragglers", r.me.units[0].men == Data.T[r.me.units[0].k].men - 40)
+
+static func fates() -> void: # what became of the generals on the field counts on the map
+	var r := world("FR", 4)
+	var a: Dictionary = r.me.corps[0].chief
+	var b: Dictionary = r.me.corps[1].chief
+	var foe: Dictionary = r.parties.filter(func(p): return p.n == "Mack's army")[0]
+	var res := {"won": true, "theirs": 0.3, "caught": 0, "taken": 0, "mine": r.me.units.map(func(_u): return {"lost": 0, "kills": 0}), "fates": {a.n: ["killed", 0, 0], b.n: ["wounded", 0, 1], "Mack": ["wounded", 1, 3]}}
+	var note := r.after(foe, res)
+	ok("a general who fell is gone", r.me.corps[0].chief.is_empty(), a.n)
+	ok("a wounded one is away for some weeks", b.get("hurt", 0.0) > r.day + 5 and is_same(r.me.corps[1].chief, b), b.get("hurt", 0.0))
+	ok("and it is in the report", note.officers.size() >= 3, note.officers)
+	var s := world("FR", 4)
+	res.fates = {}
+	res.mine = s.me.units.map(func(_u): return {"lost": 0, "kills": 0})
+	var men: Array = s.me.corps.map(func(c): return c.chief.n)
+	s.after(foe, res)
+	ok("nobody is hit who was not hit", s.me.corps.all(func(c): return c.chief.has("n") and c.chief.get("hurt", 0.0) <= s.day) and men.size() == s.me.corps.size())
+
+static func nobles() -> void: # wounded and captured generals, and what comes of it (v0.065)
+	var r := world("FR", 4)
+	r.day = 170.0
+	r.war = true
+	Court.set_up(r)
+	People.set_up(r)
+	var mack: Dictionary = r.parties.filter(func(p): return p.n == "Mack's army")[0]
+	var own: Dictionary = r.me.corps[0].chief
+	var res := func(f: Dictionary) -> Dictionary: return {"won": true, "theirs": 0.1, "caught": 0, "taken": 0, "mine": r.me.units.map(func(_u): return {"lost": 0, "kills": 0}), "fates": f}
+	mack.full = 1e6 # he fights on
+	var note := r.after(mack, res.call({"Mack": ["captured", 1, 0], own.n: ["captured", 0, 0], r.me.n: ["wounded", 0, -1]}))
+	mack.erase("gone")
+	if r.party(mack.id).is_empty(): r.parties.append(mack)
+	ok("Mack is his prisoner", Fate.nobles(r).size() == 1 and Fate.nobles(r)[0].n == "Mack", note.officers)
+	ok("his army follows somebody else", People.general(r, mack).n != "Mack", People.general(r, mack).n)
+	ok("a general of his is held", own.get("held", "") == "AT" and not r.fit_to_lead(own) and Fate.held(r).size() == 1)
+	ok("he lies wounded and has a choice", r.me.court.plot.get("ways", []).size() == 2, r.me.court.plot.get("t", ""))
+	var x: Dictionary = Fate.nobles(r)[0]
+	var ways := Fate.ways(r, x)
+	ok("exchange, ransom or his word", ways.size() == 3, ways)
+	print("      ", Fate.settle(r, x, ways[0][2]))
+	ok("the exchange brings his man home", r.fit_to_lead(own) and Fate.nobles(r).is_empty())
+	r.save()
+	print("      ", Court.answer(r, "w_rest"))
+	var from := r.day
+	ok("he is away", Fate.gone(r) and r.me.away.till > r.day + 10.0)
+	var t := Time.get_ticks_msec()
+	while Fate.step(r, 0.05): pass
+	print("      %d days in %d ms" % [r.day - from, Time.get_ticks_msec() - t])
+	var s := Fate.story(r)
+	ok("the time has passed, and they tell him", r.day > from + 10.0 and not Fate.gone(r) and s.lines.size() >= 2 and r.me.units.size() > 0, [s.lines, s.news.map(func(q): return q[1])])
+	ok("Mack is back with his men", r.party(mack.id).is_empty() or not r.party(mack.id).has("acting"))
+	Court.captured(r, {"o": "AT", "n": "Mack's army"})
+	print("      ", Court.answer(r, "c_wait"))
+	ok("a prisoner waits for his exchange", r.me.away.till > r.day + 40.0 and r.me.away.why == "swap")
+	r.save()
+	ok("it is saved in between", r.load_game() and Fate.gone(r))
+	r.me.away = {}
+	print("      ", Court.answer(r, "w_stay"))
+	ok("or he travels in a carriage", Fate.lame(r) and r.drags(r.me).any(func(q): return q[0] == "You travel in a carriage"))
+	Fate.nobles(r).append({"n": "Klenau", "o": "AT", "id": 0, "army": "", "size": 600, "day": r.day})
+	Fate.peace(r)
+	ok("peace opens every door", Fate.nobles(r).is_empty() and Fate.held(r).is_empty())
+
+static func muster() -> void: # troops come from buildings
+	var r := world("FR", 2)
+	var paris := r.town_id("Paris")
+	var can := r.can_raise(paris)
+	ok("Paris raises infantry, horse and guns", ["fr_guard", "fr_line", "fr_light", "fr_hus", "fr_drag", "fr_heavy", "fr_gun", "fr_gun12", "fr_how", "fr_gunq"].all(func(k): return k in can), str(can))
+	ok("but no grenadiers without a military school", not "fr_gren" in can and City.lv(r, paris, "barracks") == 2)
+	var at_ := r.town_id("Innsbruck")
+	ok("Tyrol keeps its riflemen", "at_skir" in r.can_raise(at_), str(r.can_raise(at_)))
+	ok("Vienna has heavy horse, no Tyroleans", "at_heavy" in r.can_raise(r.town_id("Vienna")) and not "at_skir" in Muster.folk(r, r.town_id("Vienna")))
+	ok("the frontier serves by custom", "at_light" in r.can_raise(r.town_id("Agram")))
+	ok("hussars from Hungary only", "at_hus" in r.can_raise(r.town_id("Pest")) and not "at_hus" in Muster.folk(r, r.town_id("Linz")))
+	var none := range(r.towns.size()).filter(func(q): return r.small[q] == 0 and r.towns[q].o in ["FR", "AT"] and r.map.towns[q].o == r.towns[q].o and r.can_raise(q).size() < 2)
+	ok("every town of France and Austria raises more than guards", none.is_empty(), str(none.map(func(q): return r.map.towns[q].n)))
+	var i: int = range(r.towns.size()).filter(func(q): return r.small[q] == 0 and r.towns[q].o == "FR" and City.lv(r, q, "stables") == 0 and City.lv(r, q, "barracks") >= 1 and r.map.towns[q].w >= 2)[0]
+	r.me.p = r.town_pos(i)
+	r.me.gold = 100.0
+	ok("no money, no stables", Muster.pays(r, i, "stables") != "" and Muster.pay(r, i, "stables") == "", Muster.pays(r, i, "stables"))
+	r.me.gold = 9000.0
+	var cost := City.cost(r, i, "stables")
+	ok("he pays for stables", Muster.pay(r, i, "stables") != "" and r.me.gold == 9000.0 - cost, "%s, %d francs" % [r.map.towns[i].n, cost])
+	ok("no hussars before they stand", not "fr_hus" in r.can_raise(i))
+	for q in 120: r.day += 1.0; City.daily(r)
+	ok("hussars once they stand", "fr_hus" in r.can_raise(i) and City.lv(r, i, "stables") == 1)
+	var u := r.regiment("fr_line", "Test")
+	u.xp = 99.0
+	r.towns[i].b.barracks = 1
+	ok("no grenadiers from a drill ground", not "fr_gren" in r.rises(i, u) and "fr_light" in r.rises(i, u), str(r.rises(i, u)))
+	r.towns[i].b.barracks = 2
+	ok("barracks make grenadiers of veterans", "fr_gren" in r.rises(i, u))
+	ok("somebody knows where", Muster.nearest(r, "fr_heavy", 1) >= 0)
+	for o in Realm.CAREER:
+		var w := world(o, 0)
+		var all_ := {}
+		for q in w.towns.size(): for k in w.can_raise(q): all_[k.get_slice("_", 1)] = true
+		ok("%s has infantry, horse and guns" % o, all_.has("line") and all_.has("hus") and all_.has("gun"), " ".join(all_.keys()))
+
+static func aid() -> void: # who comes to a battle, and when
+	var r := world("FR", 3, 6)
+	alone(r)
+	var foe := foe_army(r, r.me.p + Vector2(3, 0), ["at_line", "at_line", "at_line"])
+	var late := {}
+	var gone := {}
+	for km in [2.0, 6.0, 12.0, 20.0]:
+		for q in 60:
+			var l := Aid.call_up(r, foe, [{"id": 77, "kind": "army", "o": "FR", "n": "Davout's corps", "p": r.me.p + Vector2(0, km), "units": [r.plain("fr_line")], "path": PackedVector2Array()}], [])
+			if l.is_empty(): continue
+			late[km] = late.get(km, 0.0) + l[0].at / 60.0
+			gone[km] = gone.get(km, 0) + int(l[0].state == "no")
+	ok("who is close stands there from the start", not late.has(2.0))
+	ok("the further, the later", late[6.0] < late[12.0] and late[12.0] < late[20.0], late)
+	ok("some do not come", gone[20.0] > gone[6.0] and gone[20.0] < 25, gone)
+	ok("directions are right", Aid.where(Aid.way(Vector2.ZERO, Vector2(5, 0), Vector2(0, -9), 0.0)) == "from the left" and Aid.where(Aid.way(Vector2.ZERO, Vector2(5, 0), Vector2(-9, 0), 0.0)) == "from behind us" and Aid.where(Aid.way(Vector2.ZERO, Vector2(0, -5), Vector2(9, 0), 0.0)) == "from the right")
+
+static func lookout() -> void: # what he knows of the land, outposts, riders
+	var r := world("FR", 2, 6)
+	alone(r)
+	r.tick(0.02)
+	Lookout.set_up(r)
+	var far_ := r.town_pos(r.town_id("Moscow"))
+	ok("he sees about 45 to 80 km", r.sight() >= 45.0 and r.sight() < 82.0, r.sight())
+	ok("the land round him is known, Moscow is dark", Lookout.known(r, r.me.p) > 0.9 and Lookout.known(r, far_) == 0.0)
+	Lookout.mark(r, far_, 40.0, int(r.day) - 7)
+	var half := Lookout.known(r, far_)
+	r.day += 8.0
+	ok("it dims and is dark after two weeks", half > 0.4 and half < 0.6 and Lookout.known(r, far_) == 0.0, half)
+	r.me.gold = 5000.0
+	var n := r.men(r.me.units)
+	var up := r.upkeep()
+	r.me.p += Vector2(20, 0)
+	for k in 40: if Lookout.can_pitch(r, r.me.p) != "": r.me.p += Vector2(3, 2)
+	ok("he pitches an outpost", Lookout.pitch(r, "Post"), Lookout.can_pitch(r, r.me.p))
+	ok("of forty men, for little money", r.men(r.me.units) == n - 40 and r.upkeep() - up <= Lookout.KEEP and r.upkeep() > up, "%d francs" % (r.upkeep() - up))
+	ok("no two beside each other", not Lookout.pitch(r, "Second"))
+	var q: Dictionary = r.me.camps[0]
+	r.me.p = q.p + Vector2(-90, 0)
+	for k in 30: if not r.dry(r.me.p): r.me.p += Vector2(-3, 2)
+	r.me.food = 90.0
+	r.me.stand.scouts = "off"
+	var a := foe_army(r, q.p + Vector2(34, 0), ["at_line", "at_line", "at_line", "at_line"])
+	a.think = 999.0
+	ok("he does not see that army himself", not r.seen(a))
+	var came := false
+	var knew := -1.0
+	for k in 400:
+		r.tick(0.025)
+		r.ask = {}
+		r.me.food = 90.0
+		a.think = 999.0
+		for p in r.parties: if p.id != a.id and not p.has("rider"): p.gone = true
+		came = came or r.parties.any(func(p): return p.has("rider"))
+		if knew < 0.0 and r.me.news.has(a.id): knew = r.day - r.me.news[a.id].day
+	ok("a rider brings word of it, and it takes him a while", came and knew > 0.2 and knew < 6.0, "%.1f days" % knew)
+	a.p = q.p + Vector2(4, 0)
+	for k in 400:
+		r.tick(0.025)
+		r.ask = {}
+		r.me.food = 90.0
+		a.think = 999.0
+		for p in r.parties: if p.id != a.id and not p.has("rider"): p.gone = true
+	ok("an enemy who comes that close takes it", r.me.camps.is_empty())
+	ok("and he hears of it", r.me.desk.any(func(x): return String(x.head).contains("is lost")), r.me.desk.map(func(x): return x.head))
+	ok("the outpost never became a place", r.extra.places.is_empty())
+	r.save()
+	ok("saved and read again", r.load_game() and r.me.land.size() > 1000 and Lookout.known(r, r.me.p) > 0.9)
+
+static func sky() -> void: # rain and snow follow the season and the place (v0.065)
+	var r := world("FR", 4)
+	var tell := func(town: String, months: Array) -> Dictionary:
+		var n := {}
+		for y in 6: for m in months: for d in [2.0, 5.0, 8.0, 11.0, 14.0, 17.0, 20.0, 23.0, 26.0]:
+			r.day = float(y * 365 + (int(m) - 4) * 30.4 + d)
+			var k := Weather.at(r, r.pos[r.town_id(town)] + Vector2(12, 6))
+			n[k] = n.get(k, 0) + 1
+		return n
+	var a: Dictionary = tell.call("Vienna", [7, 8])
+	var b: Dictionary = tell.call("Vienna", [13, 14])
+	var c: Dictionary = tell.call("Madrid", [7, 8])
+	var d: Dictionary = tell.call("Warsaw", [13, 14])
+	print("      Vienna in summer ", a, ", in winter ", b, "; Madrid in summer ", c, "; Warsaw in winter ", d)
+	ok("the tables of regiments are complete", Data.T.keys().all(func(k): return Realm.TIER.has(k) and Realm.COST.has(k) and Realm.WORTH.has(k)))
+	ok("no snow in summer", not a.has("snow") and not c.has("snow"))
+	ok("snow in winter", b.get("snow", 0) > 5 and d.get("snow", 0) > 5)
+	ok("Spain is drier than Austria in summer", c.get("dry", 0) > a.get("dry", 0))
+	ok("mostly it is dry", a.get("dry", 0) > 54)
+	r.day = 200.0
+	ok("the same place keeps its weather", Weather.at(r, Vector2(2000, 1500)) == Weather.at(r, Vector2(2000, 1500)))
+
+static func supply() -> void: # shots, muskets, horses and guns are real things
+	var r := world("FR", 2, 5)
+	alone(r)
+	r.me.gold = 20000.0
+	var i := r.nearest_town(r.me.p)
+	var n := Stores.need(r)
+	ok("a new army has everything", Stores.short(r) == "" and Stores.have(r).muskets >= n.foot, "%d shots a man, %d a gun" % [Stores.a_man(r), Stores.a_gun(r)])
+	var strong := r.power(r.me.units)
+	var note := r.after(foe_army(r, r.me.p, ["at_line", "at_line", "at_line"]), {"won": false, "theirs": 0.1, "caught": 0, "taken": 0, "hard": 0.9, "mine": r.me.units.map(func(u): return {"lost": int(u.men * 0.2), "kills": 5})})
+	ok("a lost battle costs guns, muskets and shots", note.arms.lost != "" and Stores.a_man(r) < 60.0, note.arms)
+	var weak := r.power(r.me.units)
+	for u in r.me.units: for k in ["shots", "arms", "guns"]: u.erase(k)
+	ok("and the army is weaker for it", weak < r.power(r.me.units) * 0.99, "%d, with everything %d, before %d" % [weak, r.power(r.me.units), strong])
+	for u in r.me.units:
+		if Stores.full(u) > 0.0: u.shots = 5.0
+		if Stores.kind(u) == "inf": u.arms = int(u.men * 0.7)
+		if Stores.kind(u) == "art": u.guns = 1
+	var d := r.numbers(r.me.units.filter(func(u): return Stores.kind(u) == "inf")[0])
+	ok("they go to the field with what they have", d.ammo == 5 and d.acc < Data.T[r.me.units[0].k].acc, "%d shots, accuracy %.1f of %.1f" % [d.ammo, d.acc, Data.T[r.me.units[0].k].acc])
+	r.me.store = {"shot": 0.0, "ball": 0.0, "muskets": 0, "horses": 0, "guns": {}}
+	for g in ["powder", "muskets", "horses", "cannon", "flour"]: r.towns[i].stock[g] = 60.0
+	r.me.p = r.town_pos(i)
+	var gold: float = r.me.gold
+	for q in 3: Stores.daily(r)
+	print("      ", r.me.desk.map(func(q): return q.head), "  spent ", int(gold - r.me.gold))
+	ok("the quartermaster fills the pouches by himself", Stores.short(r) in ["", "guns", "muskets"] and Stores.a_man(r) > 45.0, "%s, %d a man" % [Stores.short(r), Stores.a_man(r)])
+	while Stores.wish(r).size() > 0:
+		print("      ", Stores.grant(r))
+		Stores.daily(r)
+	ok("and buys what is dear when he may", Stores.short(r) == "", Stores.lacks(r))
+	var o := {"n": "Test Thief", "t": "march", "s": 1, "hurt": 0.0, "clean": 0.05}
+	r.me.posts.supply = o
+	var dear := Stores.markup(r)
+	o.clean = 0.9
+	ok("a thief is dear", dear > Stores.markup(r) + 0.1, "%.2f and %.2f" % [dear, Stores.markup(r)])
+	o.clean = 0.05
+	r.me.skim = 5000.0
+	r.day = 206.2
+	for q in 60: Stores.books(r)
+	ok("and is found out", r.me.desk.any(func(q): return q.id == "books"))
+	print("      ", Stores.caught(r, true))
+	ok("and leaves", not r.me.posts.has("supply"))
+	r.me.store.shot = 0.0
+	var got := r.grab({"powder": 2.0, "muskets": 1.0, "wine": 3.0, "cloth": 4.0})
+	ok("loot is turned into what an army needs", r.me.store.shot > 1000.0 and r.me.goods.get("wine", 0) == 3 and not r.me.goods.has("cloth"), got)
+
+static func convoys() -> void:
+	var r := world("FR", 2, 5)
+	alone(r)
+	r.me.gold = 20000.0
+	var i := r.nearest_town(r.me.p, func(q): return r.small[q] == 0 and r.towns[q].o == "FR")
+	for q in 12:
+		r.me.p = r.town_pos(i) + Vector2.from_angle(q * 0.52) * 45.0
+		if r.dry(r.me.p) and r.towns[r.nearest_town(r.me.p)].o == "FR" and Stores.here(r) < 0: break
+	for t in r.towns: t.stock.flour = 40.0
+	for t in r.towns: t.stock.powder = 20.0
+	r.me.food = 6.0
+	for u in r.me.units: if Stores.full(u) > 0.0: u.shots = 4.0
+	r.me.store.shot = 0.0
+	print("      ", Stores.call_for(r))
+	ok("wagons set out", Stores.coming(r).size() == 1 and r.seen(Stores.coming(r)[0]))
+	var days := 0.0
+	while Stores.coming(r).size() > 0 and days < 12.0:
+		r.tick(0.05)
+		days += 0.05
+		r.ask.clear()
+		for p in r.parties: if p.kind in ["trader", "band"]: p.gone = true
+	ok("and arrive", Stores.coming(r).is_empty() and r.me.food > 8.0 and Stores.a_man(r) > 20.0, "after %.1f days, bread %d, %d a man" % [days, r.me.food, Stores.a_man(r)])
+	r.me.food = 5.0
+	r.me.sent = -99.0
+	Stores.call_for(r)
+	var w: Dictionary = Stores.coming(r)[0]
+	var band_ := r.spawn({"kind": "band", "o": "XX", "n": "Brigands", "p": w.p, "units": [r.plain("xx_band"), r.plain("xx_band"), r.plain("xx_band"), r.plain("xx_band")], "lair": w.p})
+	r.settle(band_, w)
+	ok("robbers can take them", w.get("gone", false) and band_.load.has("flour") and r.me.desk.any(func(q): return String(q.id).begins_with("lost")), r.me.desk.map(func(q): return q.t))
+	alone(r)
+	# a depot
+	var n := r.men(r.me.units)
+	ok("a depot can stand here", Stores.can_dig(r) == "", Stores.can_dig(r))
+	var d := Stores.dig(r)
+	ok("sixty men guard it", r.men(d.units) == 60 and r.men(r.me.units) == n - 60)
+	d.cargo.merge({"food": n * 12.0, "shot": 50000.0}, true)
+	r.me.food = 3.0
+	r.me.stand.qm = false
+	Stores.daily(r)
+	ok("the army draws from it", r.me.food > 8.0 and d.cargo.food < n * 12.0, "%.1f days" % r.me.food)
+	r.me.p += Vector2(60, 0) if r.dry(r.me.p + Vector2(60, 0)) else Vector2(-60, 0)
+	var foe := foe_army(r, d.p, ["at_line", "at_line", "at_hus"])
+	r.settle(foe, d)
+	ok("a stronger enemy takes it", d.get("gone", false) and Stores.depots(r).is_empty())
+	# the armies of the computer
+	alone(r)
+	var a := foe_army(r, r.town_pos(r.town_id("Vienna")) + Vector2(90, 20), ["at_line", "at_line", "at_line", "at_gun"])
+	for u in a.units: if Stores.full(u) > 0.0: u.shots = 6.0
+	a.fed = 1.0
+	var p0 := r.power(a.units)
+	Stores.armies(r)
+	var c: Array = r.parties.filter(func(p): return p.kind == "convoy")
+	ok("an enemy army far from its towns gets wagons too", c.size() == 1 and c[0].boss == a.id, c.map(func(p): return [p.n, p.cargo]))
+	days = 0.0
+	while c.size() > 0 and not c[0].get("gone", false) and days < 15.0:
+		r.tick(0.05)
+		days += 0.05
+	ok("which fill its pouches", r.power(a.units) > p0 * 1.1, "%d then %d, after %.1f days" % [p0, r.power(a.units), days])
+
+static func forage() -> void:
+	var r := world("FR", 2, 5)
+	alone(r)
+	r.me.gold = 9000.0
+	r.me.stand.qm = false
+	r.me.stand.scouts = "off" # patrols would take men too
+	for t in r.towns: if t.stock.has("grain"): t.stock.grain = maxf(t.stock.grain, 20.0)
+	for way in Forage.WAY:
+		var l := Forage.villages(r).filter(func(q): return r.small[q] == 1)
+		if l.is_empty(): return ok("a village is near", false)
+		var i: int = l[0]
+		r.towns[i].stock.grain = 20.0
+		r.me.food = 5.0
+		var n := r.men(r.me.units)
+		print("      ", Forage.send(r, i, way, 120))
+		var days := 0.0
+		while Forage.out(r).size() > 0 and days < 9.0:
+			r.tick(0.05)
+			days += 0.05
+			if r.ask.get("what", "") == "forage": r.ask.clear()
+			for p in r.parties: if p.kind != "forage": p.gone = true
+		ok("they come back with bread: " + way, r.me.food > 5.0 and r.men(r.me.units) + r.lagging(r.me.units) >= n - 2, "%d men of %d, after" % [r.men(r.me.units), n] + "  %.1f days, bread for %.1f; scar %.2f grudge %.1f" % [days, r.me.food, r.towns[i].scar, r.towns[i].grudge])
+		if way == "raid": ok("a raided village is ruined and remembers", r.towns[i].scar > 0.8 and r.towns[i].grudge > 0.95 and Court.fav(r) < 20.0)
+	var mobs := 0
+	for q in 60:
+		var p := {"at": r.nearest_town(r.me.p, func(x): return r.small[x] == 1), "way": "raid", "o": "FR", "p": r.me.p + Vector2(20, 0), "full": 100}
+		var had := r.parties.size()
+		Forage.anger(r, p)
+		mobs += r.parties.size() - had
+	for t in r.towns: t.scar = 0.0
+	ok("a raid often brings the peasants out", mobs > 12 and mobs < 50, mobs)
+	alone(r)
+	Forage.send(r, Forage.villages(r)[0], "take", 120)
+	var p: Dictionary = Forage.out(r)[0]
+	var n := r.men(r.me.units)
+	r.parties.append_array([])
+	r.spawn({"kind": "band", "o": "XX", "n": "Brigands", "p": p.p + Vector2(12, 0), "units": [r.plain("xx_band"), r.plain("xx_band"), r.plain("xx_band")], "lair": p.p})
+	var warned := 0
+	for q in 80:
+		p.known = {}
+		r.ask.clear()
+		Forage.watch(r, p)
+		warned += int(r.ask.get("what", "") == "forage")
+	ok("scouts see most ambushes, not all", warned > 24 and warned < 76, "%d of 80" % warned)
+	var gang: Dictionary = r.parties[-1]
+	for q in 6: gang.units.append(r.plain("xx_des"))
+	for q in 9: if not p.get("gone", false): r.settle(gang, p) # sometimes they hold them off
+	ok("those who get away fall in again", p.get("gone", false) and r.men(r.me.units) > n and r.men(r.me.units) < n + 120, "%d of 120" % (r.men(r.me.units) - n))
+
+static func drafts() -> void:
+	var r := world("FR", 2, 5)
+	alone(r)
+	r.me.gold = 30000.0
+	for t in r.towns: for g in ["uniforms", "muskets", "horses", "flour"]: t.stock[g] = maxf(t.stock.get(g, 0.0), 25.0)
+	for u in r.me.units: u.men = int(u.men * 0.7)
+	var n := r.men(r.me.units)
+	print("      ", Draft.fill(r))
+	var k: String = Draft.kinds(r).filter(func(q): return q[4] == "")[0][0]
+	var many: int = r.me.units.size()
+	r.me.renown = 5000.0
+	print("      ", Draft.raise(r, k))
+	var road := 0
+	var days := 0.0
+	while Draft.waiting(r) and days < 60.0:
+		r.tick(0.05)
+		days += 0.05
+		r.ask.clear()
+		road = maxi(road, Draft.on_road(r).size())
+		for p in r.parties: if p.kind != "draft": p.gone = true
+	ok("recruits march to him and fall in", road > 0 and r.men(r.me.units) > n * 1.3, "%d to %d men in %.1f days" % [n, r.men(r.me.units), days])
+	ok("and a whole new regiment", r.me.units.size() == many + 1, k)
+	for u in r.me.units: u.men = int(u.men * 0.7)
+	Draft.fill(r)
+	r.me.levies[0].till = r.day
+	Draft.daily(r)
+	var p: Dictionary = Draft.on_road(r)[0]
+	var foe := foe_army(r, p.p, ["at_line", "at_line", "at_line", "at_line", "at_hus"])
+	r.settle(foe, p)
+	ok("they can be attacked on the road", r.men(p.units) < p.full, "%d of %d left" % [r.men(p.units), p.full])

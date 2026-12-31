@@ -1,0 +1,483 @@
+class_name Rooms
+# The other screens of the campaign since v0.061: the morning report, a town with signs on its houses, supplies, the pins at the edge of the map,
+# the warning before a hungry march, and which screens open with which rank. Only static functions.
+
+# ---------- what opens with rank (which rank is ours, not decided by him) ----------
+
+const SHUT := {"council": [1, "Only generals are heard in the council of war."], "van": [1, "A colonel keeps his men together. A general can send a brigade ahead."], "navy": [2, "Admirals answer a general of division, not you."]}
+const OPENS := [[], ["the council of war", "brigades you can send ahead or leave as a rearguard", "a chief of staff and a commissary", "a town to govern"],
+	["divisions under their own generals", "letters to admirals", "a surgeon, a chief of artillery and a secretary"], ["a voice in the plan for all armies", "great cities to govern"], ["corps, and an army of your own"]]
+
+static func open_to(r: Realm, what: String) -> bool: # once open it stays open, whatever becomes of him
+	return not SHUT.has(what) or maxi(r.rank(), int(r.me.get("top", 0))) >= SHUT[what][0] or r.me.get("court", {}).get("ruler", false)
+
+static func promoted(r: Realm) -> void: # after a victory that raised his rank
+	for k in range(int(r.me.get("top", 0)) + 1, r.rank() + 1): if k < OPENS.size(): Staff.file(r, "rank", "You are now %s" % Realm.RANKS[r.me.o][k], "You may lead %d regiments. New for you: %s." % [Realm.RANK[k][1], ", ".join(OPENS[k])], [], true)
+	r.me.top = maxi(int(r.me.get("top", 0)), r.rank())
+
+static func tabs(c: Campaign, v: Control, now_: String, list: Array) -> void: # the pages of one room
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 7)
+	v.add_child(h)
+	for q in list:
+		if not open_to(c.realm, q[0]): continue
+		h.add_child(Paper.cream(q[1], func(): pass) if q[0] == now_ else Paper.button(q[1], func(): c.toggle(q[0]), false, "[%s]" % q[2]))
+	v.add_child(HSeparator.new())
+
+const WORLD := [["empire", "The powers", "M"], ["council", "Council of war", "P"], ["navy", "The fleets", "Y"], ["gazette", "Gazette", "G"]]
+const SELF := [["who", "Yourself", "K"], ["court", "Court and family", "J"]]
+const ARMY := [["army", "The army", "R"], ["staff", "Officers", "O"], ["van", "Send a brigade out", "V"]]
+
+# ---------- the morning report ----------
+
+const ALWAYS := {"short": "qm", "fill": "fill", "prison": "prison", "post": "find", "army": "watch"} # a matter, and the standing order that settles it
+const STAMP := {"enemy": "Watch\nthem", "van": "Send a\nbrigade", "convoy": "Send\nfor it", "buy": "Buy\nthem", "caught": "Turn\nhim out", "wink": "Say\nnothing", "fill": "Fetch\nthem", "prison": "Take them\naway", "find": "Find\none", "rise": "Show\nme", "pick": "Choose", "town": "Show\nme", "write": "Write\nback", "council": "Open the\ncouncil"}
+const RIGHTS := [["qm", "Feed, arm and mount the army"], ["depots", "Keep your depots filled"], ["fill", "Fetch recruits when the ranks are thin"], ["prison", "Hand prisoners over"], ["find", "Find officers for empty posts"], ["watch", "Send patrols after every army we hear of"], ["ring", "Stop the clock for urgent news"]]
+
+static func matter(q: Dictionary) -> String: return "army" if String(q.id).begins_with("army") else q.id
+
+static func sender(c: Campaign, q: Dictionary) -> Array: # [name for his face, who he is]
+	var r := c.realm
+	var id: String = String(q.id).rstrip("0123456789-")
+	var post: String = {"short": "supply", "wish": "supply", "lost": "supply", "prison": "supply", "army": "light", "fill": "letters", "sortie": "guns", "breach": "guns", "thin": "light", "relief": "light", "white": "guns"}.get(id, "chief")
+	var o: Dictionary = r.me.get("posts", {}).get(post, {})
+	if id == "order" and "Orders from" in q.head or id == "order" and "pleased" in q.head:
+		var b := Court.boss(r)
+		if not b.is_empty(): return [b.n, "Headquarters"]
+	if id in ["love", "child"]: return ["", "From home"]
+	if r.fit_to_lead(o): return [o.n, "%s, %s" % [o.n, Staff.POST[post][0].to_lower()]]
+	return ["Adjutant " + r.me.n, "Your adjutant"]
+
+static func reports(c: Campaign) -> void:
+	var r := c.realm
+	var m: Dictionary = r.me
+	var unread: Array = m.desk.filter(func(q): return q.new)
+	for q in unread: q.new = false
+	var root := c.scene("desk")
+	var paper := Paper.Letter.new()
+	root.add_child(paper)
+	c.pin(paper, 0.5, 0.0, Vector2(-14, 124))
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = 588
+	v.add_theme_constant_override("separation", 10)
+	paper.add_child(v)
+	var h := HBoxContainer.new()
+	v.add_child(h)
+	h.add_child(c.roomy(Paper.text("Morning report", 27, Paper.SEPIA)))
+	var where := Paper.one(Paper.text("%s, %s" % [r.map.towns[r.nearest_town(m.p)].n, r.date_text()], 16, Paper.PENCIL))
+	where.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(where)
+	v.add_child(HSeparator.new())
+	if c.flash != "": v.add_child(Paper.text(c.flash, 16, Color(0.25, 0.42, 0.13)))
+	c.flash = ""
+	var box: VBoxContainer = c.scroll(v, clampf(c.ui_height() - 470.0, 240.0, 440.0), "desk") if m.desk.size() > (3 if c.ui_height() > 1000 else 2) else v
+	if m.desk.is_empty(): v.add_child(Paper.text("Nothing needs you today.", 17, Paper.PENCIL, false))
+	for q in m.desk:
+		one_report(c, box, q)
+	var low := HBoxContainer.new()
+	low.add_theme_constant_override("separation", 28)
+	v.add_child(low)
+	var a := VBoxContainer.new()
+	var b := VBoxContainer.new()
+	for x in [a, b]:
+		x.custom_minimum_size.x = 280
+		x.add_theme_constant_override("separation", 4)
+		low.add_child(x)
+	a.add_child(Paper.text("Under way", 17, Paper.SEPIA))
+	for q in m.orders:
+		var days: float = q.till - r.day
+		under(a, {"find": "An officer from %s", "prison": "Prisoners to %s"}[q.what] % r.map.towns[q.town].n, days, clampf(1.0 - days / maxf(1.0, q.till - q.get("since", q.till - 10.0)), 0.0, 1.0))
+	for p in Stores.coming(r): under(a, "%s: %s" % [p.n, Stores.words(p.cargo, r)], p.p.distance_to(m.p) * 1.15 / Stores.S("pace"), 0.05)
+	for q in m.get("levies", []): under(a, ("%d recruits raised at %s" % [q.men, r.map.towns[q.i].n]) if q.what == "fill" else "%s raised at %s" % [q.u.n, r.map.towns[q.i].n], q.till - r.day, clampf(1.0 - (q.till - r.day) / maxf(1.0, q.till - q.since), 0.0, 1.0))
+	for p in Draft.on_road(r): under(a, "%s, %d men, marching to you" % [p.n, r.men(p.units)], p.p.distance_to(m.p) * 1.15 / maxf(5.0, r.pace(p)), 0.05)
+	for p in Forage.out(r): under(a, "Foragers " + Forage.doing(r, p), 1.0, 0.05)
+	if not m.court.order.is_empty(): under(a, m.court.order.t, m.court.order.till - r.day, 0.0)
+	for t in m.tasks: under(a, t.text, t.till - r.day, 0.0)
+	if a.get_child_count() == 1: a.add_child(Paper.text("Nothing.", 15, Paper.PENCIL))
+	b.add_child(Paper.text("Good to know", 17, Paper.SEPIA))
+	var l := r.log_.filter(func(q): return r.day - q.d < 30.0)
+	for q in l.slice(0, 3): b.add_child(Paper.text(q.t, 14, Paper.SEPIA))
+	if l.is_empty(): b.add_child(Paper.text("No news.", 15, Paper.PENCIL))
+	elif l.size() > 3: b.add_child(Paper.quiet("%d more" % (l.size() - 3), c.open_gazette))
+	# his own orders
+	var s := Paper.sheet(340, 18)
+	root.add_child(s[0])
+	c.pin(s[0], 1.0, 0.0, Vector2(-20, 110))
+	var w: VBoxContainer = s[1]
+	w.add_theme_constant_override("separation", 6)
+	w.add_child(Paper.text("Give an order", 20, Paper.TITLE))
+	for q in [["convoy", "Send for a convoy", "supply"], ["fill", "Fetch recruits", "polit"], ["find", "Find me an officer", "polit"], ["prison", "Take the prisoners away", "supply"]]:
+		if q[0] == "prison" and Crown.caught(r) == 0: continue
+		var o := Staff.helper(r, q[2])
+		line(w, q[1], "on his way" if Staff.busy(r, q[0]) else "" if o.is_empty() else String(o.n).get_slice(" ", 1), func(): c.act(func(): c.flash = Staff.order(r, q[0])), Staff.busy(r, q[0]))
+	line(w, "Outpost or settlement where we stand", "", c.open_found)
+	for q in m.get("camps", []): line(w, q.n, "%d km" % int(q.p.distance_to(m.p)), c.open_camp.bind(q))
+	for i in City.mine(r): line(w, "Govern %s" % r.map.towns[i].n, "%s fr." % c.wrote(int(r.towns[i].chest)), c.visit.bind(i))
+	w.add_child(HSeparator.new())
+	var n := Staff.many(r)
+	w.add_child(Paper.text("Scouts: " + ("%d of %d patrols are out" % [Staff.out(r).size(), n] if n > 0 else "nobody rides out" if m.stand.scouts == "off" else "you need light troops or horsemen"), 15, Paper.FADED))
+	var g := HFlowContainer.new()
+	w.add_child(g)
+	for k in Staff.WISH:
+		var x := func(): c.act(func(): m.stand.scouts = k)
+		g.add_child(Paper.cream(Staff.WISH[k][0], x) if m.stand.scouts == k else Paper.button(Staff.WISH[k][0], x, false, Staff.WISH[k][1]))
+	w.add_child(HSeparator.new())
+	var on_ := RIGHTS.filter(func(q): return m.stand.get(q[0], q[0] == "ring")).size()
+	line(w, "They do without asking", "%d thing%s" % [on_, "" if on_ == 1 else "s"], func(): c.look_at = "" if c.look_at == "rights" else "rights"; reports(c))
+	if c.look_at == "rights":
+		for q in RIGHTS:
+			var k := CheckBox.new()
+			k.text = q[1]
+			k.focus_mode = Control.FOCUS_NONE
+			k.add_theme_font_size_override("font_size", 15)
+			k.button_pressed = m.stand.get(q[0], q[0] == "ring")
+			k.toggled.connect(func(yes): m.stand[q[0]] = yes)
+			w.add_child(k)
+	c.actions([Paper.cream("Go on", c.close, false, "", "Space")], "Time stops only for what is urgent. The rest waits here.")
+
+static func line(w: Control, t: String, note: String, f: Callable, off := false) -> void: # one order in the list
+	var b := Paper.item(t, note, f)
+	b.custom_minimum_size.y = 38
+	b.disabled = off
+	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_stylebox_override("normal", Paper.box(Color(0, 0, 0, 0.35), Paper.GOLD, 0, 12, 5))
+	b.add_theme_stylebox_override("disabled", Paper.box(Color(0, 0, 0, 0.2), Paper.GOLD, 0, 12, 5))
+	b.get_child(0).add_theme_font_size_override("font_size", 14)
+	w.add_child(b)
+
+static func under(v: Control, t: String, days: float, k: float) -> void:
+	var h := HBoxContainer.new()
+	v.add_child(h)
+	var l := Paper.text(t, 14, Paper.SEPIA)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	h.add_child(Paper.one(Paper.text("%d day%s" % [maxi(1, ceili(days)), "" if ceili(days) <= 1 else "s"], 14, Paper.WAX if days < 4.0 and k == 0.0 else Paper.PENCIL)))
+	if k > 0.0: v.add_child(Paper.bar(k, Color(0.20, 0.34, 0.62), 4))
+
+static func one_report(c: Campaign, box: Control, q: Dictionary) -> void:
+	var r := c.realm
+	var who := sender(c, q)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 15)
+	box.add_child(h)
+	var face := Paper.Round.new(c.bust(who[0]) if who[0] != "" else null, 66)
+	face.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	h.add_child(face)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 3)
+	h.add_child(v)
+	var age := int(r.day - q.day)
+	v.add_child(Paper.text(who[1] + ("" if age < 1 else ", %d day%s ago" % [age, "" if age == 1 else "s"]), 13, Paper.PENCIL))
+	v.add_child(Paper.text(q.head, 19, Paper.WAX if q.u else Paper.SEPIA))
+	v.add_child(Paper.text(q.t, 15, Paper.SEPIA))
+	var g := HFlowContainer.new()
+	g.add_theme_constant_override("h_separation", 7)
+	v.add_child(g)
+	var i := c.friendly_town()
+	var rest: Array = q.a.duplicate()
+	if q.id == "short" and String(q.head).begins_with("Bread") and i >= 0 and r.can_buy_bread(i):
+		h.add_child(Paper.Seal.new("Buy\n%d fr." % r.bread_price(i), func(): c.act(func(): r.buy_bread(i); Staff.off(r, "short") if r.me.food >= 8.0 else null)))
+	elif rest.size() > 0:
+		var a: String = rest.pop_front()
+		h.add_child(Paper.Seal.new(STAMP[a.get_slice(":", 0)], c.answer.bind(q, a), false, Staff.ANSWER[a.get_slice(":", 0)]))
+	for a in rest: g.add_child(Paper.quiet(Staff.ANSWER[a.get_slice(":", 0)], c.answer.bind(q, a)))
+	if ALWAYS.has(matter(q)) and not r.me.stand.get(ALWAYS[matter(q)], false): g.add_child(Paper.quiet("Always see to it", func(): c.act(func(): always(r, q); c.flash = "They will see to it from now on, without asking you.")))
+	g.add_child(Paper.quiet("Not now" if q.a.size() > 0 else "Lay aside", func(): c.act(func(): r.me.desk.erase(q))))
+	box.add_child(HSeparator.new())
+
+static func always(r: Realm, q: Dictionary) -> void: # answer once, and it is settled from then on
+	var k: String = ALWAYS[matter(q)]
+	r.me.stand[k] = true
+	match k:
+		"watch": r.me.stand.scouts = "enemy"
+		"find": Staff.order(r, "find", q.a[0].get_slice(":", 1) if q.a.size() > 0 else "")
+		"qm": Staff.order(r, "convoy")
+		_: Staff.order(r, k)
+	r.me.desk.erase(q)
+
+static func rings(c: Campaign) -> bool: # urgent news stops the clock, but the same matter not again for six days
+	var r := c.realm
+	if not r.me.has("desk") or not r.me.stand.get("ring", true): return false
+	if not r.me.has("rang"): r.me.rang = {}
+	for q in r.me.desk: if q.u and q.new and r.day - q.day < 1.0 and r.day - r.me.rang.get(q.id, -99.0) > 6.0:
+		r.me.rang[q.id] = r.day
+		return true
+	return false
+
+# ---------- a town ----------
+
+static func town(c: Campaign, i: int, afar: bool, hut: bool, pick: Callable) -> VBoxContainer: # signs on the houses, and the page beside them if one is open
+	var r := c.realm
+	var t: Dictionary = r.map.towns[i]
+	var now_: Dictionary = r.towns[i]
+	var root := c.scene("town")
+	var calm: Array = ["bitter", "sullen", "quiet", "friendly"] if hut else ["close to revolt", "discontented", "quiet", "loyal"]
+	c.headline(t.n, [["Village near %s" % r.map.towns[r.boss[i]].n if hut and r.boss[i] >= 0 else r.region(i) if r.region(i) == Realm.LAND[now_.o][0] else "%s, %s" % [r.region(i), Realm.LAND[now_.o][0]], Paper.FADED], [City.people(now_.pop) + " people" if now_.has("pop") else Trade.GOODS[t.g][0].to_lower(), Paper.FADED], [calm[clampi(int(now_.calm * 4.0), 0, 3)], Paper.RED if now_.calm < 0.3 else Paper.GREEN if now_.calm >= 0.75 else Paper.INK]])
+	var bread: float = Trade.share(r, i, r.bread_of(i))
+	var word: String = "bread is cheap today" if bread < 0.84 else "bread is dear" if bread > 1.2 else Trade.GOODS[t.g][0].to_lower() + " and bread" if t.g != r.bread_of(i) else "bread and goods"
+	var few := func(n: int, one: String, many: String, none: String) -> String: return none if n == 0 else one if n == 1 else many % n
+	var l := [["trade", "Army stores" if not hut else "Buy bread", word, Vector2(-112, -6), 72.0], ["hall", "Town hall" if not hut or now_.has("born") else "How they live", "you govern here" if now_.gov == "me" else "nothing new", Vector2(0, -66), 72.0],
+		["raise", "Depot", few.call(now_.offer.size(), "1 regiment can be raised", "%d regiments can be raised", "nobody to recruit"), Vector2(-98, 72), -40.0], ["inn", "Inn", few.call(now_.inn.size(), "one officer looks for a post", "%d officers look for a post", "nobody of note"), Vector2(118, -6), 72.0],
+		["folk", "People", "the village elder" if hut else "mayor, merchant, priest", Vector2(104, 72), -40.0], ["ship", "Harbour", "take a ship", Vector2(236, 30), 24.0]]
+	for q in l:
+		if afar and q[0] != "hall" or q[0] == "inn" and hut or q[0] == "ship" and not r.harbour.has(i): continue
+		var p := Paper.Post.new(q[1], q[2], pick.bind(q[0]))
+		p.pole = q[4]
+		p.on = c.tab == q[0] or q[0] == "raise" and c.tab == "raise_build" or q[0] == "hall" and c.tab.begins_with("hall")
+		p.hot = q[0] == "raise" and now_.offer.size() > 0 and r.me.units.size() < r.room() and t.o == r.me.o or q[0] == "inn" and now_.inn.size() > 0
+		var off: Vector2 = q[3]
+		c.sign_on(p, func(): return [c.cam.unproject_position(c.on(r.town_pos(i), 1.0)) + off * maxf(0.75, c.ui_height() / 900.0)])
+	# at once
+	var acts := []
+	if not afar:
+		var gap := 0
+		var cost := 0
+		for u in r.me.units: if r.can_refill(i, u):
+			gap += Data.T[u.k].men - int(u.men) - int(u.get("lag", 0))
+			cost += r.refill_price(u)
+		if gap > 0: acts.append(Paper.cream("Fill the ranks", func(): c.act(func(): Camp.fill_all(c)), r.me.gold < cost, "New men thin out the experience of the old ones" if r.me.gold >= cost else "You cannot afford it", "%d men, %s fr." % [gap, c.wrote(cost)]))
+		if r.me.food < 29.0: acts.append(Paper.cream("Bread for 10 days", func(): c.act(func(): r.buy_bread(i)), not r.can_buy_bread(i), "" if r.can_buy_bread(i) else "You cannot afford it" if r.me.gold < r.bread_price(i) else "They have too little themselves", "%d fr." % r.bread_price(i)))
+		if hut and not now_.has("born") and r.can_seize(i): acts.append(Paper.button("Take their bread", c.ask_seize.bind(i), false, "Without paying. They will not forget it"))
+		var hurt := c.wounded()
+		acts.append(Paper.cream("Rest here", pick.bind("wait"), false, "Your wounded recover, tired men get their strength back", "%d wounded" % hurt if hurt > 0 else ""))
+		acts.append(Paper.button("Your regiments", pick.bind("refill"), false, "Fill the ranks one by one, promote them"))
+	acts.append(Paper.button("About the village" if hut else "About the town", pick.bind("about")))
+	acts.append(Paper.button("Unpin" if pinned(r, "town", i) else "Pin", func(): c.act(func(): switch(r, "town", i)), false, "Keeps it in the list at the edge of the map"))
+	acts.append(Paper.cream("Ride on" if not afar else "Lay the letters aside", c.close, false, "[Esc]"))
+	c.actions(acts, c.flash if c.tab == "here" else "")
+	if c.tab == "here":
+		c.flash = ""
+		return null
+	var s := Paper.sheet(800 if c.tab in ["trade", "raise", "refill", "inn", "folk", "ship", "about"] or c.tab.begins_with("hall") else 620)
+	root.add_child(s[0])
+	c.pin(s[0], 1.0, 0.0, Vector2(-20, 106))
+	var top := HBoxContainer.new()
+	top.alignment = BoxContainer.ALIGNMENT_END
+	s[1].add_child(top)
+	top.add_child(Paper.button("×", pick.bind(c.tab), false, "Close this page"))
+	shrink(c, s[0], c.ui_height() - 106.0 - 96.0)
+	return s[1]
+
+static func shrink(c: Campaign, p: Control, room: float) -> void: # a page too tall or too wide for this screen is drawn smaller, held at its upper right corner
+	var f := func() -> void:
+		if not is_instance_valid(p): return
+		var need := p.get_combined_minimum_size()
+		var k := clampf(minf(room / maxf(1.0, need.y), (c.get_viewport().get_visible_rect().size.x - 60.0) / maxf(1.0, need.x)), 0.68, 1.0)
+		p.pivot_offset = Vector2(p.size.x, 0)
+		p.scale = Vector2(k, k)
+	p.minimum_size_changed.connect(f, CONNECT_DEFERRED)
+	p.resized.connect(f, CONNECT_DEFERRED)
+	f.call_deferred()
+
+# ---------- supplies ----------
+
+# ---------- the warning before a hungry march ----------
+
+static func hungry(r: Realm) -> Array: # follows the way day by day. [days of the march, the day the bread ends or -1]
+	var m: Dictionary = r.me
+	var a: Vector2 = m.p
+	var v := maxf(1.0, r.pace(m))
+	var food: float = m.food
+	var d := 0.0
+	var out := -1.0
+	var gold: float = m.gold
+	var fed := {}
+	for to in m.path:
+		var n := maxi(1, ceili(a.distance_to(to) / 8.0))
+		for k in n:
+			var at: Vector2 = a.lerp(to, (k + 0.5) / n)
+			var t: float = a.distance_to(to) / n / (v * r.going(r.cell(at)))
+			d += t
+			food -= t
+			if food < 4.0: # his quartermaster buys in friendly towns on the way
+				var i := r.nearest_town(at)
+				if not fed.has(i) and r.town_pos(i).distance_to(at) < 9.0 and not r.hostile(r.towns[i].o, m.o) and gold >= r.bread_price(i) and r.towns[i].stock.get(r.bread_of(i), 0.0) >= minf(r.bread_loads(), 6.0):
+					fed[i] = true
+					gold -= r.bread_price(i)
+					food += 10.0
+			if food <= 0.0 and out < 0.0: out = d
+		a = to
+	return [d, out]
+
+static func warn(c: Campaign) -> void: # he has just chosen a way
+	unwarn(c)
+	var r := c.realm
+	if r.me.get("sail", false) or r.me.path.is_empty(): return
+	var q := hungry(r)
+	if q[1] < 0.0 or q[1] > q[0] - 0.5: return
+	c.halted = true
+	var p := Paper.Letter.new(22)
+	p.theme = Paper.theme()
+	c.ui.add_child(p)
+	c.pin(p, 0.5, 1.0, Vector2(40, -28))
+	c.warned = {"box": p}
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 9)
+	p.add_child(v)
+	v.add_child(Paper.one(Paper.text("%d days' march, and bread for %d" % [ceili(q[0]), int(q[1])], 21, Paper.WAX, false)))
+	v.add_child(Paper.one(Paper.text(("No friendly town on this road can feed so many." if r.me.gold >= 400.0 else "You have no money to buy more on the way.") + " Hungry men march slowly and leave at night.", 15, Paper.SEPIA, false)))
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 9)
+	v.add_child(h)
+	var i := c.friendly_town()
+	if i >= 0 and r.me.food < 29.0: h.add_child(Paper.quiet("Buy bread for 10 days, %d fr." % r.bread_price(i), func(): r.buy_bread(i); c.refresh(); warn(c); if c.warned.is_empty(): c.go_on(c.speed), not r.can_buy_bread(i), "You cannot afford it" if r.me.gold < r.bread_price(i) else "They have too little themselves"))
+	elif i < 0: h.add_child(Paper.quiet("Send for a convoy and wait here", func(): r.say(Staff.order(r, "convoy")); halt(c); c.refresh(), Staff.busy(r, "convoy"), "Somebody is already on his way"))
+	h.add_child(Paper.quiet("March all the same", func(): unwarn(c); c.go_on(c.speed)))
+	h.add_child(Paper.quiet("Stay here", halt.bind(c)))
+
+static func halt(c: Campaign) -> void:
+	unwarn(c)
+	c.realm.me.path = PackedVector2Array()
+	c.realm.me.to = -1
+	c.realm.me.target = 0
+	c.stop()
+
+static func unwarn(c: Campaign) -> void:
+	if c.warned.has("box") and is_instance_valid(c.warned.box): c.warned.box.queue_free()
+	c.warned = {}
+
+# ---------- pins ----------
+
+static func pinned(r: Realm, what: String, id) -> bool: return r.me.get("pins", []).any(func(q): return q.what == what and q.id == id)
+
+static func switch(r: Realm, what: String, id) -> void: # on or off
+	if not r.me.has("pins"): r.me.pins = []
+	if pinned(r, what, id): r.me.pins = r.me.pins.filter(func(q): return q.what != what or q.id != id)
+	elif r.me.pins.size() < 8: r.me.pins.append({"what": what, "id": id})
+	else: r.say("Eight pins are enough. Take one away first.")
+
+static func show_pins(c: Campaign) -> void:
+	for x in c.pins.get_children():
+		c.pins.remove_child(x)
+		x.queue_free()
+	c.pins.visible = c.panel == null
+	var r := c.realm
+	var m: Dictionary = r.me
+	if c.panel != null or not m.has("tasks"): return
+	var due := func(till: float) -> String: return "%d days left" % maxi(0, ceili(till - r.day))
+	if not m.get("court", {"order": {}}).order.is_empty(): row(c, "Orders: " + m.court.order.t, due.call(m.court.order.till), Paper.RED if m.court.order.till - r.day < 5.0 else Paper.TITLE, func(): c.toggle("court"))
+	for t in m.tasks: row(c, t.text, due.call(t.till), Paper.RED if t.till - r.day < 4.0 else Paper.INK, func(): if t.has("town"): look(c, r.pos[t.town]))
+	for q in m.get("pins", []).duplicate():
+		var name_ := ""
+		var note := ""
+		var at := Vector2.ZERO
+		var col := Paper.INK
+		match q.what:
+			"town":
+				var i: int = q.id
+				at = r.town_pos(i)
+				name_ = r.map.towns[i].n
+				note = "%d km" % roundi(at.distance_to(m.p))
+				if r.towns[i].siege > 0.5: note += ", besieged"
+				if r.hostile(r.towns[i].o, m.o): col = Paper.RED
+			"party":
+				var p := r.party(q.id)
+				if p.is_empty(): p = Navy.fleet(r, q.id)
+				if p.is_empty():
+					switch(r, q.what, q.id)
+					continue
+				name_ = p.n
+				if r.hostile(p.o, m.o): col = Paper.RED
+				if p.has("ships") or r.seen(p):
+					at = p.p
+					note = "%d km, %s" % [roundi(at.distance_to(m.p)), "%d ships" % p.ships.size() if p.has("ships") else Staff.count(r, p) + " men"]
+				elif m.news.has(q.id):
+					at = m.news[q.id].p
+					note = "%d days ago near %s" % [int(r.day - m.news[q.id].day), r.map.towns[r.nearest_town(at)].n]
+				else: note = "nobody knows where"
+		row(c, name_, note, col, (func(): look(c, at)) if at != Vector2.ZERO else func(): pass, func(): switch(r, q.what, q.id); c.refresh())
+
+static func look(c: Campaign, at: Vector2) -> void:
+	c.follow = false
+	c.look = at
+
+static func row(c: Campaign, name_: String, note: String, col: Color, f: Callable, off := Callable()) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 0)
+	c.pins.add_child(h)
+	var b := Paper.button("", f, false, name_ + "\n" + note)
+	b.custom_minimum_size = Vector2(296, 30)
+	for s in ["normal", "hover", "pressed"]:
+		var x := Paper.box(Color(Paper.GLASS, 0.86) if s == "normal" else Paper.PICK, col, 0, 11, 3)
+		x.border_width_left = 3
+		b.add_theme_stylebox_override(s, x)
+	h.add_child(b)
+	var l := HBoxContainer.new()
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	l.offset_left = 12
+	l.offset_right = -8
+	b.add_child(l)
+	var t := Paper.one(Paper.text(name_, 14, col))
+	t.clip_text = true
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	l.add_child(t)
+	var z := Paper.one(Paper.text(note, 13, Paper.FADED))
+	z.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	l.add_child(z)
+	Paper.still(b)
+	if off.is_valid():
+		var k := Paper.button("×", off, false, "Take this pin away")
+		k.add_theme_stylebox_override("normal", Paper.box(Color(Paper.GLASS, 0.86), Paper.GOLD, 0, 8, 3))
+		h.add_child(k)
+
+# ---------- the depot: which building brings which troops ----------
+
+static func ladder(c: Campaign, w: VBoxContainer, i: int) -> void:
+	var r := c.realm
+	var now_: Dictionary = r.towns[i]
+	var own: bool = now_.o == r.me.o and r.map.towns[i].o == r.me.o
+	var free_ := Muster.folk(r, i).filter(func(k): return Muster.needs(k).is_empty() or k in Muster.custom(r, i))
+	w.add_child(Paper.text("Without any building: %s." % ", ".join(free_.map(func(k): return Data.T[k].n)), 15, Paper.FADED, false))
+	if not now_.work.is_empty(): w.add_child(Paper.text("The builders work on: %s, %d days left." % [City.BUILD[now_.work.what][1][City.lv(r, i, now_.work.what)].to_lower(), ceili(now_.work.left)], 16, Paper.GREEN, false))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	w.add_child(h)
+	for b in Muster.TRACK:
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.custom_minimum_size.x = 210
+		v.add_theme_constant_override("separation", 6)
+		h.add_child(v)
+		v.add_child(Paper.title(City.BUILD[b][0], 20))
+		var lv := City.lv(r, i, b)
+		for l in range(1, 4):
+			var has_ := lv >= l
+			var p := PanelContainer.new()
+			p.add_theme_stylebox_override("panel", Paper.box(Color(0.12, 0.17, 0.30, 0.85) if has_ else Color(0.05, 0.05, 0.06, 0.55), Paper.GOLD if has_ else Color(0.5, 0.45, 0.35, 0.35), 2 if has_ else 1, 8, 6))
+			p.custom_minimum_size.y = 128
+			v.add_child(p)
+			var x := VBoxContainer.new()
+			x.add_theme_constant_override("separation", 2)
+			p.add_child(x)
+			x.add_child(Paper.text(City.BUILD[b][1][l - 1], 16, Paper.TITLE if has_ else Paper.FADED, false))
+			var who := Muster.teaches(r, i, b, l)
+			var f := HBoxContainer.new()
+			f.alignment = BoxContainer.ALIGNMENT_CENTER
+			x.add_child(f)
+			var guns := who.filter(func(k): return Data.T[k].k == "art")
+			for k in who.filter(func(q): return Data.T[q].k != "art").slice(0, 3) + guns.slice(0, 1):
+				var pic := c.portrait(k, 58, 46)
+				if not has_: pic.modulate = Color(0.55, 0.55, 0.55)
+				f.add_child(pic)
+			var words := ", ".join(who.filter(func(k): return Data.T[k].k != "art").map(func(k): return Data.T[k].n))
+			if guns.size() > 0: words += (", " if words != "" else "") + ("%d kinds of battery" % guns.size() if guns.size() > 2 else ", ".join(guns.map(func(k): return Data.T[k].n)))
+			x.add_child(Paper.text(words if words != "" else "muskets for the town's store" if b == "arsenal" else "nobody here serves this way", 13, Paper.INK if has_ else Paper.FADED, false))
+			p.tooltip_text = ", ".join(who.map(func(k): return Data.T[k].n))
+		if lv >= 3: v.add_child(Paper.text("finished", 15, Paper.GREEN, false))
+		elif own:
+			var why := Muster.pays(r, i, b)
+			var note := "%s fr., %d days" % [c.wrote(City.cost(r, i, b)), City.days(r, i, b)]
+			v.add_child(Paper.cream("Pay for it", func(): c.act(func(): c.flash = Muster.pay(r, i, b)), why != "", why.left(1).to_upper() + why.substr(1) if why != "" else "The town builds the next level with your money. The troops come with the next first of the month", note))
+			if why != "": v.add_child(Paper.text(why.left(1).to_upper() + why.substr(1) + ".", 13, Paper.FADED, false))
+	w.add_child(Paper.text("A regiment you already lead can be promoted where the building is one level lower. Horse artillery needs stables as well.", 14, Paper.FADED, false))
+
+static func rise_note(r: Realm, u: Dictionary, i: int) -> String: # why it cannot be promoted here, and where it can
+	if i >= 0 and not r.rises(i, u).is_empty(): return ""
+	var l := []
+	for k in r.steps(u):
+		var at := Muster.nearest(r, k, 1)
+		if at >= 0: l.append("%s in %s, %d km" % [Data.T[k].n, r.map.towns[at].n, roundi(r.town_pos(at).distance_to(r.me.p))])
+	return "" if l.is_empty() else "Has earned a promotion: " + "; ".join(l) + "."

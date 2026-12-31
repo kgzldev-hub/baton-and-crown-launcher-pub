@@ -1,0 +1,167 @@
+class_name Draft
+extends RefCounted
+# Recruits ordered from the army. The nearest town that has what they need raises and arms them, then they march to him on the map
+# and can be attacked. While they are raised: me.levies. On the road: a party of kind "draft". Only static functions; all numbers ours (Data.DRAFT).
+
+static func D(k: String): return Data.DRAFT[k]
+
+static func on_road(r: Realm) -> Array: return r.parties.filter(func(p): return p.kind == "draft" and p.boss == 0 and not p.get("gone", false))
+
+static func waiting(r: Realm, what := "") -> bool:
+	return r.me.get("levies", []).any(func(q): return what == "" or q.what == what) or on_road(r).any(func(p): return what == "" or p.what == what)
+
+static func gap(u: Dictionary) -> int: return maxi(0, Data.T[u.k].men - int(u.men) - int(u.get("lag", 0)))
+
+static func needs(r: Realm) -> Dictionary: # what the recruits for all ranks need, in loads
+	var o := {}
+	for u in r.me.units:
+		var kit := Trade.kit(u.k)
+		for g in kit: o[g] = o.get(g, 0.0) + kit[g] * float(gap(u)) / Data.T[u.k].men
+	return o
+
+static func place(r: Realm, need: Dictionary) -> int: # the nearest town of his own that has all of it, or at least most of it
+	var land := r.isle[r.nearest_town(r.me.p)]
+	for q_ in [[0.95, 90.0], [0.5, 90.0], [0.95, 400.0], [0.5, 9999.0], [0.0, 9999.0]]:
+		var part: float = q_[0]
+		var i := r.nearest_town(r.me.p, func(q):
+			if r.small[q] == 1 or r.town_pos(q).distance_to(r.me.p) > q_[1] or r.isle[q] != land or r.towns[q].o != r.me.o or r.map.towns[q].o != r.me.o or r.towns[q].siege > 0.5 or r.towns[q].grudge > 0.5: return false
+			return need.keys().all(func(g): return r.towns[q].stock.get(g, 0.0) >= need[g] * part))
+		if i >= 0: return i
+	return -1
+
+static func fill(r: Realm) -> String: # recruits for every regiment that has gaps
+	if r.me.get("sail", false): return "Not at sea."
+	if waiting(r, "fill"): return "Somebody is already seeing to it."
+	var n := 0
+	var cost := 0
+	for u in r.me.units:
+		n += gap(u)
+		cost += r.refill_price(u)
+	if n < 20: return "Your ranks are full."
+	var need := needs(r)
+	var i := place(r, need)
+	if i < 0: return "No town of our own can be reached from here."
+	cost = int(cost * 1.1)
+	if r.me.gold < cost: return "It would cost about %d francs. You do not have them." % cost
+	n = Crown.draw(r, r.me.o, n)
+	if n < 10: return "The country has no men left to give."
+	var ok := 1.0
+	for g in need: if g in ["muskets", "horses"]: ok = minf(ok, r.towns[i].stock.get(g, 0.0) / maxf(0.01, need[g]))
+	for g in need: Trade.put(r, i, g, -need[g])
+	var who := {}
+	var all := 0
+	for u in r.me.units: all += gap(u)
+	for u in r.me.units: if gap(u) > 0: who[u.n] = float(gap(u)) / all
+	var days: float = D("days") + n / D("a_day")
+	add(r, {"what": "fill", "i": i, "men": n, "for": who, "armed": clampf(ok, 0.3, 1.0), "till": r.day + days, "since": r.day, "cost": cost})
+	r.me.gold -= cost
+	return "%s raises %d recruits. They march in about %d days%s." % [r.map.towns[i].n, n, ceili(days), "" if ok > 0.8 else ", but there are not muskets for all of them"]
+
+static func add(r: Realm, q: Dictionary) -> void:
+	if not r.me.has("levies"): r.me.levies = []
+	r.me.levies.append(q)
+
+static func kinds(r: Realm) -> Array: # [kind, town, days, price, why not] for everything his country could raise for him
+	var l := []
+	var at := r.nearest_town(r.me.p)
+	var near := range(r.towns.size()).filter(func(q): return r.small[q] == 0 and r.towns[q].o == r.me.o and r.map.towns[q].o == r.me.o and r.towns[q].siege < 0.5)
+	near.sort_custom(func(a, b): return r.town_pos(a).distance_to(r.me.p) < r.town_pos(b).distance_to(r.me.p))
+	var all := {}
+	for q in near: all[q] = Muster.folk(r, q)
+	for k in Realm.COST:
+		if k.left(2) != r.nation(r.me.o) or k.ends_with("_guard") or not Data.T.has(k): continue
+		var i := -1
+		for q in near: # the nearest that has the buildings and the coats, else the nearest with the buildings
+			if not k in all[q] or not Muster.lacks(r, q, k).is_empty(): continue
+			if i < 0: i = q
+			if r.isle[q] == r.isle[at] and Trade.short(r, q, k).is_empty():
+				i = q
+				break
+		if i < 0: continue
+		var no := Trade.short(r, i, k)
+		var cost := int(r.price({"k": k}) * 1.1)
+		var why := ""
+		if not no.is_empty(): why = "%s has no %s" % [r.map.towns[i].n, " and no ".join(no.map(func(g): return Trade.GOODS[g][0].to_lower()))]
+		elif r.isle[i] != r.isle[r.nearest_town(r.me.p)]: why = "no road leads here from %s" % r.map.towns[i].n
+		elif r.me.gold < cost: why = "you cannot afford it"
+		l.append([k, i, int(D("new") + Data.T[k].men / D("a_day")), cost, why])
+	return l
+
+static func full(r: Realm) -> bool: # no room for another one, those on the road counted
+	return r.me.units.size() + Van.away(r).size() + r.me.get("levies", []).filter(func(q): return q.what == "new").size() + on_road(r).filter(func(p): return p.what == "new").size() >= r.room()
+
+static func raise(r: Realm, k: String) -> String:
+	if full(r): return "Your rank does not allow more regiments."
+	for q in kinds(r):
+		if q[0] != k: continue
+		if q[4] != "": return q[4].left(1).to_upper() + q[4].substr(1) + "."
+		r.me.gold -= q[3]
+		Trade.hand_out(r, q[1], k)
+		var u := r.regiment(k, r.map.towns[q[1]].n)
+		Crown.draw(r, r.me.o, int(u.men))
+		add(r, {"what": "new", "i": q[1], "u": u, "men": u.men, "till": r.day + q[2], "since": r.day, "cost": q[3]})
+		return "%s is raised at %s and marches in about %d days." % [u.n, r.map.towns[q[1]].n, q[2]]
+	return "Nobody can raise them."
+
+static func daily(r: Realm) -> void:
+	for q in r.me.get("levies", []).duplicate():
+		if r.day < q.till: continue
+		r.me.levies.erase(q)
+		if r.towns[q.i].o != r.me.o or r.towns[q.i].siege > 0.5: # the town fell before they were ready
+			r.me.gold += q.cost * 0.5
+			if q.what == "new": r.used.erase(q.u.n)
+			Staff.file(r, "levy", "No recruits from %s" % r.map.towns[q.i].n, "The town could not send them. Half of the money came back.", [])
+			continue
+		march(r, q)
+
+static func march(r: Realm, q: Dictionary) -> void:
+	var units := []
+	if q.what == "new": units = [q.u]
+	else:
+		var k: String = r.role(r.me.o)[0]
+		var n: int = q.men
+		while n > 0:
+			var x := mini(n, Data.T[k].men)
+			units.append({"k": k, "men": x, "xp": 0.0, "n": "Recruits", "kills": 0, "fights": 0, "shots": 20.0})
+			n -= x
+	var p := r.spawn({"kind": "draft", "o": r.me.o, "n": "Recruits from " + r.map.towns[q.i].n if q.what == "fill" else q.u.n, "p": r.town_pos(q.i), "units": units, "boss": 0, "what": q.what, "for": q.get("for", {}), "armed": q.get("armed", 1.0), "from": q.i, "since": r.day, "full": q.men})
+	r.send(p, r.me.p)
+	r.say("%s left %s and march to you." % ["%d recruits" % q.men if q.what == "fill" else q.u.n, r.map.towns[q.i].n])
+
+static func think(r: Realm, p: Dictionary) -> void:
+	if r.me.get("sail", false): return
+	if p.p.distance_to(r.me.p) < 6.0: join(r, p)
+	elif p.path.is_empty() or p.path[-1].distance_to(r.me.p) > 6.0: if not r.send(p, r.me.p): p.p = p.p.move_toward(r.me.p, 3.0)
+
+static func join(r: Realm, p: Dictionary) -> void:
+	p.gone = true
+	var n := r.men(p.units)
+	if p.what == "new":
+		for u in p.units:
+			r.me.units.append(u)
+			r.join(u)
+		r.say("%s joins you." % p.n)
+		return r.led()
+	var left := n
+	for pass_ in 2: # first as it was ordered, then wherever there is room
+		for u in r.me.units:
+			var x := mini(gap(u), mini(left, ceili(n * p.for.get(u.n, 0.0)) if pass_ == 0 else left))
+			if x <= 0: continue
+			u.xp *= float(u.men) / (u.men + x)
+			u.men += x
+			Stores.join(u, x, p.get("armed", 1.0))
+			left -= x
+	Staff.off(r, "fill")
+	Staff.file(r, "order", "Recruits have arrived", "%d men from %s fall in. They have to learn everything yet." % [n - left, r.map.towns[p.from].n], [])
+	Stores.deal(r)
+	r.led()
+
+static func hit(r: Realm, p: Dictionary, by: Dictionary) -> void: # they were attacked and beaten on the road
+	var n := r.men(p.units)
+	var near: String = r.map.towns[r.nearest_town(p.p)].n
+	if n > p.full * D("hold"):
+		Staff.file(r, "lost%d" % p.id, "Your recruits were attacked", "%s fell upon them near %s. %d of %d are left and march on." % [by.n, near, n, int(p.full)], [], true)
+		return
+	p.gone = true
+	if p.what == "new": for u in p.units: r.used.erase(u.n)
+	Staff.file(r, "lost%d" % p.id, "Your recruits are scattered", "%s fell upon them near %s. Nobody will reach us." % [by.n, near], [], true)
