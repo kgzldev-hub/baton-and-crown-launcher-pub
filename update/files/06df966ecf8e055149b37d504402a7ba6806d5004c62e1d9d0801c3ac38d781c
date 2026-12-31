@@ -1,0 +1,389 @@
+class_name War
+extends RefCounted
+# How the powers wage war: a plan for each side with a place and a day to meet, armies that help each other, and changes when things go wrong.
+# State in Realm.plans: side -> {stage (gather, strike, guard), meet (town), aim (town), foe (party id), day, next, who [ids], why}. Armies he has asked for help carry p.follow.
+# Scale: one man in the game stands for five in 1805. A French regiment took about 1,800 men to war; in the game it has 360.
+
+const CAPITAL := {"FR": "Paris", "AT": "Vienna", "GB": "London", "RU": "St Petersburg", "PR": "Berlin", "ES": "Madrid", "TR": "Constantinople"}
+const DOC := { # what each army believed in: shares of line, grenadiers, light, skirmishers, light horse, medium horse, heavy horse, guns; how they march; in words
+	"FR": [[9, 2, 3, 1, 2, 2, 1, 2], "Corps that march on separate roads and fight together: each has foot, horse and guns of its own and can hold for a day alone. Swarms of skirmishers before columns, guns massed at one point, the heavy cavalry kept in reserve."],
+	"AT": [[10, 2, 2, 1, 2, 1, 1, 2], "Two lines of battalions and controlled volleys. Large regiments, slow columns, horse split up among the foot. Corps came only later. Careful of its lines of supply."],
+	"RU": [[10, 3, 2, 1, 2, 1, 1, 3], "One heavy mass with many guns that does not run away: volleys, then the bayonet. No fixed divisions in 1805, so columns are put together on the day. Cossacks scout and harass."],
+	"PR": [[10, 2, 1, 1, 2, 2, 2, 2], "The army of Frederick the Great: the straight line, quick volleys, strong cavalry, great pride. Everything waits for one decisive battle. Slow orders and too many commanders."],
+	"GB": [[9, 1, 2, 2, 1, 1, 1, 1], "A small paid army that goes where the fleet takes it. Two ranks so that every musket fires, picked rifles in front, few horses. It cannot afford great losses."],
+	"ES": [[9, 1, 2, 1, 1, 1, 1, 1], "An old army, short of horses and officers. It holds towns and mountains better than open fields."],
+	"TR": [[7, 1, 3, 2, 4, 2, 2, 1], "Great swarms of horse, wild first charges, stubborn behind walls. The Sultan's new regiments drill in the European way, and the Janissaries hate them for it."]}
+
+# ---------- what a country can keep up ----------
+
+static func army_men(r: Realm, o: String) -> int:
+	var n := 0
+	for p in r.parties: if p.kind == "army" and p.o == o: n += r.men(p.units)
+	return n
+
+static func income(r: Realm, o: String) -> float:
+	var x := 0.0
+	for i in r.towns.size(): if r.towns[i].o == o and r.small[i] == 0: x += float(r.map.towns[i].w) * (0.5 + r.towns[i].rich) * (1.0 if r.towns[i].siege < 0.5 else 0.2)
+	return x
+
+static func set_up(r: Realm) -> void:
+	for o in Realm.CAREER:
+		if not r.lands.has(o) or r.lands[o].has("keep"): continue
+		r.lands[o].keep = army_men(r, o) * 1.06
+		r.lands[o].base = maxf(1.0, income(r, o))
+
+static func can_keep(r: Realm, o: String) -> int: # men under arms whom the country can feed and pay
+	if not r.lands.has(o) or not r.lands[o].has("keep"): return 100000
+	return int(r.lands[o].keep * clampf(income(r, o) / r.lands[o].base, 0.25, 1.4) * (1.12 if r.campaigning(o) else 1.0))
+
+static func purse(r: Realm) -> void: # once a day: nobody keeps more men than he can pay
+	for o in Realm.CAREER:
+		if not r.lands.has(o): continue
+		r.lands[o].now = army_men(r, o)
+		if int(r.day) % 10 == 0: r.lands[o].can = can_keep(r, o)
+		if r.lands[o].now > r.lands[o].get("can", 100000) * 1.12:
+			for p in r.parties: if p.kind == "army" and p.o == o: for u in p.units: if randf() < 0.3: u.men = maxi(20, int(u.men) - 1 - int(u.men * 0.004))
+
+static func may_grow(r: Realm, o: String) -> bool:
+	return not r.lands.has(o) or r.lands[o].get("now", 0) < r.lands[o].get("can", 100000)
+
+static func next_kind(r: Realm, p: Dictionary) -> String: # the kind of regiment this army has too few of, by the beliefs of its country
+	var role := r.role(p.o)
+	var mix: Array = DOC.get(p.o, DOC["AT"])[0]
+	var best := 0
+	var low := 1e9
+	for k in 8:
+		if mix[k] == 0: continue
+		var x: float = p.units.filter(func(u): return Data.T[u.k].k == "art" if k == 7 else u.k == role[k]).size() / float(mix[k])
+		if x < low:
+			low = x
+			best = k
+	return role[best] if best < 7 else Arms.next(r.nation(p.o), p.units.filter(func(u): return Data.T[u.k].k == "art").size())
+
+# ---------- who stands with whom ----------
+
+static func helpers(r: Realm, p: Dictionary, km := 18.0) -> Array: # allied armies close enough to come into the same battle
+	return r.parties.filter(func(q): return q.kind == "army" and q.id != p.get("id", -1) and r.allied(q.o, p.o) and not q.get("gone", false) and q.rest <= r.day and q.p.distance_to(p.p) < km and not q.get("sail", false))
+
+static func might(r: Realm, p: Dictionary, km := 40.0) -> float: # its own strength and that of friends who would come
+	var x := r.power(p.units)
+	for q in helpers(r, p, km): x += r.power(q.units)
+	if p.kind != "me" and r.allied(r.me.o, p.o) and r.me.p.distance_to(p.p) < km: x += r.power(r.me.units)
+	return x
+
+static func active(r: Realm, side: String) -> Array:
+	var main := r.isle[r.town_id("Strasbourg")]
+	return r.parties.filter(func(p): return p.kind == "army" and r.bloc(p.o) == side and p.o != "ES" and r.campaigning(p.o) and p.n != "Michelson's army" and not p.get("gone", false) and r.isle[r.nearest_town(p.p)] == main)
+
+static func sum(r: Realm, l: Array) -> float: return l.reduce(func(a, p): return a + r.power(p.units), 0.0)
+
+static func countries(r: Realm, side: String) -> Array: return ["FR"] if side == "fr" else r.foes + ["RU"]
+
+# ---------- the plan ----------
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	purse(r)
+	if not r.war:
+		r.plans = {}
+		return
+	for side in ["fr", "at"]:
+		var p: Dictionary = r.plans.get(side, {})
+		if p.is_empty() or r.day >= p.next or p.get("rethink", false): make(r, side)
+		elif p.stage == "gather":
+			var l: Array = p.who.map(func(id): return r.party(id)).filter(func(q): return not q.is_empty())
+			var there := l.filter(func(q): return q.p.distance_to(r.pos[p.meet]) < 24.0)
+			if r.day > p.day or there.size() > 1 and sum(r, there) > sum(r, l) * 0.75: strike(r, side, l)
+	if int(r.day) % 3 == 0: cry(r)
+
+static func put(r: Realm, side: String, p: Dictionary) -> void:
+	var old: String = r.plans.get(side, {}).get("why", "")
+	r.plans[side] = p
+	if p.why != old and r.bloc(r.me.o) == side and r.rank() >= 1: Staff.file(r, "plan", "The plan of campaign", p.why)
+
+static func named(l: Array) -> String:
+	var n := l.map(func(p): return People.people_army(p))
+	return "Nobody" if n.is_empty() else n[0] if n.size() == 1 else ", ".join(n.slice(0, -1)) + " and " + n[-1]
+
+static func opening(r: Realm, side: String, own: Array) -> bool: # September 1805, as it was meant
+	if r.war_day > 200.0 or r.day > r.war_day + 3.0: return false
+	if side == "at":
+		var who := own.filter(func(p): return p.n in ["Mack's army", "Kienmayer's corps", "Kutuzov's army"])
+		put(r, side, {"stage": "gather", "meet": r.town_id("Ulm"), "aim": r.town_id("Strasbourg"), "foe": 0, "day": 202.0, "next": 203.0, "who": who.map(func(p): return p.id), "why": "Mack holds the line of the Iller at Ulm until Kutuzov's Russians join him about 20 October. Archduke Charles attacks in Italy, Archduke John keeps the Tyrol between them."})
+	else:
+		var mack := r.parties.filter(func(p): return p.n == "Mack's army")
+		if mack.is_empty(): return false
+		var who := own.filter(func(p): return p.n != "Army of Italy")
+		put(r, side, {"stage": "strike", "meet": r.town_id("Strasbourg"), "aim": r.town_id("Ulm"), "foe": mack[0].id, "day": r.day, "next": r.day + 40.0, "who": who.map(func(p): return p.id), "why": "The corps cross the Rhine on separate roads, swing round to the Danube and close on Mack before the Russians can reach him. Masséna holds Archduke Charles in Italy."})
+	return true
+
+static func make(r: Realm, side: String) -> void:
+	var own := active(r, side)
+	var foe := active(r, "at" if side == "fr" else "fr")
+	if own.is_empty() or opening(r, side, own): return
+	var fit := own.filter(func(p): return not p.get("heal", false))
+	if fit.is_empty(): fit = own
+	# a capital in danger comes first
+	for o in countries(r, side):
+		if not CAPITAL.has(o): continue
+		var c := r.town_id(CAPITAL[o])
+		if not r.allied(r.towns[c].o, o): continue
+		var near := foe.filter(func(p): return p.p.distance_to(r.pos[c]) < 190.0)
+		if near.is_empty(): continue
+		var need := sum(r, near) * 1.2
+		var who := []
+		fit.sort_custom(func(a, b): return a.p.distance_to(r.pos[c]) < b.p.distance_to(r.pos[c]))
+		var got := 0.0
+		for p in fit:
+			if got > need or p.p.distance_to(r.pos[c]) > 650.0: break
+			who.append(p)
+			got += r.power(p.units)
+		if who.is_empty(): continue
+		var meet := c
+		var close_ := near.any(func(p): return p.p.distance_to(r.pos[c]) < 55.0)
+		if close_ and got < need: # too late to stand before the gates: they gather behind it and wait for each other
+			meet = r.nearest_town(r.pos[c], func(q): return r.small[q] == 0 and r.isle[q] == r.isle[c] and r.allied(r.towns[q].o, o) and r.pos[q].distance_to(r.pos[c]) > 70.0 and near.all(func(p): return p.p.distance_to(r.pos[q]) > 80.0))
+			if meet < 0: meet = c
+		put(r, side, {"stage": "guard" if meet == c else "gather", "meet": meet, "aim": c, "foe": near[0].id, "day": r.day + 14.0, "next": r.day + 12.0, "who": who.map(func(p): return p.id),
+			"why": "%s is in danger. %s march%s to %s." % [CAPITAL[o], named(who), "es" if who.size() == 1 else "", r.map.towns[meet].n] + (" They wait there until they are strong enough." if meet != c else "")})
+		return
+	# one of theirs who stands alone, and enough of ours close by
+	var best := {}
+	var bk := 1.45 if side == "fr" else 1.7 # the coalition is more careful
+	for f in foe:
+		var they := might(r, f, 55.0)
+		var we := fit.filter(func(p): return p.p.distance_to(f.p) < 230.0)
+		var k := sum(r, we) / maxf(1.0, they)
+		if k > bk:
+			bk = k
+			best = {"f": f, "we": we}
+	if not best.is_empty():
+		put(r, side, {"stage": "strike", "meet": -1, "aim": r.nearest_town(best.f.p), "foe": best.f.id, "day": r.day, "next": r.day + 9.0, "who": best.we.map(func(p): return p.id),
+			"why": "%s stands alone near %s. %s close%s in before anyone can help." % [best.f.n, r.map.towns[r.nearest_town(best.f.p)].n, named(best.we), "s" if best.we.size() == 1 else ""]})
+		return
+	# too weak or too scattered: a place and a day to meet
+	fit.sort_custom(func(a, b): return r.power(a.units) > r.power(b.units))
+	var core := fit.filter(func(p): return p.p.distance_to(fit[0].p) < 520.0).slice(0, 5)
+	if core.size() > 1:
+		var meet := -1
+		var bd := 1e9
+		for i in r.towns.size():
+			if r.small[i] == 1 or not r.allied(r.towns[i].o, core[0].o) or r.isle[i] != r.isle[r.nearest_town(core[0].p)] or r.towns[i].siege > 0.0: continue
+			var d := 0.0
+			for p in core: d += p.p.distance_to(r.pos[i]) * r.power(p.units)
+			for f in foe: if f.p.distance_to(r.pos[i]) < 80.0: d *= 2.0
+			if d < bd:
+				bd = d
+				meet = i
+		var far := 0.0
+		for p in core: far = maxf(far, p.p.distance_to(r.pos[meet]))
+		if far > 30.0:
+			put(r, side, {"stage": "gather", "meet": meet, "aim": meet, "foe": 0, "day": r.day + 3.0 + far / 17.0, "next": r.day + 5.0 + far / 17.0, "who": core.map(func(p): return p.id),
+				"why": "%s meet at %s by %s. Nobody gives battle alone before that day." % [named(core), r.map.towns[meet].n, r.date_text(r.day + 3.0 + far / 17.0)]})
+			return
+	strike(r, side, core)
+
+static func strike(r: Realm, side: String, l: Array) -> void: # together at the nearest enemy army they can beat, or at the next town on the way to his capital
+	if l.is_empty(): return
+	var foe := active(r, "at" if side == "fr" else "fr")
+	var we := sum(r, l)
+	var t := {}
+	for f in foe: if we > might(r, f, 45.0) * 1.1 and f.p.distance_to(l[0].p) < 320.0 and (t.is_empty() or f.p.distance_to(l[0].p) < t.p.distance_to(l[0].p)): t = f
+	if not t.is_empty():
+		put(r, side, {"stage": "strike", "meet": -1, "aim": r.nearest_town(t.p), "foe": t.id, "day": r.day, "next": r.day + 10.0, "who": l.map(func(p): return p.id), "why": "%s march%s against %s near %s." % [named(l), "es" if l.size() == 1 else " together", t.n, r.map.towns[r.nearest_town(t.p)].n]})
+		return
+	var goal := -1
+	var gd := 1e9
+	for o in countries(r, "at" if side == "fr" else "fr"):
+		if not CAPITAL.has(o) or o == "RU": continue
+		var c := r.town_id(CAPITAL[o])
+		if r.pos[c].distance_to(l[0].p) < gd and r.hostile(r.towns[c].o, l[0].o):
+			gd = r.pos[c].distance_to(l[0].p)
+			goal = c
+	if goal < 0: goal = r.nearest_town(l[0].p, func(q): return r.small[q] == 0 and r.isle[q] == r.isle[r.nearest_town(l[0].p)] and r.hostile(r.towns[q].o, l[0].o))
+	if goal < 0: return
+	var step := r.nearest_town(l[0].p, func(q): return r.small[q] == 0 and r.isle[q] == r.isle[goal] and r.hostile(r.towns[q].o, l[0].o) and r.pos[q].distance_to(r.pos[goal]) < gd + 20.0 and Siege.walls(r, q) < 4)
+	if step >= 0: goal = step
+	put(r, side, {"stage": "strike", "meet": -1, "aim": goal, "foe": 0, "day": r.day, "next": r.day + 14.0, "who": l.map(func(p): return p.id), "why": "%s march%s on %s." % [named(l), "es" if l.size() == 1 else "", r.map.towns[goal].n]})
+
+static func lead(r: Realm, p: Dictionary) -> bool: # what the plan wants of this army. False: it may do as it likes
+	if p.has("follow"):
+		var f: Dictionary = p.follow
+		if r.day > f.till or not r.allied(p.o, r.me.o): p.erase("follow")
+		elif r.day < f.from: return true
+		else:
+			var to: Vector2 = r.me.p if f.what == "come" else r.pos[f.i]
+			if f.what == "strike" and p.p.distance_to(to) < 9.0: return false
+			if p.p.distance_to(to) > (13.0 if f.what == "come" else 7.0):
+				if p.path.is_empty() or p.path[-1].distance_to(to) > 14.0: r.send(p, to)
+			else: p.path = PackedVector2Array()
+			p.haste = 2 if p.p.distance_to(to) > 60.0 and p.get("weary", 0.0) < 0.5 else 1
+			return true
+	var plan: Dictionary = r.plans.get(r.bloc(p.o), {})
+	if plan.is_empty() or not p.id in plan.who: return false
+	var to := Vector2.ZERO
+	if plan.stage in ["gather", "guard"]: to = r.gate(plan.meet)
+	else:
+		var f := r.party(plan.foe)
+		if plan.foe > 0 and f.is_empty(): # he is gone
+			plan.rethink = true
+			return false
+		to = f.p if not f.is_empty() else r.pos[plan.aim]
+		if f.is_empty() and p.p.distance_to(to) < 9.0:
+			if not r.hostile(r.towns[plan.aim].o, p.o): plan.rethink = true
+			return false
+	if p.p.distance_to(to) < 8.0:
+		p.path = PackedVector2Array()
+		return true
+	if p.path.is_empty() or p.path[-1].distance_to(to) > 16.0: r.send(p, to)
+	p.goal = -1
+	if plan.stage == "gather" and p.get("weary", 0.0) < 0.4 and p.p.distance_to(to) / 26.0 > plan.day - r.day: p.haste = 2 # he is late
+	return true
+
+static func shock(r: Realm) -> void: # an army is beaten or a town has fallen: everybody thinks again
+	for s in r.plans: r.plans[s].rethink = true
+
+# ---------- he and the others ----------
+
+static func cry(r: Realm) -> void: # an ally in need writes to him
+	if r.men(r.me.units) < 600 or r.day < r.me.get("cried", -99.0) + 25.0: return
+	for p in r.parties:
+		if p.kind != "army" or not r.allied(p.o, r.me.o) or p.p.distance_to(r.me.p) > 260.0 or p.p.distance_to(r.me.p) < 25.0 or r.isle[r.nearest_town(p.p)] != r.isle[r.nearest_town(r.me.p)]: continue
+		for f in r.parties:
+			if f.kind == "army" and r.hostile(f.o, p.o) and f.p.distance_to(p.p) < 70.0 and might(r, f, 45.0) > might(r, p, 45.0) * 1.1:
+				r.me.cried = r.day
+				r.me.needs = {"id": p.id, "till": r.day + 25.0}
+				Staff.file(r, "help", "%s asks for your help" % People.people_army(p), "%s is near %s, %d km from you, and %s is stronger. \"If you come, we can beat him together.\"" % [p.n, r.map.towns[r.nearest_town(p.p)].n, r.me.p.distance_to(p.p), f.n], ["council"], true)
+				return
+
+static func will(r: Realm, p: Dictionary) -> float: # would he do what the player asks?
+	if r.me.court.ruler and p.o == r.me.o: return 1.0
+	var x := People.general(r, p)
+	var k := 0.25 + People.like(x) * 0.009 + 0.13 * r.rank() + 0.003 * Court.fav(r) + 0.02 * Staff.level(r, "polit") + (0.2 if x.owes > 0 else 0.0)
+	if p.o != r.me.o: k -= 0.15 - (0.35 if r.me.court.ruler else 0.0)
+	if p.get("heal", false): k -= 0.4
+	var plan: Dictionary = r.plans.get(r.bloc(p.o), {})
+	if plan.get("stage", "") == "guard" and p.id in plan.get("who", []): k -= 0.4
+	k -= maxf(0.0, p.p.distance_to(r.me.p) - 150.0) / 900.0
+	return clampf(k, 0.0, 0.97)
+
+static func ask(r: Realm, p: Dictionary, what: String, i := -1) -> String: # what: come, meet or strike. A rider takes the letter
+	var x := People.general(r, p)
+	x.asked = r.day
+	var days: float = p.p.distance_to(r.me.p) / 90.0
+	if randf() > will(r, p):
+		return ["\"My orders are different,\" writes %s.", "%s is polite, and does not come.", "\"Come to me instead,\" answers %s."][randi() % 3] % x.n
+	if x.owes > 0: x.owes -= 1
+	else: x.like = People.like(x) - 3.0
+	p.follow = {"what": what, "i": i, "from": r.day + days, "till": r.day + days + 26.0}
+	p.goal = -1
+	Staff.learn(r, "lead", 1.5)
+	var on_road: float = (r.me.p if what == "come" else r.pos[i]).distance_to(p.p) / r.pace(p)
+	return "%s agrees. %s He can be there about %s." % [x.n, {"come": "He marches with you for 26 days.", "meet": "You meet at %s." % (r.map.towns[i].n if i >= 0 else ""), "strike": "He goes for %s, and expects to see you there." % (r.map.towns[i].n if i >= 0 else "")}[what], r.date_text(r.day + days + on_road)]
+
+static func propose(r: Realm, i: int) -> String: # the player's own plan for the whole side: needs rank and favour, or the crown
+	var side := r.bloc(r.me.o)
+	if not r.me.court.ruler and randf() > 0.2 + 0.006 * Court.fav(r) + 0.03 * Staff.level(r, "tact"):
+		Court.favour(r, -3.0)
+		return "%s thanks you for your interest." % Court.big(Court.RULER[r.me.o])
+	var l := active(r, side).filter(func(p): return not p.get("heal", false))
+	l.sort_custom(func(a, b): return a.p.distance_to(r.pos[i]) < b.p.distance_to(r.pos[i]))
+	l = l.slice(0, 5)
+	if l.is_empty(): return "There is no army left to send."
+	put(r, side, {"stage": "strike", "meet": -1, "aim": i, "foe": 0, "day": r.day, "next": r.day + 35.0, "who": l.map(func(p): return p.id), "why": "Your plan is accepted. %s march%s on %s." % [named(l), "es" if l.size() == 1 else "", r.map.towns[i].n]})
+	return r.plans[side].why
+
+static func at_leisure(r: Realm, p: Dictionary) -> bool: # may it sit down before a town, or is it needed elsewhere?
+	if p.has("follow") and p.follow.what != "strike": return false
+	var plan: Dictionary = r.plans.get(r.bloc(p.o), {})
+	if plan.is_empty() or not p.id in plan.who: return true
+	return plan.stage == "strike" and (plan.foe == 0 or r.party(plan.foe).is_empty())
+
+static func may_join(r: Realm, a: Dictionary, b: Dictionary) -> bool: # a battle between others close to him: he is asked first
+	if r.me.get("sail", false) or not r.ask.is_empty() or r.men(r.me.units) < 100 or r.me.court.get("parole", 0.0) > r.day: return false
+	var foe := b if r.allied(a.o, r.me.o) and r.hostile(b.o, r.me.o) else a if r.allied(b.o, r.me.o) and r.hostile(a.o, r.me.o) else {}
+	if foe.is_empty() or foe.p.distance_to(r.me.p) > 22.0 or foe.get("asked", -9.0) > r.day - 1.5: return false
+	foe.asked = r.day
+	r.me.target = 0
+	r.me.path = PackedVector2Array()
+	r.ask = {"what": "meet", "id": foe.id, "mine": true}
+	return true
+
+static func beside(r: Realm, win: Array, lose: Array, ratio: float) -> void: # those who came to help in a battle of others
+	for p in win:
+		r.cut(p, 0.02 + 0.10 * ratio)
+		p.rest = r.day + 2.0
+		Crown.cheer(p, 0.10)
+	for p in lose:
+		var before := r.men(p.units)
+		r.cut(p, randf_range(0.14, 0.28))
+		p.rest = r.day + 5.0
+		p.heal = true
+		Crown.cheer(p, -0.14)
+		Crown.shaken(r, p.o, 0.01 * (before - r.men(p.units)) / 400.0)
+		var i := r.nearest_town(p.p, func(q): return r.allied(r.towns[q].o, p.o) and r.town_pos(q).distance_to(p.p) > 45.0)
+		if i >= 0: r.send(p, r.town_pos(i))
+
+static func with_(p: Dictionary, l: Array) -> String: return p.n if l.is_empty() else p.n + " with " + named(l)
+
+static func sue(r: Realm) -> String: # the player rules, and wants peace
+	var side := r.bloc(r.me.o)
+	if not r.war or side == "" : return "There is no war to end."
+	if r.day - r.me.get("sued", -99.0) < 15.0: return "Your last offer is still being read."
+	r.me.sued = r.day
+	if side == "fr":
+		var tired := 1.0
+		for o in r.foes: tired = minf(tired, Crown.land(r, o).will)
+		if randf() < 1.15 - tired + 0.03 * Staff.level(r, "polit"):
+			r.peace("fr")
+			return "They accept. There is peace."
+		return "They have not suffered enough to listen."
+	r.foes.erase(r.me.o)
+	Crown.shaken(r, r.me.o, 0.1)
+	for p in r.parties: if p.kind == "army" and p.o == r.me.o: p.goal = p.home
+	if r.foes.is_empty(): r.peace("fr")
+	else: r.say("%s leaves the war and makes a peace of her own." % Realm.LAND[r.me.o][0], true)
+	return "Your country is out of the war. Your allies call it treason."
+
+static func declare(r: Realm, on: String) -> String: # on: the power he wants to fight. France against Austria or Prussia, or one of them against France
+	if r.war: return "One war at a time."
+	r.foes = [on] if r.me.o == "FR" else [r.me.o]
+	if r.me.o != "FR":
+		for o in ["AT", "PR"]: if o != r.me.o and randf() < 0.15 + 0.05 * Staff.level(r, "polit"): r.foes.append(o) # he finds somebody to go with him
+	r.war_day = r.day + 14.0
+	return "The orders go out. In two weeks the armies march." + (" %s comes in on your side." % " and ".join(r.foes.filter(func(o): return o != r.me.o).map(func(o): return Realm.LAND[o][0])) if r.me.o != "FR" and r.foes.size() > 1 else "")
+
+static func fought(r: Realm, mine: Array, theirs: Array, rep: Dictionary, own: int) -> Array: # after a battle that others fought with him
+	var out := []
+	var k := own
+	for p in mine:
+		var lost := 0
+		for u in p.units:
+			var x: Dictionary = rep.mine[k] if k < rep.mine.size() else {"lost": int(u.men * (0.1 if rep.won else 0.25))}
+			u.men = maxi(0, int(u.men) - int(x.lost * 0.6)) # some of them are only wounded
+			lost += int(x.lost)
+			k += 1
+		p.units = p.units.filter(func(u): return u.men > Data.T[u.k].men * 0.1)
+		p.rest = r.day + 1.5
+		Crown.cheer(p, 0.12 if rep.won else -0.15)
+		var g := People.general(r, p)
+		People.warm(r, g, 12.0 if rep.won else 4.0)
+		if p.units.is_empty(): p.gone = true
+		out.append([p.n, lost])
+	for p in theirs:
+		r.cut(p, rep.get("by", {}).get(p.id, rep.theirs))
+		p.rest = r.day + 3.0
+		p.heal = rep.won
+		Crown.cheer(p, -0.18 if rep.won else 0.12)
+		if p.units.is_empty() or r.men(p.units) < p.full * 0.2 and rep.won:
+			p.gone = true
+			r.spawn_later(p)
+	if r.me.get("needs", {}).get("till", 0.0) > r.day and mine.any(func(p): return p.id == r.me.needs.id):
+		r.me.needs = {}
+		Court.favour(r, 6.0)
+		var g := People.general(r, mine[0])
+		g.owes += 1
+		Staff.file(r, "help", "%s will not forget that you came" % g.n, "He says so to everybody, and he owes you a favour.")
+	r.parties = r.parties.filter(func(p): return not p.get("gone", false))
+	shock(r)
+	return out

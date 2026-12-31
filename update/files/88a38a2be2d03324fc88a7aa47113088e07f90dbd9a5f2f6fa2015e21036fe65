@@ -1,0 +1,54 @@
+class_name Courier
+extends Suite
+# The rider who brings word that help is coming. He gallops from the edge of the field to the player's general and turns back
+
+var born := 0.0
+var long_ := 30.0
+var start := Vector2.ZERO
+var back := false
+
+func ride(b: Battle, nation: String, from: Vector2, seconds: float) -> Courier:
+	game = b
+	side = 0
+	nat = BORROW.get(nation, nation)
+	key = nat + "_aide"
+	title = "Messenger"
+	start = from
+	born = b.now
+	long_ = seconds
+	for a in [px, pz, vx, vz, fy, ph, seeds]: a.resize(1)
+	on.resize(1)
+	on[0] = 1
+	buf.resize(16)
+	px[0] = from.x
+	pz[0] = from.y
+	var way := Aid.home(b) - from
+	fy[0] = atan2(way.x, way.y)
+	seeds[0] = 0.31
+	write(0)
+	if Ntw.has(key): views.append(view(key, 0, 1))
+	b.couriers.append(self)
+	return self
+
+func tick(dt: float) -> void:
+	if gone: return
+	var goal: Vector2 = start * 1.2 if back else Aid.home(game) + Vector2(4.0, -1.5)
+	var way := goal - at()
+	var l := way.length()
+	var left: float = maxf(1.0, born + long_ - game.now)
+	var top := 9.0 if back else clampf(l / left, 6.0, 13.0)
+	var v := Vector2(vx[0], vz[0])
+	v = v.move_toward(way / maxf(l, 0.1) * minf(top, sqrt(4.0 * l)), dt * 4.0)
+	var s := v.length()
+	if s > 0.3: fy[0] = rotate_toward(fy[0], atan2(v.x, v.y), dt * 2.4)
+	vx[0] = v.x
+	vz[0] = v.y
+	px[0] += v.x * dt
+	pz[0] += v.y * dt
+	var gait := 1.75 + s * 0.05 if s < 2.4 else 2.7 + (s - 2.4) * 0.1 if s < 5.5 else 3.4 + s * 0.21
+	ph[0] = fposmod(ph[0] + s * dt / gait * TAU, TAU)
+	write(0)
+	if not back and game.now > born + long_ + 9.0: back = true
+	if back and l < 12.0:
+		gone = true
+		visible = false
