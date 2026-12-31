@@ -1,0 +1,438 @@
+class_name Suite
+extends Node3D
+# A general and the officers who ride with him, behind the men he leads. Nobody can be ordered to shoot at them, but stray balls,
+# round shot and riders find them all the same. Musket balls mostly spare him for a while, a cannonball never does.
+
+const COAT := {"fr": ["blue", "red"], "at": ["white", "red"], "gb": ["red", "blue"], "ru": ["dkgreen", "red"], "pr": ["blue", "red"], "es": ["blue", "red"], "tr": ["red", "gold"],
+	"it": ["dkgreen", "red"], "na": ["blue", "red"], "ch": ["red", "blue"], "pa": ["blue", "red"], "sd": ["blue", "red"], "pt": ["blue", "red"], "sa": ["blue", "red"],
+	"ba": ["blue", "red"], "bv": ["cornflower", "red"], "wu": ["blue", "red"], "dk": ["red", "ltblue"], "se": ["blue", "yellow"]}
+const BORROW := {"bd": "wu", "im": "wu"}     # the mod has no staff for them
+const LIKENESS := {"davout": "fr", "ney": "fr", "soult": "fr", "lannes": "fr", "massena": "fr", "marmont": "fr", "murat": "fr", "napoleon": "fr", "charles": "at", "kienmayer": "at", "mack": "at",
+	"schwarzenberg": "at", "kutuzov": "ru", "bennigsen": "ru", "blucher": "pr", "moore": "gb", "wellesley": "gb", "castanos": "es"}
+const SPOTS := [Vector2(0, 0), Vector2(-2.7, -1.5), Vector2(2.8, -1.9), Vector2(-5.0, -3.4), Vector2(4.9, -4.0), Vector2(-1.6, -4.6), Vector2(1.9, -5.4), Vector2(-3.7, -7.0)]
+
+var seen := true
+var game
+var side := 0
+var corps := -1                      # -1: he leads the whole army of his side
+var nat := "fr"
+var chief := {}
+var key := ""                        # what he looks like
+var title := ""
+var on := PackedByteArray()          # who still rides
+var px := PackedFloat32Array()
+var pz := PackedFloat32Array()
+var vx := PackedFloat32Array()
+var vz := PackedFloat32Array()
+var fy := PackedFloat32Array()
+var ph := PackedFloat32Array()
+var seeds := PackedFloat32Array()
+var buf := PackedFloat32Array()
+var place := Vector2.ZERO
+var yaw := 0.0
+var think := 0.0
+var guard := 0.92                    # the share of stray balls that spare him; each one wears it down
+var hot := -99.0                     # last time something struck close by
+var shy := 0.0                       # how much further back he has moved for it
+var aside := 1.0
+var said := -99.0
+var fate := ""                       # wounded or killed: another has taken over
+var hits := []                       # [name, wounded or killed]
+var fallen := {}                     # the man who led them before
+var gone := false
+var fleeing := false
+var own := false                     # this is the player himself
+var auto := true                     # he keeps behind his men by himself. False: he goes where the player sends him and stays there
+var cheered := -999.0                # last word to a regiment, last rally, and until when he waves his sword
+var rallied := -999.0
+var waves := -999.0
+var muse := 0.0
+var grip := 0.0                      # how close they are to taking him
+var warned := -999.0
+var clear_until := -999.0            # his staff got away, and nobody rides after a colonel
+var views := []                      # [figures of three distances, their nodes, first rider, how many]
+
+static func plain(n: String) -> String:
+	n = n.to_lower()
+	for q in [["é", "e"], ["è", "e"], ["ü", "u"], ["ö", "o"], ["ñ", "n"], ["ä", "a"], ["’", ""], ["'", ""]]: n = n.replace(q[0], q[1])
+	return n
+
+static func likeness(n: String, nat_: String) -> String: # the mod's own figure of a famous man
+	var words := plain(n).split(" ", false)
+	for k in LIKENESS: if LIKENESS[k] == nat_ and k in words and (k != "charles" or "archduke" in words): return "gen_" + k
+	return "gen_" + BORROW.get(nat_, nat_)
+
+func setup(g, s: int, k: int, nation: String, who: Dictionary, at: Vector2, face_: float) -> void:
+	game = g
+	side = s
+	corps = k
+	nat = BORROW.get(nation, nation)
+	chief = who
+	own = who.get("player", false)
+	title = who.get("n", "The general")
+	key = likeness(title, nation)
+	yaw = face_
+	place = at
+	var n := SPOTS.size()
+	on.resize(n)
+	on.fill(1)
+	for a in [px, pz, vx, vz, fy, ph, seeds]: a.resize(n)
+	buf.resize(n * 16)
+	for i in n:
+		var p := spot(i)
+		px[i] = p.x
+		pz[i] = p.y
+		fy[i] = yaw
+		seeds[i] = floorf(randf() * 4095.0) / 4096.0
+		ph[i] = randf() * TAU
+		write(i)
+	if Ntw.has(key): views.append(view(key, 0, 1))
+	if Ntw.has(nat + "_aide"): views.append(view(nat + "_aide", 1 if not views.is_empty() else 0, n - 1))
+
+func is_cav() -> bool: return true
+
+func at() -> Vector2: return Vector2(px[0], pz[0])
+
+func alive() -> bool: return not gone and on[0] == 1
+
+func spot(i: int) -> Vector2:
+	var q: Vector2 = SPOTS[i]
+	return place + Vector2(q.x * cos(yaw) + q.y * sin(yaw), -q.x * sin(yaw) + q.y * cos(yaw))
+
+static func colours(k: String, nation: String) -> Array:
+	var c: Array = COAT.get(nation, ["blue", "red"])
+	return [Nations.paint(c[0]), Nations.paint(c[1])]
+
+func view(k: String, first: int, n: int) -> Array:
+	var c := colours(k, nat)
+	var m := Ntw.paint(k, c[0], c[1])
+	m.set_shader_parameter("picked", 0.0)
+	var mms := []
+	var mis := []
+	for l in 3:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = Ntw.models(k)[l]
+		mm.instance_count = n
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = m
+		mi.top_level = true
+		add_child(mi)
+		mms.append(mm)
+		mis.append(mi)
+	return [mms, mis, first, n, m]
+
+func write(i: int) -> void:
+	var o := i * 16
+	if on[i] == 0:
+		for q in 12: buf[o + q] = 0.0
+		buf[o + 7] = -60.0
+		return
+	var c := cos(fy[i])
+	var s := sin(fy[i])
+	buf[o] = c
+	buf[o + 2] = s
+	buf[o + 3] = px[i]
+	buf[o + 5] = 1.0
+	buf[o + 8] = -s
+	buf[o + 10] = c
+	buf[o + 11] = pz[i]
+	buf[o + 12] = 128.0 * 15.0 + seeds[i]
+	buf[o + 13] = ph[i]
+	buf[o + 14] = Vector2(vx[i], vz[i]).length()
+	buf[o + 15] = 5.0 * 1024.0 + fmod(waves, 1024.0) if i == 0 and game.now - waves < 3.5 else 0.0
+
+func show_men(eye: Vector3) -> void:
+	if gone: return
+	var p := at()
+	var away := eye.distance_to(Vector3(p.x, eye.y - maxf(0.0, eye.y - Land.h(p.x, p.y)), p.y))
+	var lvl: int = 0 if away < game.detail * 0.32 else 1 if away < game.detail else 2
+	var box := AABB(Vector3(p.x - 60, -40, p.y - 60), Vector3(120, 90, 120))
+	for q in views:
+		RenderingServer.multimesh_set_buffer(q[0][lvl].get_rid(), buf.slice(q[2] * 16, (q[2] + q[3]) * 16))
+		if lvl < 2: RenderingServer.multimesh_set_buffer(q[0][2].get_rid(), buf.slice(q[2] * 16, (q[2] + q[3]) * 16))
+		q[1][2].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if lvl < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for l in 3:
+			q[1][l].visible = l == lvl or l == 2
+			q[1][l].custom_aabb = box
+			if l < 2: q[1][l].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q[4].set_shader_parameter("told", game.now)
+
+# ---------- where he goes ----------
+
+func led() -> Array: # the men who look to him
+	if corps >= 0: return General.of(game, corps)
+	return game.units.filter(func(u): return u.side == side and u.alive() and not u.ally)
+
+func send(to: Vector2, face_ := INF) -> void: # the player rides there and stays
+	auto = false
+	var way := to - at()
+	place = Vector2(clampf(to.x, -game.edge * 1.4, game.edge * 1.4), clampf(to.y, -game.edge * 0.97, game.edge * 0.97))
+	if Wall.on and side != Wall.side: place.y = minf(place.y, Wall.front - 40.0)
+	if face_ != INF: yaw = face_
+	elif way.length() > 25.0: yaw = atan2(way.x, way.y)
+
+func stand() -> void: # and here he is
+	for i in on.size():
+		var p := spot(i)
+		px[i] = p.x
+		pz[i] = p.y
+		vx[i] = 0.0
+		vz[i] = 0.0
+		fy[i] = yaw
+		write(i)
+	show_men(game.eye)
+
+func choose() -> void: # close behind his men, never before them
+	if not auto and game.units.any(func(u): return u.side == side and u.alive()):
+		fleeing = false
+		for e in game.units:
+			if e.side != side and e.alive() and not e.dummy and e.seen and e.edge_to(at()) < 70.0:
+				tell("They are coming straight at us, sir!")
+				break
+		return
+	var own := led()
+	if own.is_empty():
+		if game.units.any(func(u): return u.side == side and u.alive()): # his men are gone; he joins the nearest who still stand
+			own = game.units.filter(func(u): return u.side == side and u.alive())
+			own.sort_custom(func(a, b): return a.centre().distance_squared_to(at()) < b.centre().distance_squared_to(at()))
+			own = own.slice(0, 3)
+		else:
+			fleeing = true
+			place = at() + Vector2(0, -400.0 if side == 0 else 400.0)
+			return
+	var foot := own.filter(func(u): return u.d.k == "inf")
+	if foot.is_empty(): foot = own
+	var m := General.middle(foot)
+	var foe := General.mass(game, m, 1e9, 260.0, side)
+	var ahead := Vector2(sin(yaw), cos(yaw))
+	if not foe.is_empty() and foe.at.distance_to(m) > 1.0: ahead = (foe.at - m).normalized()
+	elif corps >= 0: ahead = Vector2(sin(game.corps[corps].yaw), cos(game.corps[corps].yaw))
+	var left := Vector2(ahead.y, -ahead.x)
+	var back := 1e9
+	for u in foot:
+		var q: Vector2 = u.centre() - m
+		if absf(q.dot(left)) < 90.0 + u.hx and q.dot(ahead) > -55.0: back = minf(back, q.dot(ahead) - (u.z1 - u.z0) * 0.5)
+	if back > 1e8: back = 0.0
+	var to := m + ahead * (maxf(back, -120.0) - 34.0 - (55.0 if corps < 0 and game.mine > 0 and side == 0 else 0.0) - shy) + left * aside * shy * 0.6
+	var danger: Battalion = null
+	var near := 75.0
+	for e in game.units:
+		if e.side == side or not e.alive() or e.dummy: continue
+		var g: float = e.edge_to(at())
+		if g < near * (1.5 if e.is_cav() and e.speed > 3.0 else 1.0):
+			near = g
+			danger = e
+	fleeing = danger != null
+	if danger != null: # into a square if there is one, otherwise away from them and behind his men
+		var way: Vector2 = (at() - danger.centre()).normalized()
+		to = at() + (way * 1.0 - ahead * 0.6).normalized() * 90.0
+		for u in own:
+			if u.square() and u.centre().distance_to(at()) < 140.0: to = u.centre()
+		tell("The enemy is upon us! Get back!")
+	to.x = clampf(to.x, -game.edge * 1.4, game.edge * 1.4)
+	to.y = clampf(to.y, -game.edge * 0.97, game.edge * 0.97)
+	if Wall.on and side != Wall.side: to.y = minf(to.y, Wall.front - 70.0)
+	if fleeing or grip > 0.0 or to.distance_to(place) > (6.0 if game.now - hot < 3.0 else 14.0):
+		place = to
+	yaw = atan2(ahead.x, ahead.y)
+
+func under_fire() -> void:
+	if game.now - hot > 6.0: # another step back, but he stays with his men
+		shy = minf(shy + 30.0, 80.0)
+		aside = 1.0 if randf() < 0.5 else -1.0
+		think = 0.0
+		if own: tell("They are shooting at us here!")
+		else: tell("We are under fire! Move the staff back.")
+	hot = game.now
+
+func tell(t: String) -> void:
+	if side == 0 and game.now - said > 50.0 and game.started:
+		said = game.now
+		game.say("%s: %s" % [title, t], false)
+
+func tick(dt: float) -> void:
+	if gone: return
+	think -= dt
+	if think <= 0.0 and not game.parade:
+		think = 0.7
+		choose()
+		if game.now - hot > 40.0: shy = maxf(0.0, shy - 1.0)
+		guard = minf(0.92, guard + 0.004)
+		contact()
+	muse -= dt
+	if muse <= 0.0 and not game.parade:
+		muse = 4.0 + randf() * 2.0
+		if not own: Presence.think(game, self)
+	for i in on.size():
+		if on[i] == 0: continue
+		var way := spot(i) - Vector2(px[i], pz[i])
+		var l := way.length()
+		var top: float = Data.CHIEF.flight if fleeing else 9.5 if l > 90.0 or not auto and l > 40.0 else 6.0 if l > 35.0 or game.now - hot < 8.0 else 3.4
+		var want := Vector2.ZERO if l < 0.6 else way / l * minf(top, sqrt(3.0 * l))
+		var v := Vector2(vx[i], vz[i])
+		v = v.move_toward(want, dt * 2.8)
+		var s := v.length()
+		if s > 0.35: fy[i] = rotate_toward(fy[i], atan2(v.x, v.y), dt * (2.2 if s < 3.0 else 1.6))
+		elif l < 1.2: fy[i] = rotate_toward(fy[i], yaw + (seeds[i] - 0.5) * 0.9, dt * 0.9)
+		if s > 0.35: v = v.lerp(Vector2(sin(fy[i]), cos(fy[i])) * s, minf(1.0, dt * 4.0)) # a horse goes where it looks
+		vx[i] = v.x
+		vz[i] = v.y
+		px[i] += v.x * dt
+		pz[i] += v.y * dt
+		var gait := 1.75 + s * 0.05 if s < 2.4 else 2.7 + (s - 2.4) * 0.1 if s < 5.5 else 3.4 + s * 0.21
+		ph[i] = fposmod(ph[i] + s * dt / gait * TAU, TAU)
+		write(i)
+	if not game.units.any(func(u): return u.side == side and u.alive()) and absf(pz[0]) > game.edge:
+		gone = true
+		visible = false
+
+# ---------- what can happen to them ----------
+
+func strike(from: Vector2, way: Vector2, far: float, wide: float) -> Vector2: # the first of them in the path of a ball: distance, who
+	var best := Vector2(-1, -1)
+	var c := at() - from
+	var k := c.dot(way)
+	if k < -20.0 or k > far + 20.0 or absf(c.cross(way)) > 22.0: return best
+	for i in on.size():
+		if on[i] == 0: continue
+		var q := Vector2(px[i] - from.x, pz[i] - from.y)
+		var l := q.dot(way)
+		if l > 0.0 and l < far and absf(q.cross(way)) < wide:
+			far = l
+			best = Vector2(l, i)
+	return best
+
+func struck(i: int, cause: String, push: Vector2) -> bool: # does it count?
+	under_fire()
+	if cause == "shot": # a cannonball asks nobody's rank
+		lose(i, push, randf() < Data.CHIEF.death if i == 0 and own else true)
+		return true
+	if i == 0:
+		if randf() < guard:
+			guard = maxf(0.35, guard - 0.09)
+			return false
+		lose(0, push, randf() < 0.35 and not own)
+	elif randf() < 0.6: return false
+	else: lose(i, push, true)
+	return true
+
+func contact() -> void: # riders or bayonets among them. They cut down his officers, but him they want alive
+	var round_him := 0
+	var by: Battalion = null
+	for e in game.units:
+		if e.side == side or e.state != "ready" or e.dummy or e.men <= 0 or not e.near_box(at(), 9.0): continue
+		for i in on.size():
+			if on[i] == 0: continue
+			var near := 0
+			var wide := 5.0 if i == 0 else 2.6
+			for m in e.n0:
+				if e.mf[m] >= 0 and absf(e.px[m] - px[i]) < wide and absf(e.pz[m] - pz[i]) < wide:
+					near += 1
+					if i > 0 or near > 5: break
+			if i == 0:
+				round_him += near
+				if near > 0: by = e
+			elif near > 0 and randf() < 0.22: lose(i, (Vector2(px[i], pz[i]) - e.centre()).normalized(), true)
+	if by == null or game.now < clear_until:
+		grip = maxf(0.0, grip - 0.7)
+		return
+	grip += 0.7 * clampf(round_him / 6.0, 0.34, 1.0)
+	if game.now - warned > 25.0:
+		warned = game.now
+		if side == 0: game.say("%s is surrounded! Help him!" % title if not own else "They are all round you! Get out of there!", false)
+		elif by.side == 0: game.say("%s has %s surrounded" % [by.title, title], true)
+	if grip >= Data.CHIEF.seize: seized(by)
+
+func seized(by: Battalion) -> void: # taken
+	grip = 0.0
+	var was := {"key": key if views.size() > 1 and views[0][3] == 1 else nat + "_aide", "title": title, "chief": chief}
+	var c := Captive.new()
+	game.add_child(c)
+	c.take(self, by, was)
+	game.sound("cheer", by.centre(), 1.0)
+	clear_until = game.now + 60.0
+	fall_out("captured", "%s takes %s prisoner!" % [by.title, title] if not own else "You are taken prisoner by %s!" % by.title)
+
+func freed(c: Captive) -> void: # the regiment that had him is broken
+	var q: Array = hits.filter(func(h): return h[0] == c.title and h[1] == "captured")
+	if not q.is_empty(): hits.erase(q[0])
+	game.say("%s is free again!" % c.title if not c.chief.get("player", false) else "Their regiment breaks, and you ride away. You are free!", side == 0)
+	if gone: # nobody of his staff is left: he comes back alone
+		gone = false
+		visible = true
+		on.fill(0)
+	chief = c.chief
+	title = c.title
+	own = chief.get("player", false)
+	auto = true
+	fate = ""
+	guard = 0.92
+	key = c.key
+	if corps >= 0:
+		game.corps[corps].chief = chief
+		game.corps[corps].t = 5.0
+	on[0] = 1
+	px[0] = c.px[0]
+	pz[0] = c.pz[0]
+	fy[0] = c.fy[0]
+	if views.size() > 1 and views[0][3] == 1:
+		for m in views[0][1]: m.queue_free()
+		views[0] = view(key, 0, 1)
+	write(0)
+	for u in led(): u.mor += 1.5
+	think = 0.0
+
+func lose(i: int, push: Vector2, dead: bool) -> void:
+	if on[i] == 0: return
+	on[i] = 0
+	var look := {"key": key if i == 0 and views.size() > 1 and views[0][2] == 0 and views[0][3] == 1 else nat + "_aide", "few": true, "paint": colours(key, nat)}
+	if Ntw.has(look.key):
+		var v := Vector2(vx[i], vz[i]).length()
+		game.lay_ntw(Vector2(px[i], pz[i]), fy[i], push * 0.3, [4, 6].pick_random() if v > 6.0 else [0, 1, 2].pick_random(), look)
+	write(i)
+	if i > 0: return
+	if chief.get("spared", false): dead = false
+	fall_out("killed" if dead else "wounded", ("%s is %s!" % [title, "killed" if dead else "badly wounded and carried off"]) if not own else "A cannonball strikes you down. You are dead." if dead else "You are hit! Your aides carry you off the field.")
+
+func fall_out(what: String, t: String) -> void: # he is gone, and the next in rank takes over
+	on[0] = 0
+	write(0)
+	hits.append([title, what])
+	fallen = {"n": title, "chief": chief}
+	fate = what
+	var dead := what == "killed"
+	own = false # whoever comes after him is not the player
+	auto = true
+	game.say(t, side == 1)
+	# until the next in rank has found his feet nobody gives orders, and the men have seen it
+	for u in led(): u.mor -= Data.CHIEF.shock if what == "captured" else 2.0 if dead else 1.4
+	var next := -1
+	for q in range(1, on.size()): if on[q] == 1 and next < 0: next = q
+	var names: Array = Data.NATION[game.nations[side]].men
+	chief = {"n": names[randi() % names.size()], "deputy": true}
+	title = "Colonel " + chief.n
+	chief.n = title
+	if corps >= 0:
+		game.corps[corps].chief = chief
+		game.corps[corps].t = 25.0
+	if next < 0:
+		gone = true
+		visible = false
+		return
+	px[0] = px[next] # he rides at the head from now on, in his own coat
+	pz[0] = pz[next]
+	fy[0] = fy[next]
+	seeds[0] = seeds[next]
+	on[0] = 1
+	on[next] = 0
+	guard = 0.8
+	key = nat + "_aide"
+	if views.size() > 1 and views[0][3] == 1:
+		for m in views[0][1]: m.queue_free()
+		views[0] = view(key, 0, 1)
+	write(0)
+	write(next)
+	game.later(20.0, func(): if not gone: game.say("%s has taken over." % title, side == 0))

@@ -1,0 +1,77 @@
+class_name Weather
+# Rain and snow in battle: what falls, what it does to the fight, and how it looks. Only static. All numbers are in Data.WEATHER and ours,
+# except how men recover in rain and snow (the mod's 1805 tables: 5 and 4 a second instead of 7)
+
+static var kind := "dry"             # dry, damp (it has rained: mud, but nothing falls), rain, storm, snow
+static var mud := 0.0                # 0 firm ground, 1 a swamp
+
+static func set_kind(k: String, white := false) -> void:
+	kind = k if Data.WEATHER.has(k) else "dry"
+	mud = Data.WEATHER[kind].mud
+	Nations.wet = falls()
+	Land.set_wet(0.0 if white or kind == "snow" else {"rain": 0.75, "storm": 1.0, "damp": 0.5}.get(kind, 0.0))
+
+static func of(what: String) -> float: return Data.WEATHER[kind][what]
+static func falls() -> bool: return kind in ["rain", "storm", "snow"]
+static func title(k := kind) -> String: return {"dry": "Dry", "damp": "Muddy ground", "rain": "Rain", "storm": "Heavy rain", "snow": "Snow"}[k]
+
+static func effects(k := kind) -> Array: # what he should know before the fight, in plain words
+	var w: Dictionary = Data.WEATHER[k]
+	var a := []
+	if w.misfire > 0.0: a.append("About %d in %d muskets misfire" % ([1, 5] if w.misfire + Data.MISFIRE < 0.25 else [1, 3] if w.misfire + Data.MISFIRE < 0.4 else [1, 2]))
+	if w.sight < 1.0: a.append("Everybody sees less far: %d m" % (roundi(Fog.FOOT * w.sight / 10.0) * 10))
+	if w.guns < 1.0: a.append("Guns stick in the %s and move at %s" % ["snow" if k == "snow" else "mud", "half speed" if w.guns < 0.6 else "two thirds of their speed" if w.guns < 0.75 else "three quarters of their speed"])
+	if w.skip < 0.95: a.append("Round shot sinks in instead of skipping on")
+	if w.charge < 1.0: a.append("Charges are slower and hit less hard")
+	if w.tire > 1.0: a.append("Marching and fighting tires men sooner")
+	return a
+
+# the same place has the same weather for a day or two, however often he looks
+static func at(r: Realm, p: Vector2) -> String:
+	if OS.get_environment("WEATHER") != "": return OS.get_environment("WEATHER")
+	var here := draw(r, p, r.day)
+	if here != "dry": return here
+	return "damp" if draw(r, p, r.day - 1.5) in ["rain", "storm"] else "dry"
+
+static func draw(r: Realm, p: Vector2, day: float) -> String:
+	var luck := RandomNumberGenerator.new()
+	luck.seed = hash([int(day / 1.5 + p.x * 0.001), int(p.x / 220.0), int(p.y / 220.0), int(r.me.get("born_at", 0))])
+	var m: int = r.date().month
+	var south := clampf((p.y - r.town_pos(r.town_id("Milan")).y) / 900.0, 0.0, 1.0) # dry summers on the Mediterranean
+	var wet: float = Data.RAINY[m - 1] * (1.0 - south * (0.75 if m in [5, 6, 7, 8, 9] else 0.15))
+	var x := luck.randf()
+	if x >= wet: return "dry"
+	var ground := r.field_at(p)
+	if ground.snow > 0.3 or m in [12, 1, 2] and luck.randf() < 0.55 * (1.0 - south): return "snow"
+	return "storm" if x < wet * 0.3 else "rain"
+
+static func chance() -> String: # single battles: whatever comes
+	return ["dry", "dry", "dry", "dry", "dry", "damp", "rain", "rain", "storm", "snow"][randi() % 10]
+
+# ---------- how it looks ----------
+
+# streaks and flakes in a box that travels with the camera
+static func show(b: Node3D, fast: bool) -> void:
+	if not falls(): return
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = q
+	var n := {"rain": 5000, "storm": 9000, "snow": 9000}[kind] as int
+	mm.instance_count = n / 2 if fast else n
+	var luck := RandomNumberGenerator.new()
+	for i in mm.instance_count: mm.set_instance_custom_data(i, Color(luck.randf(), luck.randf(), luck.randf(), luck.randf()))
+	mm.custom_aabb = AABB(Vector3(-4000, -4000, -4000), Vector3(8000, 8000, 8000))
+	var o := MultiMeshInstance3D.new()
+	o.name = "falling"
+	o.multimesh = mm
+	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ShaderMaterial.new()
+	m.shader = load("res://falling.gdshader")
+	m.set_shader_parameter("snow", kind == "snow")
+	m.set_shader_parameter("hard", kind == "storm")
+	m.render_priority = 20
+	o.material_override = m
+	b.add_child(o)

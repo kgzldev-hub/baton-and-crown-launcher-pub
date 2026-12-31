@@ -1,0 +1,49 @@
+class_name Captive
+extends Suite
+# A general who has been taken. He rides behind the regiment that has him until the battle ends. If that regiment is broken, he is free again
+
+var by: Battalion
+var of: Suite                        # the staff he was taken from
+
+func take(s: Suite, who: Battalion, was: Dictionary) -> Captive:
+	game = s.game
+	side = s.side
+	nat = s.nat
+	key = was.key
+	title = was.title
+	chief = was.chief
+	of = s
+	by = who
+	for a in [px, pz, vx, vz, fy, ph, seeds]: a.resize(1)
+	on.resize(1)
+	on[0] = 1
+	buf.resize(16)
+	px[0] = s.px[0]
+	pz[0] = s.pz[0]
+	fy[0] = s.fy[0]
+	seeds[0] = s.seeds[0]
+	write(0)
+	if Ntw.has(key): views.append(view(key, 0, 1))
+	game.couriers.append(self)
+	return self
+
+func tick(dt: float) -> void:
+	if gone: return
+	if not is_instance_valid(by) or by.state != "ready" or by.men <= 0:
+		gone = true
+		visible = false
+		of.freed(self)
+		return
+	var goal := by.centre() - by.fwd() * (absf(by.z0) * 0.5 + 9.0)
+	var way := goal - at()
+	var l := way.length()
+	var v := Vector2(vx[0], vz[0]).move_toward(way / maxf(l, 0.1) * minf(11.0, sqrt(3.0 * l)) if l > 3.0 else Vector2.ZERO, dt * 3.5)
+	var s := v.length()
+	if s > 0.3: fy[0] = rotate_toward(fy[0], atan2(v.x, v.y), dt * 2.2)
+	vx[0] = v.x
+	vz[0] = v.y
+	px[0] += v.x * dt
+	pz[0] += v.y * dt
+	var gait := 1.75 + s * 0.05 if s < 2.4 else 2.7 + (s - 2.4) * 0.1 if s < 5.5 else 3.4 + s * 0.21
+	ph[0] = fposmod(ph[0] + s * dt / gait * TAU, TAU)
+	write(0)

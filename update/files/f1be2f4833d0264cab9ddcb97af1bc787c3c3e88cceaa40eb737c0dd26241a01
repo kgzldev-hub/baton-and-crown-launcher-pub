@@ -1,0 +1,59 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled, cull_disabled, shadows_disabled;
+#include "ground.gdshaderinc"
+#include "turf.gdshaderinc"
+#include "veil.gdshaderinc"
+uniform sampler2D grass : filter_linear_mipmap;
+varying vec3 col;
+varying vec2 cell;
+varying float fade;
+void vertex() {
+	vec2 home = MODEL_MATRIX[3].xz, eye = CAMERA_POSITION_WORLD.xz;
+	eye += -INV_VIEW_MATRIX[2].xz * 45.0;
+	vec2 p = eye + mod(home - eye, 150.0) - 75.0;
+	float d = distance(vec3(p.x, land(p), p.y), CAMERA_POSITION_WORLD);
+	fade = 1.0 - smoothstep(58.0, 100.0, d + INSTANCE_CUSTOM.z * 14.0);
+	vec3 l = lay(p);
+	float r = INSTANCE_CUSTOM.x, k = INSTANCE_CUSTOM.y;
+	vec2 size = vec2(1.15, 0.55);
+	cell = vec2(floor(r * 3.0) * 0.25, 0.25); // short tufts
+	float tall = textureLod(green, p / 95.0, 2.0).g;
+	if (k > 0.92 - tall) { cell = r < 0.5 ? vec2(0.75, 0.25) : vec2(0.0, 0.5); size = vec2(1.2, 0.78); }
+	if (k > 0.985) { cell = vec2(floor(r * 3.0) * 0.25, 0.0); size = vec2(0.9, 0.95); }
+	vec3 field = crop(p);
+	if (field.x > 0.0 && field.y > 1.0) {
+		if (field.x == 2.0) size = vec2(0.0); // ploughed
+		else if (field.x == 1.0) size *= vec2(0.8, 0.45);
+		else if (field.x == 3.0) { cell = vec2(floor(r * 3.0) * 0.25, 0.0); size = vec2(1.5, 1.05); }
+	}
+	size *= 0.75 + 0.5 * INSTANCE_CUSTOM.w;
+	if (fade <= 0.0 || INSTANCE_CUSTOM.w < max(l.x * 1.1, l.z * 0.7)) size = vec2(0.0);
+	if (INSTANCE_CUSTOM.w < field_look.x * 1.5) size = vec2(0.0);
+	float in_town = min(field_fort.z - abs(p.x - field_fort.x), min(p.y - field_fort.y, field_fort.y + field_fort.w - p.y));
+	if (field_wall.x > 0.0 && in_town > -2.4 && in_town < 7.0) size = vec2(0.0); // none on or in the masonry
+	size.y *= 0.4 + 0.6 * fade;
+	vec3 right = normalize(INV_VIEW_MATRIX[0].xyz + 0.5 * vec3(sin(r * 40.0), 0.0, cos(r * 40.0)));
+	right = normalize(vec3(right.x, 0.0, right.z));
+	vec3 w = vec3(p.x, land(p) - 0.03, p.y) + right * VERTEX.x * size.x + vec3(0.0, VERTEX.y * size.y, 0.0);
+	w.xz += VERTEX.y * size.y * vec2(0.13, 0.05) * (sin(TIME * 1.7 + p.x * 0.35 + p.y * 0.21) + 0.6 + 0.4 * sin(TIME * 4.1 + r * 30.0));
+	vec3 t = textureLod(tile, p / 38.0, 4.0).rgb;
+	vec3 big = mix(textureLod(green, p / 610.0, 2.0).rgb, textureLod(dry, p / 480.0, 2.0).rgb, l.y);
+	col = (sqrt(t * big) * 0.50 + t * 0.22) * vec3(0.90, 1.0, 0.80) * (0.62 + 0.85 * VERTEX.y) * (0.85 + 0.4 * INSTANCE_CUSTOM.w);
+	col = mix(col, vec3(dot(col, vec3(0.6, 0.5, 0.2))) * vec3(1.35, 1.12, 0.68), field_look.y * 0.8);
+	if (field.x == 1.0 || field.x == 3.0) col = mix(col, vec3(0.42, 0.32, 0.12) * (0.45 + 0.75 * VERTEX.y), smoothstep(1.0, 4.0, field.y) * 0.85);
+	col = mix(col, vec3(0.40, 0.38, 0.33) * (0.6 + 0.6 * VERTEX.y), field_look.x * 0.8);
+	col *= 1.0 - 0.25 * field_look.z;
+	col = veil(col, p);
+	NORMAL = normalize((VIEW_MATRIX * vec4(land(p - vec2(1.0, 0.0)) - land(p + vec2(1.0, 0.0)), 2.0, land(p - vec2(0.0, 1.0)) - land(p + vec2(0.0, 1.0)), 0.0)).xyz);
+	VERTEX = (VIEW_MATRIX * vec4(w, 1.0)).xyz;
+	MODELVIEW_MATRIX = mat4(1.0);
+	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
+}
+void fragment() {
+	vec4 g = texture(grass, cell + vec2(UV.x, UV.y) * vec2(0.248, 0.248) + 0.001);
+	ALBEDO = col * (0.55 + 1.25 * g.g);
+	NORMAL = normalize(NORMAL);
+	ALPHA = g.a * fade * 1.5;
+	ALPHA_SCISSOR_THRESHOLD = 0.32;
+	ROUGHNESS = 1.0;
+}

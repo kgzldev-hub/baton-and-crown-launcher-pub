@@ -1,0 +1,235 @@
+class_name Fate
+extends RefCounted
+# What becomes of generals after a battle: wounded, taken, bought back, exchanged, sent home on their word, or gone through a window.
+# The same for the player, his officers and the enemy. State: me.nobles (whom he holds), o.held on his own officers (who holds them),
+# acting and back on an army whose general is away, me.away while the player himself is out of the world, me.lame while he is hurt.
+# Only static functions. All numbers and texts are ours
+
+const WEEKS := [16.0, 38.0]          # days in bed for the player
+const HOLD := 0.004                  # chance a day that a prisoner of rank escapes from his camp
+const SWAP := 0.012                  # and that his own country exchanges an officer of his by itself
+
+static func nobles(r: Realm) -> Array:
+	if not r.me.has("nobles"): r.me.nobles = []
+	return r.me.nobles
+
+static func army_of(r: Realm, n: String) -> Dictionary: # the army this man leads
+	for p in r.parties:
+		if p.kind == "army" and not p.has("acting") and People.general(r, p).n == n: return p
+	return {}
+
+static func stand_in(r: Realm, p: Dictionary, back: float) -> void: # somebody else leads that army for a while
+	var l: Array = Data.NATION[r.nation(p.o)].men
+	p.acting = "General " + String(l[randi() % l.size()])
+	p.back = back
+
+static func price(x: Dictionary) -> int: return 600 + int(x.size * 0.35)
+
+# ---------- after a battle ----------
+
+static func after(r: Realm, note: Dictionary, fates: Dictionary, foe_o: String) -> void: # fates: name -> [what, side, corps]
+	for n in fates:
+		var what: String = fates[n][0]
+		if n == r.me.n:
+			note.me = what
+			continue
+		if fates[n][1] == 1: # one of theirs
+			var p := army_of(r, n)
+			var o: String = p.get("o", foe_o)
+			if what == "captured":
+				if o == "XX": continue
+				var x := {"n": n, "o": o, "id": p.get("id", 0), "army": p.get("n", ""), "size": r.men(p.units) if not p.is_empty() else 600, "day": r.day}
+				if n.begins_with("Colonel ") or p.is_empty(): x.size = 600
+				nobles(r).append(x)
+				r.me.renown += 10.0 if not p.is_empty() else 3.0
+				note.officers.append([n, "Of the enemy: your prisoner", false])
+				r.say("%s is your prisoner." % n, true)
+				if not p.is_empty():
+					stand_in(r, p, 1e9)
+					Crown.cheer(p, -0.15)
+					Crown.shaken(r, o, 0.05)
+			elif not p.is_empty():
+				stand_in(r, p, r.day + randf_range(20.0, 50.0) if what == "wounded" else 1e9)
+				Crown.cheer(p, -0.08)
+				note.officers.append([n, "Of the enemy: %s" % ("badly wounded" if what == "wounded" else "killed"), false])
+			else: note.officers.append([n, "Of the enemy: %s" % ("badly wounded" if what == "wounded" else "killed"), false])
+			continue
+		if what != "captured": continue # the others are seen to in officers_after()
+		var mate := false
+		for o in r.officers():
+			if o.n != n: continue
+			mate = true
+			o.held = foe_o
+			o.hurt = r.day + 9999.0
+			note.officers.append([n, "Taken prisoner by the enemy", true])
+			r.say("%s %s is a prisoner of the enemy." % [r.officer_rank(), n], true)
+		if not mate: # the general of an army that fought beside him
+			var p := army_of(r, n)
+			if not p.is_empty():
+				stand_in(r, p, r.day + randf_range(40.0, 90.0))
+				note.officers.append([n, "Of your friends: taken prisoner", true])
+
+static func plots(r: Realm, note: Dictionary, foe: Dictionary) -> void: # what happened to the player himself wants an answer
+	match note.get("me", ""):
+		"captured":
+			if foe.o == "XX": Court.plot(r, "The robbers have you", "They are as surprised as you are. Then the oldest of them begins to count on his fingers what a general may be worth.", [["Pay what they ask", "%d francs" % int(r.me.gold * 0.4), "w_pay"]])
+			else: Court.captured(r, foe)
+		"wounded":
+			var n := randf_range(WEEKS[0], WEEKS[1])
+			r.me.court.bed = n
+			Court.plot(r, "You are wounded", "They carry you into a farmhouse and put you on the kitchen table. The surgeon looks at the wound and then at you. \"You will live, General. But not if you get on a horse tomorrow.\" If you stay, the army waits under %s. In a carriage you lead it yourself, but you cannot ride in a battle until the wound has healed." % deputy(r), [
+				["Stay in bed until it heals", "about %d days" % int(n), "w_rest"],
+				["Travel on in a carriage", "%d days, slower marches" % int(n * 1.8), "w_stay"]])
+
+static func deputy(r: Realm) -> String: # who leads his men while he is away
+	var best := {}
+	for o in r.officers(): if r.fit_to_lead(o) and (best.is_empty() or o.s * 10.0 + o.xp > best.s * 10.0 + best.xp): best = o
+	return best.n if not best.is_empty() else "the senior colonel"
+
+static func deputy_of(r: Realm) -> Dictionary:
+	var n := deputy(r)
+	for o in r.officers(): if o.n == n: return o
+	return {}
+
+static func bed_answer(r: Realm, id: String) -> String:
+	if id == "w_pay":
+		r.me.gold *= 0.6
+		leave(r, 5.0, "gold")
+		return "They keep your watch as well. Five days later you find your men, who have been looking for you in the wrong forest."
+	var n: float = r.me.court.get("bed", 25.0)
+	if id == "w_stay":
+		r.me.lame = r.day + n * 1.8
+		return "They put you in a carriage with straw and cushions. Every stone on the road says good morning. Until %s you lead from behind a window." % r.date_text(r.me.lame)
+	leave(r, n, "bed")
+	return "They pull the curtains. %s takes the reports and shuts the door behind him." % cap(deputy(r))
+
+static func cap(t: String) -> String: return t.left(1).to_upper() + t.substr(1)
+
+static func lame(r: Realm) -> bool: return r.me.get("lame", 0.0) > r.day
+
+# ---------- the world without him ----------
+
+static func leave(r: Realm, days: float, why: String) -> void: # he is out of it. The map runs on, see step()
+	var here := r.isle[r.nearest_town(r.me.p)]
+	var i := r.nearest_town(r.me.p, func(q): return r.isle[q] == here and r.allied(r.towns[q].o, r.me.o))
+	if i < 0: i = r.nearest_town(r.me.p, func(q): return r.towns[q].o == r.me.o)
+	if i >= 0: r.me.p = r.gate(i)
+	r.me.path = PackedVector2Array()
+	r.me.target = 0
+	r.me.to = -1
+	r.me.away = {"till": r.day + days, "from": r.day, "why": why, "men": r.men(r.me.units), "gold": r.me.gold, "hurt": hurt(r), "spirit": r.me.get("spirit", Crown.REST), "who": deputy(r), "at": r.map.towns[maxi(0, i)].n, "big": []}
+
+static func hurt(r: Realm) -> int:
+	var n := 0
+	for u in r.me.units: n += int(u.get("hurt", 0)) + int(u.get("lag", 0))
+	return n
+
+static func gone(r: Realm) -> bool: return not r.me.get("away", {}).is_empty()
+
+static func step(r: Realm, dt: float) -> bool: # one step of the time he misses. False: he is back
+	var a: Dictionary = r.me.away
+	var top: float = r.log_[0].d if r.log_.size() > 0 else 0.0
+	var had := r.log_.size()
+	var last = r.log_[0] if had > 0 else null
+	r.me.gold = maxf(r.me.gold, 0.0)
+	r.tick(dt)
+	if r.ask.get("what", "") != "": r.ask.clear() # nobody can ask him now; it is all in the log
+	for q in r.log_:
+		if last != null and is_same(q, last): break
+		if q.big and a.big.size() < 40: a.big.append([q.d, q.t])
+	return r.day < a.till
+
+static func story(r: Realm) -> Dictionary: # what they tell him when he is back
+	var a: Dictionary = r.me.away
+	r.me.away = {}
+	var days := int(r.day - a.from)
+	var o := deputy_of(r)
+	var lines := ["Your army lay at %s under %s for %d days." % [a.at, a.who, days]]
+	var now_ := r.men(r.me.units)
+	var back: int = a.hurt - hurt(r)
+	if back > 0: lines.append("%d wounded and stragglers came back to their regiments." % back)
+	if now_ - back < a.men - 5: lines.append("%d men are gone: fever, the road home, nobody knows." % (a.men - now_ + back))
+	if o.get("t", "") in ["drill", "teach", "iron"]:
+		for u in r.me.units: r.gain(u, 0.05 * days)
+		lines.append("%s had them drill every morning. The regiments are better for it." % a.who)
+	elif o.is_empty():
+		Crown.cheer(r.me, -0.06)
+		lines.append("Without a proper officer over them the men grew idle, and some of them quarrelsome.")
+	else: lines.append("%s kept them fed and in order." % a.who)
+	var d := int(r.me.gold - a.gold)
+	if absi(d) > 20: lines.append("The war chest holds %d francs %s than before." % [absi(d), "more" if d > 0 else "less"])
+	return {"head": {"bed": "You are on your feet again", "word": "You are home", "gold": "You are free", "flee": "You are free", "swap": "You are exchanged"}.get(a.why, "You are back"), "lines": lines, "news": a.big.slice(-7), "from": a.from}
+
+# ---------- whom he holds, and who is held ----------
+
+static func held(r: Realm) -> Array: return r.officers().filter(func(o): return o.get("held", "") != "")
+
+static func absent(r: Realm, o: Dictionary) -> String: # why an officer is not with him
+	return "a prisoner of %s" % Realm.LAND[o.held][0] if o.get("held", "") != "" else "wounded for %d days" % ceili(o.hurt - r.day)
+
+static func ransom_of(o: Dictionary) -> int: return 250 + 350 * int(o.s)
+
+static func ways(r: Realm, x: Dictionary) -> Array: # what he can do with a prisoner of rank: [text, note, id]
+	var l := []
+	for o in held(r): if r.bloc(o.held) == r.bloc(x.o): l.append(["Exchange him for %s" % o.n, "both go home", "swap:" + o.n])
+	l.append(["Let them buy him back", "%d francs" % price(x), "gold"])
+	l.append(["Let him go on his word", "honour, and he stays away for two months", "word"])
+	return l
+
+static func settle(r: Realm, x: Dictionary, id: String) -> String:
+	nobles(r).erase(x)
+	if id.begins_with("swap:"):
+		for o in held(r): if o.n == id.substr(5): bring_home(r, o)
+		send_home(r, x, 6.0)
+		return "Two carriages meet at the outposts, two men take off their hats. %s is back with you." % id.substr(5)
+	if id == "gold":
+		r.me.gold += price(x)
+		send_home(r, x, 12.0)
+		return "A banker brings %d francs. %s thanks you for the table and rides home." % [price(x), x.n]
+	send_home(r, x, 60.0)
+	r.me.mercy = r.me.get("mercy", 0) + 1
+	People.act(r, "honest", 3.0)
+	People.act(r, "kind", 2.0)
+	Court.favour(r, -1.0)
+	return "%s gives you his word and his hand. They will speak of it in every army, and their men will sooner lay down their arms before you." % x.n
+
+static func send_home(r: Realm, x: Dictionary, days: float) -> void:
+	var p := r.party(x.id)
+	if not p.is_empty() and p.has("acting"): p.back = r.day + days
+
+static func bring_home(_r: Realm, o: Dictionary) -> void:
+	o.erase("held")
+	o.hurt = 0.0
+
+static func buy(r: Realm, o: Dictionary) -> String:
+	if r.me.gold < ransom_of(o): return "You have not got %d francs." % ransom_of(o)
+	r.me.gold -= ransom_of(o)
+	bring_home(r, o)
+	return "%s comes back thinner, with a story for every evening." % o.n
+
+static func peace(r: Realm) -> void: # everybody goes home
+	for x in nobles(r): send_home(r, x, 3.0)
+	if nobles(r).size() > 0: r.say("It is peace: the generals you held go home.")
+	r.me.nobles = []
+	for o in held(r):
+		bring_home(r, o)
+		r.say("%s comes home from captivity." % o.n, true)
+
+static func daily(r: Realm) -> void:
+	for p in r.parties:
+		if p.has("acting") and p.get("back", 1e9) <= r.day:
+			p.erase("acting")
+			p.erase("back")
+			if p.kind == "army" and r.seen(p): r.say("%s is back at the head of his men." % People.general(r, p).n)
+	for x in nobles(r).duplicate():
+		if randf() < HOLD:
+			nobles(r).erase(x)
+			send_home(r, x, 5.0)
+			r.say("%s has escaped. The sentry was found asleep, with an empty bottle." % x.n, true)
+	for o in held(r):
+		if randf() < SWAP:
+			bring_home(r, o)
+			r.say("%s has been exchanged and is back with you." % o.n, true)
+	if r.me.has("lame") and r.me.lame <= r.day:
+		r.me.erase("lame")
+		r.say("Your wound has healed. You can ride again.", true)

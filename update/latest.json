@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"d1c23fab679881512d6b1121801cd93f3d9ab96783f8f8124aa7787b99deb264",
-			8035.0
+			"1c344a11375a0ea3a4a39f7b163edf5db8d0b02eba681becf70038e882ae1226",
+			9082.0
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91.0
 		],
 		".godot/uid_cache.bin": [
-			"f5032f2deb021e7f1071ec718875ef2dad385096f667b79c4ad690542b19e9fa",
-			3613.0
+			"dc4212c45503bb07f600a93ff79469f1052e08fc976024b3eefdaac638b704df",
+			3836.0
 		],
 		"aid.gd": [
 			"08179a32ec7e223cd773edb7f7f4ee46e04d2f66a59e71f2a2eba89d75a33285",
@@ -254,6 +254,14 @@
 		],
 		"aid.gd.uid": [
 			"00bb13f05b41f2ea05b4172f45d47c6a1d7f25dcea274346936145e2ca2e3470",
+			19.0
+		],
+		"aide.gd": [
+			"e3fa75ba433f926d982e4b8049978a606b12616777fded14fa443390e501e88e",
+			6567.0
+		],
+		"aide.gd.uid": [
+			"8441b0353407caf0dce4ce924fb83e02a262666e9025b7c1db383886288ce128",
 			19.0
 		],
 		"annals.gd": [
@@ -273,16 +281,16 @@
 			20.0
 		],
 		"battalion.gd": [
-			"75fbf85bc91b7830f5b953eb6c0191283cb26fed66ea339621ff980440266d5d",
-			147774.0
+			"7e9ff51397c31d17d908c6d04da66cf120cbeb2577a189f391020c841ccd4247",
+			149296.0
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
 			20.0
 		],
 		"battle.gd": [
-			"ea9506837e297ab57efe8788c03929e805d0c37d81d1649a021bd9ddd1c4b1ba",
-			108163.0
+			"906af41509d3dbc52f5c30e11a1a782601ca4e04e75669feeff7951404b58f2e",
+			109439.0
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -297,16 +305,16 @@
 			20.0
 		],
 		"camp.gd": [
-			"4998e53116ba63c552859618c678a461d89a83c9086d1baf4c796473c7dd7319",
-			21727.0
+			"3469c15a381a9780a3c25ba3f1281ee364fd362e2c3848b58b4a8132775222fc",
+			21704.0
 		],
 		"camp.gd.uid": [
 			"9f77a41f1fe6a9884851ab975a797434f117430faa88e410117389de56c1272a",
 			20.0
 		],
 		"campaign.gd": [
-			"523f2d70c4c7c1b25905333b616f18e35949c155a19c84eb7e7d270f3cfba86b",
-			191994.0
+			"8e774426f7ddf654969db66850c9a037e0944b6875f958f85da242b8be8db3eb",
+			196964.0
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -319,6 +327,14 @@
 		"cannon.gdshader.uid": [
 			"dc344b8ad830f263ee759e7e85789277cd6af6869ee307214b1c158beaa5a37e",
 			20.0
+		],
+		"captive.gd": [
+			"f005db9430f0e7699b662147c149405800fec63f6d3d853be7a8fda227eee748",
+			1440.0
+		],
+		"captive.gd.uid": [
+			"eaf2650707aa6ed6360c82bdb853f06d08c9c4a20515eae2ddeb56a6fca2bc7b",
+			19.0
 		],
 		"chimney.gdshader": [
 			"ed88bc6a6700842e3ff664b2bdda95f5c91e60a4854f1a57fdab4362121d3e02",
@@ -345,8 +361,8 @@
 			20.0
 		],
 		"court.gd": [
-			"379857c319a22ab9f865789060ba0703100bf04e04d9406b0c0dcd1f147e6ba6",
-			23785.0
+			"fca187c86c9221e42485c1e12f20d7589aef0cd53710d8270e2c47a8fbec2937",
+			24892.0
 		],
 		"court.gd.uid": [
 			"f138545b8adfd250fa1f011e8bd844a4c0560e69875f9563f6d1e4bcee59d04b",
@@ -377,8 +393,8 @@
 			20.0
 		],
 		"data.gd": [
-			"ce1b73dd188642995c8da8961bae6d50f2becee509077f9d301a924e5949b5e7",
-			10734.0
+			"373f0c1ce356daeeb91a6971556ae6e3252dcc70f6afd6459665346d467956bb",
+			14033.0
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -400,6 +416,14 @@
 			"cb5aec543c2912d3958991600296f9304ec4230205c023dc0a100dfd2542ea76",
 			20.0
 		],
+		"falling.gdshader": [
+			"71971f697d234d0aff6a401acc60d6859409bae8237669f8fb6f74f621e870ae",
+			1674.0
+		],
+		"falling.gdshader.uid": [
+			"326e589aece2a52d907ad1737bd83ed97f7f2351683a10a9332c2f91a0757a02",
+			20.0
+		],
 		"far_tree.gdshader": [
 			"d56833b2fb20c9031ebfd9f852f943da7ef3bea4aa8689174d25d39bc3d23bed",
 			1167.0
@@ -408,17 +432,25 @@
 			"73022ad257122edc7a9bda6ffe068cf159c3f7620b8d46ab0c65e12e23eaf8ee",
 			19.0
 		],
+		"fate.gd": [
+			"6fdbbbae414c052b6010acde1b8f71bc071525b8df0fc173034ffbc44a46adba",
+			11445.0
+		],
+		"fate.gd.uid": [
+			"ee79c6e8cad8558824e1c5f16422bf02b038117c1e12b2b34788489bb585946a",
+			18.0
+		],
 		"fieldground.gdshader": [
-			"e569d79d54e4eb2ca2adc805162acf5e503304b5b802e6bf57ac168b954fccc5",
-			4818.0
+			"54a7428a8a828a5e70fff6bee3143a5e609da4ef46adf609e0092db24890e2ec",
+			5496.0
 		],
 		"fieldground.gdshader.uid": [
 			"58814c910b2f621696718394aa016f3f939e2de558e01dbf06b1834434f229cc",
 			20.0
 		],
 		"fields.gd": [
-			"648f88364f62f3070d66b17ea9b9523258ca9f0e549265f092e1bbb8120c661c",
-			12524.0
+			"988d46b217a8a4fcf74a8e3c3eb6aae7bd2129f9874bbab16e16b823e5afce80",
+			13115.0
 		],
 		"fields.gd.uid": [
 			"b1c10e2e9f96a09a082bd49ad73fa16856368b011c5bb52c38e492bba4e94355",
@@ -441,8 +473,8 @@
 			20.0
 		],
 		"fog.gd": [
-			"e362b59a3f3ed17b970c552f11af7ebe4be5b7e0cd2180ce9315584d7fb17ef6",
-			15769.0
+			"804949190819c17e90734cae506145a9ffbc3de88dee133e93adf31724c6d170",
+			15885.0
 		],
 		"fog.gd.uid": [
 			"06c93c12f7d3357e6abdfc593f3abd76cfc1a74e927f10917cead063f27f188a",
@@ -457,8 +489,8 @@
 			19.0
 		],
 		"general.gd": [
-			"9228a8acdb4242ea9f06626c7a85faa811ee3fe4ecd59771087ce833b514a8b5",
-			27163.0
+			"a88dd73939bc9eb8689beb9a63ff0ff4f9bacf960a551908c811a4c290b6c61f",
+			27733.0
 		],
 		"general.gd.uid": [
 			"78eafe854c84af755a868370c047450e8095f233de333c5e13e90f74f8dcebe7",
@@ -473,8 +505,8 @@
 			20.0
 		],
 		"grass.gdshader": [
-			"d8903e8deefe9aaca53beb2539e68a363a4277cd26d0c0c2fd774d252787c257",
-			3251.0
+			"f1be2f4833d0264cab9ddcb97af1bc787c3c3e88cceaa40eb737c0dd26241a01",
+			3286.0
 		],
 		"grass.gdshader.uid": [
 			"6774b526e29945e12cce731b0b9e8c9a3207b266f32c24aca28be091d97a0c30",
@@ -489,8 +521,8 @@
 			19.0
 		],
 		"ground.gdshaderinc": [
-			"9d20ab9aff95eb4db51d841d94340d585d3c70dafd35b8dc940f6ae726395ead",
-			2694.0
+			"a8ca378875b07d08b8253cb4f3a02379c8f7578a93acb9e34164eca09365c7a9",
+			2703.0
 		],
 		"ground.gdshaderinc.uid": [
 			"7f1a3fa632dda92322a9ad271087308100bf375d67a3fa50149a064e429b0e5f",
@@ -537,8 +569,8 @@
 			19.0
 		],
 		"hud.gd": [
-			"4f4da7234c2f88034274fdb9d3da4356b633aacc25b9ebe7759f773fd6bee3e7",
-			55511.0
+			"f4002ce93cbe8e80e055d250fc9671383596b73c21e7922fe0a8a5086e81b415",
+			64640.0
 		],
 		"hud.gd.uid": [
 			"98158fb98f5356f4933d4c3602420cbc90c6a142b77d19bddca8590f080e36f5",
@@ -553,8 +585,8 @@
 			20.0
 		],
 		"land.gd": [
-			"f7eac7274d018af0bf3641511c85900eac7b2cef2f5268f0b39bb6fd4ae81020",
-			1333.0
+			"61f418b434a56a4c1c323319289ad83baa225c71cab321f376e5c3fd15d9bc1d",
+			1527.0
 		],
 		"land.gd.uid": [
 			"0a32b2aacd0104264d8e29ff687501414221aa15ede4a04dec9284bab2e907dd",
@@ -613,8 +645,8 @@
 			19.0
 		],
 		"main.gd": [
-			"fa3023028000ad2ee19fc4e2c3117b9ba3d0f76bbf14b436fd781ea30d70434e",
-			127611.0
+			"1840aaeb428155ca25065ba75d716417d99d8645b15ab33e67be6f142032ff41",
+			147554.0
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -685,8 +717,8 @@
 			19.0
 		],
 		"nations.gd": [
-			"695191c693de19cebdbc0dffa9fb1c8973c01ab442ea4ebd157932752efaf9a5",
-			42551.0
+			"1b6b58caefc187b55e13660f3a4d2bbafb474d11cb8ba412eb64bc379c1233b4",
+			43729.0
 		],
 		"nations.gd.uid": [
 			"0d004f76f21fb852c5f4433b2ff2da7d209fc50c6be31a2c405ac96d25d0fdf5",
@@ -725,8 +757,8 @@
 			20.0
 		],
 		"options.gd": [
-			"f9eace6b10e4d7ede74763e477427463ee24dbd08ae64d2b0f2649bd6b104660",
-			7629.0
+			"1ef9cf858b0614607041b9039c7364329ccd2bb488518ce0e68c3261bbf26119",
+			8357.0
 		],
 		"options.gd.uid": [
 			"c111e1c51fc77c0b54ef761eb3b95afaecc6dddc0d07f119032b3090587860d7",
@@ -741,19 +773,27 @@
 			19.0
 		],
 		"people.gd": [
-			"94fc79831fe411ad599b8b7413761b7058606983e8007a47f80055bdc3b16253",
-			25968.0
+			"d25cce68939e3d2b939e8e696c7a04e753e5135ccbe4799119b148d546b39a12",
+			26095.0
 		],
 		"people.gd.uid": [
 			"08ac05ca33458062a8570028e3e5ca905bb494193ecb24fe12fd141b50043060",
 			20.0
 		],
 		"placing.gd": [
-			"21bcca1d09a355b4e024bcc00394e49426c8ad93cd2c131829f1558cd3b3e6de",
-			7984.0
+			"d85f8f2ad37736dd36a56dbb5f122e5995bac034e9fac9ab76b6c611b5ec25e3",
+			8050.0
 		],
 		"placing.gd.uid": [
 			"282cf62af3455693a6ec6b05a981e6bbb2a99c883417b791943b12d52ea195a0",
+			20.0
+		],
+		"presence.gd": [
+			"be7706fcd3bc3d2917a629003da52a0aa12fed79bc4eba0799f422e5f57ffa8c",
+			4385.0
+		],
+		"presence.gd.uid": [
+			"2e17853cbd8e63d69019db8adc5d4d321eb27e0b846ec19de5447d236951a1d3",
 			20.0
 		],
 		"project.godot": [
@@ -761,11 +801,19 @@
 			1233.0
 		],
 		"realm.gd": [
-			"9ca28c0a8a6d71e41968cd4ffdd5ac4a28f8de2979a7641dadea78b874c97a67",
-			106218.0
+			"95e887a0ee2571795777ba36caa4d28129e27f7ee134190aff836aed71203f3a",
+			106542.0
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
+			20.0
+		],
+		"relief.gd": [
+			"22ad2d12a83d86b08f9115c67fc87d37925f0906d52034370fbe58decb61ad3f",
+			5099.0
+		],
+		"relief.gd.uid": [
+			"e3f604ea7253ceb85decb9942146f888a67e4f943c0f62041fa6d6f892e59161",
 			20.0
 		],
 		"relief.gdshader": [
@@ -809,8 +857,8 @@
 			20.0
 		],
 		"rules.gd": [
-			"bd24f0f83f496a375fa31aff3e5498d80bcd80d766fdb6d2e8edad696c88147e",
-			39003.0
+			"a4b943f844efd0b5db9ff2a73fee9c404cf60233d80b74b4f1307dca369c54a7",
+			43025.0
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -870,6 +918,14 @@
 		],
 		"siege.gd.uid": [
 			"38477111e8030973376bf98bda965b2d985ca9ff0ca0971444dcad6de57c7f58",
+			20.0
+		],
+		"sketch.gd": [
+			"e3432333dcfb8fe95424708dc4dd8a60d84cd94024a2494cdda05e756642d7e8",
+			17586.0
+		],
+		"sketch.gd.uid": [
+			"185467b191f47f7740134d2de3afa75bb2f1ed87452e709a98b01bf2827c812f",
 			20.0
 		],
 		"sky.gdshader": [
@@ -1121,8 +1177,8 @@
 			476.0
 		],
 		"sound_box.gd": [
-			"a315f5e9f3de3443a2e30165fa8b58f9b73c0a7c2c35844adea2b472a7b9f1e1",
-			21968.0
+			"7c7b2ec44dd661a84d698ae7e027395f2579db9d78ef195d0c3c1e6fa5469931",
+			23488.0
 		],
 		"sound_box.gd.uid": [
 			"c59cc0fa2fd983c56bc0d9da8f92c96e8a7339a75a1991c95fa34a6fd16704d8",
@@ -1161,8 +1217,8 @@
 			19.0
 		],
 		"suite.gd": [
-			"51badd9bd595ef3bbdbd9bd8d315fc0aaea8f12388b26000177b0b0c711a60c3",
-			13427.0
+			"da8c8197bb66d48ebe5b952d32d524a934fe8d35634f9b3a6e9ff2a27468acc5",
+			17483.0
 		],
 		"suite.gd.uid": [
 			"0f4980aee1816e300a91dafc4e95e2d462b6335fb094efec211a60fb8481fee4",
@@ -1267,6 +1323,14 @@
 		"war.gd.uid": [
 			"2d2a3556bfdbd4b87832b0f47107261cbf77950a6d87c8f1d0debc1e59e6a983",
 			20.0
+		],
+		"weather.gd": [
+			"2c15fb803276a743664c58709c89abc195f40f48efd20e86d0a3d6923c9efd7a",
+			4081.0
+		],
+		"weather.gd.uid": [
+			"49e3bd2869be4451d3bc2df96048fb7453adbab8ad55038db12dbdc5b9a03eb8",
+			20.0
 		]
 	},
 	"look": {
@@ -1274,6 +1338,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Nothing more to build: soldiers, ships and voices come with the game\nThe launcher fetches them once, about 760 MB. Napoleon: Total War and its mod are no longer needed. If the connection breaks, it goes on from where it was.\n\n# Battles\nCharges have weight: men are thrown aside, horses brake and rear before a square, and some are shot down. Fallen men get up slowly. A closed square fires on all sides. After a chase the cavalry rides back to your lines by itself.\nMovement is smoother: running men really run, nobody slides, and gunners hold the ramrod properly.\nGround that none of your men can see lies in shade.\n\n# Help arrives during a battle\nTroops within reach on the map come up later, from the direction they really are, on both sides. A messenger tells you who is coming. Nobody warns you of the enemy's. If a general below you in rank reaches you, his men are yours to command; one above you takes command himself. Allies can be asked.\n\n# You no longer see everything on the map\nClear is what you see now, dim is what you have news of, dark is unknown. Reports show an arrow: about how many men, how old the news is and where they were going. Outposts are now small camps of 40 men who watch the land and send riders.",
-	"version": "0.064"
+	"notes": "# You ride with your army\nYou are on the field yourself, with your staff. Men near you fight better. Press C and right click to ride. You can be wounded, surrounded and captured, and you can take enemy generals: click on one with cavalry in hand. Prisoners are ransomed, exchanged or let go. If you are taken, you see what happened while you were away.\n\n# Fresh regiments relieve tired ones\nPress V, or the button Relieve. A bar beside every sign shows how much breath a regiment has left. Generals do it too.\n\n# Draw your plan\nAfter placing the army press N. Your scouts tell roughly what they saw. Draw an arrow for each corps, give the guns a place, and choose who starts when. Or just press P and begin.\n\n# Rain and snow\nWet muskets misfire, guns stick in the mud, charges lose force and everybody sees less far. You are told before the battle. In a campaign the weather follows the season and the country.\n\n# Orders carried by riders, if you want\nSettings, Play: with aides, regiments far from you obey only when a rider has reached them. The enemy commander needs riders too. It is off until you choose it.",
+	"version": "0.065"
 }

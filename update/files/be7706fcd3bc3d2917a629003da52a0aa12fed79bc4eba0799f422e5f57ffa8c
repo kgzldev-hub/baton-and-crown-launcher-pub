@@ -1,0 +1,94 @@
+class_name Presence
+extends RefCounted
+# What it is worth to have a general close by: a lift for every regiment inside his circle, a word to one of them, and a rally for
+# men about to break. The same rules for the player and for every other general. Only static functions. The numbers are in Data.CHIEF
+
+static func wide(s: Suite) -> float: # how far he is felt
+	return Data.CHIEF.near + Data.CHIEF.skill * clampf(s.chief.get("lead", 0.0) / 100.0, 0.0, 1.0)
+
+static func inside(s: Suite, u: Battalion) -> bool:
+	return s.alive() and u.side == s.side and u.men > 0 and u.state != "gone" and u.edge_to(s.at()) < wide(s)
+
+static func lift(b, u: Battalion) -> Array: # [how much, why]. Two generals do not count twice
+	var best := 0.0
+	var own := false
+	for s in b.suites:
+		if s.side != u.side or not inside(s, u): continue
+		var v: float = Data.CHIEF.deputy if s.fate != "" else Data.CHIEF.lift
+		if v > best or v == best and s.own:
+			best = v
+			own = s.own
+	return [best, "You are near" if own else "Their general is near"]
+
+static func can_cheer(b, s: Suite, u: Battalion) -> String: # empty: yes. Otherwise why not
+	if s == null or not s.alive(): return "You are not on the field"
+	if not b.started: return "The battle has not begun"
+	if b.now < s.cheered + Data.CHIEF.inspire_wait: return "Give it %d more seconds" % ceili(s.cheered + Data.CHIEF.inspire_wait - b.now)
+	if u.state != "ready": return "%s is running. Rally them first" % u.title
+	if not inside(s, u): return "%s is too far away. Ride closer" % u.title
+	return ""
+
+static func cheer(b, s: Suite, u: Battalion) -> void:
+	s.cheered = b.now
+	s.waves = b.now
+	s.yaw = atan2(u.centre().x - s.at().x, u.centre().y - s.at().y)
+	u.last.inspired = b.now
+	u.mor = minf(Data.TOP, u.mor + Data.CHIEF.inspire)
+	b.sound("cheer", u.centre(), 1.0)
+
+static func rallying(b, s: Suite) -> Array: # who would hear him
+	return b.units.filter(func(u): return not u.dummy and inside(s, u) and (u.state == "rout" and u.routs <= Data.CHIEF.rally_runs and u.men > u.n0 * 0.2 or u.state == "ready" and u.mor < Data.SHAKEN))
+
+static func can_rally(b, s: Suite) -> String:
+	if s == null or not s.alive(): return "You are not on the field"
+	if not b.started: return "The battle has not begun"
+	if b.now < s.rallied + Data.CHIEF.rally_wait: return "Give it %d more seconds" % ceili(s.rallied + Data.CHIEF.rally_wait - b.now)
+	if rallying(b, s).is_empty(): return "Nobody near you is running or about to break"
+	return ""
+
+static func rally(b, s: Suite) -> int: # men about to break take heart, and those who run turn round if nobody is at their heels
+	s.rallied = b.now
+	s.waves = b.now
+	var n := 0
+	for u in rallying(b, s):
+		if u.state == "rout":
+			var close := 1e9
+			for e in b.units: if e.side != u.side and e.alive(): close = minf(close, u.gap_to(e))
+			if close < Data.CHIEF.rally_clear: continue
+			u.rally()
+		u.mor = maxf(u.mor + Data.CHIEF.rally, Data.SHAKEN)
+		u.last.steadied = b.now
+		n += 1
+	b.sound("cheer", s.at(), 1.0)
+	return n
+
+static func think(b, s: Suite) -> void: # generals who are not the player do the same by themselves
+	if s.fate != "" or s.fleeing: return
+	if b.now > s.rallied + Data.CHIEF.rally_wait * 1.5:
+		var l := rallying(b, s)
+		if l.size() >= 2 or l.any(func(u): return u.state == "rout"):
+			rally(b, s)
+			return
+	if b.now > s.cheered + Data.CHIEF.inspire_wait * 1.5:
+		var worst: Battalion = null
+		for u in b.units:
+			if u.side != s.side or u.state != "ready" or u.dummy or u.mor > Data.CONFIDENT or not inside(s, u): continue
+			if u.fighting.is_empty() and b.now - maxf(u.last.small, u.last.gun) > 10.0: continue
+			if worst == null or u.mor < worst.mor: worst = u
+		if worst != null: cheer(b, s, worst)
+
+static func prize(b, u: Battalion) -> Suite: # an enemy general whom nobody covers: worth a ride. For regiments the computer or an officer leads
+	if u.tired > Data.TIRED or u.mor < 5.0 or u.shaky(): return null
+	var best: Suite = null
+	var near := 190.0
+	for s in b.suites:
+		if s.side == u.side or not s.alive() or s.fate != "" or not s.seen: continue
+		var l: float = s.at().distance_to(u.centre())
+		if l > near: continue
+		var covered := false
+		for e in b.units:
+			if e.side == s.side and e.alive() and (e.edge_to(s.at()) < 45.0 or e.side_of(u.centre()) == "front" and e.edge_to((s.at() + u.centre()) * 0.5) < 30.0): covered = true
+		if covered: continue
+		near = l
+		best = s
+	return best

@@ -1,0 +1,33 @@
+class_name Land
+# The shape of the ground. Must match land() in ground.gdshaderinc
+
+static var flat := false            # only for tests
+
+static var spot := Vector3(0, 0, 1)  # where in the hills the field lies, and how steep they are. The shaders get the same as field_spot
+
+static var snow := 0.0               # how much of it lies
+static func set_spot(at: Vector2, rough: float, snow_ := 0.0, dry := 0.0) -> void:
+	snow = snow_
+	spot = Vector3(at.x, at.y, rough)
+	RenderingServer.global_shader_parameter_set("field_spot", spot)
+	look = Vector3(snow_, dry, 0.0)
+	RenderingServer.global_shader_parameter_set("field_look", look)
+
+static var look := Vector3.ZERO      # snow, dry grass, how wet
+static func set_wet(x: float) -> void:
+	look.z = x
+	RenderingServer.global_shader_parameter_set("field_look", look)
+
+static func h(x: float, z: float) -> float:
+	return ground(x, z) + Wall.up(x, z) if Wall.on else ground(x, z)
+
+static func ground(x: float, z: float) -> float: # without the rampart of a town
+	if flat or spot.z < 0.0: return 0.0 # below zero: the open sea
+	var d := x * x + z * z
+	var hills := 0.0
+	if d > 1000000.0: # beyond the field the land climbs
+		var k := smoothstep(1000.0, 2300.0, sqrt(d))
+		hills = k * (0.45 + 0.55 * spot.z) * (95.0 + 60.0 * sin(x * 0.0031 + 1.0) * sin(z * 0.0027) + 34.0 * sin(x * 0.0071 - z * 0.0058))
+	x += spot.x
+	z += spot.y
+	return hills + spot.z * (14.0 * sin(x * 0.0061 + 0.6) * cos(z * 0.0052) + 6.5 * sin(z * 0.0101 + x * 0.0163 + 1.5) + 0.9 * sin(x * 0.021) * sin(z * 0.025))

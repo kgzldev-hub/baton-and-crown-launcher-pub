@@ -1,0 +1,158 @@
+class_name Aide
+extends Suite
+# A rider who carries an order (a choice in the settings: off, light, realistic). Whoever stands near the player obeys at once; for the others an aide
+# has to ride, and until he is there they go on with their old order. Numbers in Data.AIDE, all ours
+
+static var how := "off"              # off, light, real
+
+var jobs := []                       # {u (regiment) or k (corps), f: what to do, t: in words}
+var from := Vector2.ZERO
+var back := false
+var left_at := 0.0                   # when he sets off: the order has to be written first
+var risk_t := 0.0
+var look_t := 0.0
+
+# ---------- sending ----------
+
+static func active(b: Battle) -> bool: return how != "off" and b != null and b.started and not b.placing()
+
+static func rides_to(b: Battle, k: int) -> bool:
+	return b.couriers.any(func(a): return a is Aide and not a.back and not a.gone and a.jobs.any(func(q): return q.get("k", -1) == k))
+
+static func origin(b: Battle, s := 0) -> Vector2: # where the orders come from: the player, or the commander of the enemy
+	if s == 1:
+		var own: Array = b.suites.filter(func(q): return q.side == 1 and not q.gone)
+		for q in own: if q.corps < 0: return q.at()
+		for q in own: if q.title == b.leaders[1].get("n", ""): return q.at()
+		return own[0].at() if not own.is_empty() else Vector2.INF
+	return b.myself.at() if b.myself != null and is_instance_valid(b.myself) and not b.myself.gone else Aid.home(b)
+
+static func target(b: Battle, j: Dictionary) -> Vector2: # where the order has to go: the regiment, or the general of the corps
+	if j.has("u"): return j.u.mid
+	for s in b.suites: if s.corps == j.k and not s.gone: return s.at()
+	return General.middle(General.of(b, j.k))
+
+static func near(b: Battle, j: Dictionary, s := 0) -> bool: return not active(b) or origin(b, s) == Vector2.INF or origin(b, s).distance_to(target(b, j)) < Data.AIDE[how].near
+
+static func dispatch(b: Battle, list: Array, s := 0) -> int: # near ones obey at once, for the others somebody rides. How many riders
+	var far := []
+	for j in list:
+		drop(b, j)
+		if near(b, j, s): j.f.call()
+		else: far.append(j)
+	var n := 0
+	while not far.is_empty(): # neighbours share a rider
+		var at_ := target(b, far[0])
+		var mine := far.filter(func(j): return target(b, j).distance_to(at_) < Data.AIDE.group)
+		far = far.filter(func(j): return not j in mine)
+		var a := Aide.new()
+		b.add_child(a)
+		a.set_out(b, mine, s)
+		n += 1
+	return n
+
+static func drop(b: Battle, j: Dictionary) -> void: # a new order replaces the one still on its way
+	for a in b.couriers: if a is Aide and not a.back:
+		a.jobs = a.jobs.filter(func(q): return not (j.has("u") and q.get("u") == j.u or j.has("k") and q.get("k", -1) == j.k))
+		if a.jobs.is_empty():
+			if b.now - a.left_at < 1.5: a.go_away() # he had hardly mounted
+			else: a.back = true
+
+static func waits(b: Battle, u: Battalion): # the rider with an order for this regiment, or null
+	for a in b.couriers: if a is Aide and a.side == 0 and not a.back and not a.gone and a.jobs.any(func(q): return q.get("u") == u or q.get("k", -1) == u.corps and u.corps >= 0 and u.led): return a
+	return null
+
+# ---------- the ride ----------
+
+func set_out(b: Battle, list: Array, s := 0) -> void:
+	game = b
+	side = s
+	nat = BORROW.get(b.nations[s], b.nations[s])
+	visible = s == 0 or not b.fog
+	key = nat + "_aide"
+	title = "Aide"
+	jobs = list
+	from = Aide.origin(b, s)
+	left_at = b.now + Data.AIDE[how].write
+	for a in [px, pz, vx, vz, fy, ph, seeds]: a.resize(1)
+	on.resize(1)
+	on[0] = 1
+	buf.resize(16)
+	var way := Aide.target(b, jobs[0]) - from
+	var out := way.normalized() * 5.0 + way.orthogonal().normalized() * randf_range(-3.0, 3.0)
+	px[0] = from.x + out.x
+	pz[0] = from.y + out.y
+	fy[0] = atan2(way.x, way.y)
+	seeds[0] = randf()
+	write(0)
+	if Ntw.has(key): views.append(view(key, 0, 1))
+	b.couriers.append(self)
+
+func left() -> float: # seconds until he is there
+	if jobs.is_empty(): return 0.0
+	return maxf(0.0, left_at - game.now) + at().distance_to(Aide.target(game, jobs[0])) / Data.AIDE[how].speed
+
+func words() -> String:
+	if jobs.is_empty(): return ""
+	return String(jobs[0].t) if jobs.size() == 1 else "%s, and %d more" % [jobs[0].t, jobs.size() - 1]
+
+func tick(dt: float) -> void:
+	if gone: return
+	jobs = jobs.filter(func(j): return not j.has("u") or is_instance_valid(j.u) and j.u.alive())
+	if jobs.is_empty(): back = true
+	if game.now < left_at: return
+	var goal := Aide.origin(game, side) if back else Aide.target(game, jobs[0])
+	var way := goal - at()
+	var l := way.length()
+	var top: float = Data.AIDE[how if how != "off" else "light"].speed * (0.8 if back else 1.0)
+	var v := Vector2(vx[0], vz[0]).move_toward(way / maxf(l, 0.1) * minf(top, 2.0 + sqrt(6.0 * l)), dt * 5.0)
+	if goal == Vector2.INF: # nobody to ride back to
+		go_away()
+		return
+	var s := v.length()
+	if s > 0.3: fy[0] = rotate_toward(fy[0], atan2(v.x, v.y), dt * 3.0)
+	vx[0] = v.x
+	vz[0] = v.y
+	px[0] += v.x * dt
+	pz[0] += v.y * dt
+	var gait := 1.75 + s * 0.05 if s < 2.4 else 2.7 + (s - 2.4) * 0.1 if s < 5.5 else 3.4 + s * 0.21
+	ph[0] = fposmod(ph[0] + s * dt / gait * TAU, TAU)
+	write(0)
+	if not back and l < 14.0:
+		for j in jobs: j.f.call()
+		jobs = []
+		back = true
+	elif back and l < 14.0: go_away()
+	look_t += dt
+	if side == 1 and game.fog and look_t > 0.4: # one of theirs: seen when somebody is near enough
+		look_t = 0.0
+		visible = game.units.any(func(u): return u.side == 0 and u.state == "ready" and u.men > 0 and u.mid.distance_to(at()) < 0.8 * Fog.FOOT * Weather.of("sight"))
+	if Data.AIDE[how if how != "off" else "light"].risk > 0.0 and not back:
+		risk_t += dt
+		if risk_t >= 0.5:
+			risk_t = 0.0
+			danger()
+
+func danger() -> void: # muskets and sabres close by
+	var p := 0.0
+	for e in game.units:
+		if e.side == side or e.dummy or e.state != "ready" or e.men <= 0: continue
+		var l: float = e.near_point(at()).distance_to(at())
+		if l < 80.0 and e.d.k == "inf": p += Data.AIDE[how].risk * (1.0 - l / 100.0)
+		elif l < 25.0 and e.is_cav(): p += Data.AIDE[how].risk * 2.0
+	if randf() < p * 0.5: shot(Vector2.from_angle(randf() * TAU))
+
+func shot(push: Vector2) -> void: # he falls, and the order with him
+	var lost := words()
+	if Ntw.has(key): game.lay_ntw(at(), fy[0], push * 0.3, [4, 6].pick_random(), {"key": key, "few": true, "paint": colours(key, nat)})
+	var was := visible
+	go_away()
+	if side == 1:
+		if was: game.say("One of their aides is shot", true)
+	elif not back and lost != "": game.say("Your aide was shot. The order never arrived: %s" % lost, false)
+
+func go_away() -> void:
+	gone = true
+	on[0] = 0
+	write(0)
+	visible = false

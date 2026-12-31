@@ -1,0 +1,207 @@
+class_name Placing
+# Before the first shot: the player puts his army where he wants it, and the enemy chooses his ground. Only static functions.
+# A place is a dictionary as in Main.ghosts: u, at (the middle of the front), yaw, w (metres of front), form
+
+const LINE := -125.0                 # nobody of ours goes beyond this before the battle begins
+
+static func zone(b: Battle) -> Rect2: return Rect2(-b.edge * 1.1, -b.edge * 0.95, b.edge * 2.2, b.edge * 0.95 + LINE)
+
+static func now_at(u: Battalion) -> Dictionary:
+	return {"u": u, "at": u.pos2(), "yaw": u.rotation.y, "w": u.width, "form": u.form}
+
+static func reach_of(g: Dictionary) -> Array: # the four corners of the ground it takes
+	var u: Battalion = g.u
+	var hx: float = maxf(g.w * 0.5, 2.0) if u.d.k != "art" else u.hx
+	var out := []
+	for q in [Vector2(-hx, 1.0), Vector2(hx, 1.0), Vector2(-hx, u.z0), Vector2(hx, u.z0)]: out.append(g.at + (q as Vector2).rotated(-g.yaw))
+	return out
+
+static func fit(b: Battle, list: Array) -> Array: # the whole body moves back until it lies on our ground
+	var z := zone(b)
+	for parts in [[list], list.map(func(g): return [g])]: # together first, then whoever still sticks out
+		for part in parts:
+			var lo := Vector2(1e9, 1e9)
+			var hi := Vector2(-1e9, -1e9)
+			for g in part: for p in reach_of(g):
+				lo = lo.min(p)
+				hi = hi.max(p)
+			var by := Vector2.ZERO
+			if hi.x > z.end.x: by.x = z.end.x - hi.x
+			elif lo.x < z.position.x: by.x = z.position.x - lo.x
+			if hi.y > z.end.y: by.y = z.end.y - hi.y
+			elif lo.y < z.position.y: by.y = z.position.y - lo.y
+			for g in part: g.at += by
+	return list
+
+static func moved(b: Battle, units: Array, from: Vector2, to: Vector2, turn := 0.0) -> Array: # all of them as they stand, carried from one spot to another
+	var out := []
+	for u in units:
+		var g := now_at(u)
+		if turn != 0.0:
+			g.at = from + (g.at - from).rotated(-turn)
+			g.yaw = wrapf(g.yaw + turn, -PI, PI)
+		g.at += to - from
+		out.append(g)
+	return fit(b, out)
+
+static func set_down(b: Battle, g: Dictionary) -> void: # he stands there now, without a march
+	var u: Battalion = g.u
+	u.clear_orders()
+	u.speed = 0.0
+	u.position = Vector3(g.at.x, 0, g.at.y)
+	u.home = g.at
+	u.arrange(g.form if u.d.k != "art" else "guns", g.w, g.yaw, true)
+	u.goal = g.at
+	u.goal_yaw = u.rotation.y
+	u.heading = u.rotation.y
+	u.body_yaw = u.rotation.y
+	u.unsettled = false
+	u.settled = -9.0
+	u.formed_at = b.now
+	u.vx.fill(0.0)
+	u.vz.fill(0.0)
+	u.ac.fill(0)
+	u.brief()
+	u.march(0.001)
+	u.show_men(b.eye)
+
+static func clash(a: Battalion, o: Battalion) -> bool: # does one stand on the other's ground?
+	if a.pos2().distance_to(o.pos2()) > a.hx + o.hx + 40.0: return false
+	for q in [[a, o], [o, a]]:
+		for i in 9:
+			for z in [q[0].z0, q[0].z1]:
+				var p: Vector2 = q[1].to_unit(q[0].to_field(lerpf(-q[0].hx, q[0].hx, i / 8.0), z))
+				if absf(p.x) < q[1].hx + 2.0 and p.y > q[1].z0 - 2.0 and p.y < q[1].z1 + 2.0: return true
+	return false
+
+static func put(b: Battle, list: Array) -> void: # everybody in the list takes his new place
+	if list.is_empty(): return
+	var side: int = list[0].u.side
+	var moving := list.map(func(g): return g.u)
+	var others := b.units.filter(func(o): return o.side == side and o not in moving and o.state == "ready")
+	for g in list:
+		set_down(b, g)
+		if others.any(func(o): return clash(g.u, o)): # taken: the nearest free spot beside it
+			var at: Vector2 = g.at
+			var found := false
+			for ring in range(1, 26):
+				for k in 12:
+					var way := Vector2(0, -1).rotated((k + 1) / 2 * PI / 6.0 * (1 if k % 2 else -1)) * (1.0 if side == 0 else -1.0)
+					g.at = at + way * ring * 8.0
+					if side == 0 and not reach_of(g).all(func(p): return zone(b).has_point(p)): continue
+					g.u.position = Vector3(g.at.x, 0, g.at.y)
+					if not others.any(func(o): return clash(g.u, o)):
+						found = true
+						break
+				if found: break
+			if not found: g.at = at
+			set_down(b, g)
+		if g.has("role") and g.u.d.k != "art": g.u.role = g.role
+		others.append(g.u)
+	for u in b.units: u.gaps.clear()
+	refresh(b)
+
+static func snap(b: Battle, units: Array) -> void: # another formation: they stand in it at once
+	for u in units: if u.d.k != "art" and u.state == "ready":
+		var had := [u.order, u.target, u.charge]
+		set_down(b, now_at(u))
+		if had[0] == "attack": u.attack(had[1], had[2])
+	refresh(b)
+
+static func refresh(b: Battle) -> void: # the generals take the new places as theirs, and keep the first order he gave them
+	for k in b.corps.size():
+		var c: Dictionary = b.corps[k]
+		if c.fallen or c.order == "own": continue
+		var own := General.of(b, k).filter(func(u): return u.led and not u.posted)
+		if own.is_empty(): continue
+		c.post = General.middle(own)
+		var way := Vector2.ZERO
+		for u in own: way += u.fwd() * u.men
+		if way.length() > 1.0: c.yaw = atan2(way.x, way.y)
+		c.path = []
+		c.phase = "stand"
+		for u in own: u.slot = (u.pos2() - c.post).rotated(c.yaw)
+	for k in b.corps.size(): if b.corps[k].has("first") and not b.corps[k].fallen: tell(b, k, b.corps[k].first)
+	for s in b.suites:
+		if s.own and not s.auto: continue # he has chosen his own place
+		s.choose()
+		for i in s.on.size():
+			var p: Vector2 = s.spot(i)
+			s.px[i] = p.x
+			s.pz[i] = p.y
+			s.fy[i] = s.yaw
+			s.write(i)
+		s.show_men(b.eye)
+
+static func tell(b: Battle, k: int, first: Array) -> void: # what a corps does as soon as the battle begins: [order, spot, whom to support]
+	var c: Dictionary = b.corps[k]
+	if first[0] == "hold":
+		c.erase("first")
+		c.order = "hold"
+		c.phase = "stand"
+		c.path = []
+		return
+	c.first = first
+	General.give(b, k, first[0], first[1], null, first[2])
+
+static func remember(b: Battle) -> void: # the first line-up, to go back to
+	for side in 2: # where the first line-up put two on one spot, one of them moves
+		if Wall.on and side == Wall.side or b.nations[side] == "xx": continue
+		var own := b.units.filter(func(u): return u.side == side)
+		for i in own.size(): for j in i: if clash(own[i], own[j]): put(b, [now_at(own[i] if own[i].d.k != "art" else own[j])])
+	b.first_places = b.units.filter(func(u): return u.side == 0 and not u.ally).map(now_at)
+
+static func again(b: Battle) -> void:
+	for k in b.mine:
+		b.corps[k].erase("first")
+		if b.corps[k].order != "own": b.corps[k].order = "hold"
+	for g in b.first_places: set_down(b, g.duplicate())
+	refresh(b)
+
+# ---------- the other side ----------
+
+static func height(p: Vector2, way: Vector2) -> float: # how far this spot looks down on the ground before it
+	return Land.h(p.x, p.y) - (Land.h(p.x + way.x * 70.0, p.y + way.y * 70.0) + Land.h(p.x + way.x * 140.0, p.y + way.y * 140.0)) * 0.5
+
+static func ground(b: Battle, side: int) -> void: # a computer army looks for a good place, then for high spots for its guns
+	var own := b.units.filter(func(u): return u.side == side and not u.ally)
+	if own.is_empty(): return
+	var way := Vector2(0, 1.0 if side == 0 else -1.0)
+	var best := -1e9
+	var by := Vector2.ZERO
+	for dx in range(-4, 5):
+		for dz in 5:
+			var off := Vector2(dx * 40.0, 0) - way * dz * 32.0
+			var s := randf() * 0.8 - absf(dx) * 0.12 - dz * 0.35
+			for u in own:
+				var p: Vector2 = u.pos2() + off
+				if absf(p.x) > b.edge * 1.1 or absf(p.y) > b.edge * 0.95: s -= 1.0
+				if u.role in ["front", "gun", "light"]: s += clampf(height(p, way), -8.0, 8.0) / own.size() * 1.4
+				if b.in_wood(p): s -= (3.0 if u.d.k != "inf" else 0.4) / own.size() * 4.0
+			if s > best:
+				best = s
+				by = off
+	if by.length() > 1.0:
+		for u in own:
+			var g := now_at(u)
+			g.at += by
+			set_down(b, g)
+	for u in own: # the batteries
+		if u.d.k != "art": continue
+		var at: Vector2 = u.pos2()
+		var good := height(at, way) + 1.0
+		var to := at
+		for x in range(-3, 4):
+			for z in range(-1, 3):
+				var p := at + Vector2(x * 20.0, 0) + way * z * 14.0
+				if b.in_wood(p) or absf(p.y) < absf(LINE): continue
+				var h := height(p, way) - absf(x) * 0.15
+				if h <= good: continue
+				u.position = Vector3(p.x, 0, p.y)
+				if own.any(func(o): return o != u and clash(u, o)): continue
+				good = h
+				to = p
+		var g := now_at(u)
+		g.at = to
+		set_down(b, g)
+	refresh(b)
