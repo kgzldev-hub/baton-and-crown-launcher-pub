@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"4a60151eda7a4273c4a41929ebd84c2a97a0317ff9a8bd46c291e13009198ef7",
-			10879.0
+			"e998dc33a4e124a6ccdb1808ea018352ef5562edc4d0ddfd59758eb1b608347b",
+			11321.0
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91.0
 		],
 		".godot/uid_cache.bin": [
-			"41469e962da3341fd35c15e8fe62bf1cbad8cf4f5a565224818d2e49670824b8",
-			4155.0
+			"0c072476de9a9435d71fc892aaa8d56f4ed14f3810e42e55e4f9b13caa4a2a06",
+			4230.0
 		],
 		"aid.gd": [
 			"08179a32ec7e223cd773edb7f7f4ee46e04d2f66a59e71f2a2eba89d75a33285",
@@ -313,8 +313,8 @@
 			20.0
 		],
 		"campaign.gd": [
-			"b6b599c8a8feff9a60d95ea7498ec4c3ae67ccc96ef91113915219104f84fdf5",
-			203652.0
+			"69f8b252463114cd4c52ffd285c7cbefa7a2c2229defb9dd48a1e02ed17c8225",
+			206463.0
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -369,8 +369,8 @@
 			19.0
 		],
 		"creator.gd": [
-			"72da6a960c5c9f6c901c8b05af2643aef5505bf1b3127dc40d6e397de1678883",
-			12806.0
+			"701ea336a67077748e9b02b96ed41cfeddfea593332ea62a26136f9451a1a5e2",
+			12674.0
 		],
 		"creator.gd.uid": [
 			"658c8f2afe78c67cf1034c189821536275227e92c342c516c207ab4266f66e91",
@@ -393,8 +393,8 @@
 			20.0
 		],
 		"data.gd": [
-			"523617ef239b49be5e6a64a9cce8182b25ec4a2cf8e261f40bc0de9b5de48887",
-			25173.0
+			"6ffdfdbec24ad8a06aafe6b261a0293dfd2d60ba7a575c769993fe8b01706aba",
+			25714.0
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -510,6 +510,14 @@
 		],
 		"forts.gd.uid": [
 			"ef8cb58c7b0f70b60836f6d531abb3ab7281d106e02f4324e68d256ea26390f5",
+			20.0
+		],
+		"fps.gd": [
+			"703ec39173e85cf037e58edcccff6c1a9bba817c58770da0cd988e5f993d0b45",
+			1518.0
+		],
+		"fps.gd.uid": [
+			"c13f0bf964e0005917e1d0e7fa442527fcc0d0aea74514bda539cd24dc87fc42",
 			20.0
 		],
 		"fx.gdshader": [
@@ -645,8 +653,8 @@
 			1010.0
 		],
 		"launcher/launcher.gd": [
-			"ad63b93ffad5ecdd8472bbc82276bb7771a3efe460bc4382f9ecb81e7f964204",
-			39208.0
+			"34e5ea7fab445a5c2e8272b5617b418a8262fcb4e0f3760bb66f9ac3b38ba333",
+			39837.0
 		],
 		"launcher/project.godot": [
 			"4f2617a6b8391b61864a2ae4464a7a72df656cbde53c9d194a1b660b8bb47c54",
@@ -685,8 +693,8 @@
 			19.0
 		],
 		"main.gd": [
-			"ed17b67cdb2e7976105e29939b19b943681e9a3c68ef66b8096635f2d30f2e9e",
-			151497.0
+			"c8c158459ce8b77dbd8a46cd1de1620268b2706422f4ce6ebc1190a8132be44b",
+			152701.0
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -797,8 +805,8 @@
 			20.0
 		],
 		"options.gd": [
-			"057f134712aa56c9e2554df2ac5ea3507f8f8f59d54a431ae5a8980076035fbc",
-			8397.0
+			"29545a0d884787a3464fe484f5294ec7f6ac9f903c6f8e2f2ac74f15c983999b",
+			8677.0
 		],
 		"options.gd.uid": [
 			"c111e1c51fc77c0b54ef761eb3b95afaecc6dddc0d07f119032b3090587860d7",
@@ -821,8 +829,8 @@
 			20.0
 		],
 		"people.gd": [
-			"6b405570ff66882af111bb531818b4e80e5555ca7035934f77b6f578a20af5da",
-			26073.0
+			"f1eb6fc77f2d07530f6a43e6a0921e22b34c8de25bfdd8b5d2b6135b427c696a",
+			26110.0
 		],
 		"people.gd.uid": [
 			"08ac05ca33458062a8570028e3e5ca905bb494193ecb24fe12fd141b50043060",
@@ -849,16 +857,16 @@
 			1341.0
 		],
 		"quarter.gd": [
-			"c3087735449f0804fe874e1aaa26474f71731fdc23f4b5c7b47568c95eec345f",
-			31844.0
+			"d49f4f3efbf7f3b0c0aa3830849e3a0ddc0c3f05b12240a610748439abdf874f",
+			32467.0
 		],
 		"quarter.gd.uid": [
 			"55694538d9f569ec7a0ac7c5dce03c6c04795b8569d6fd0835876befda78644d",
 			20.0
 		],
 		"realm.gd": [
-			"4a9aaa9977d9ae7daa5c6306a087964db14ea45d8574cab61e64b00c6028da8a",
-			109727.0
+			"37dd7fa84e01d5d56cb6cd27e021aa3c3630c2b08359f35b58a70441dd04540d",
+			110594.0
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -897,8 +905,8 @@
 			20.0
 		],
 		"rooms.gd": [
-			"097544ffbd2ca24d3cc9f5b866fa046fa9e695c9cd551c428f11fc228db4f1ca",
-			28976.0
+			"5118193f043239fd21ffce0ed4768625529784759fa4944844d37d073c6c9afc",
+			29642.0
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
@@ -913,8 +921,8 @@
 			20.0
 		],
 		"rules.gd": [
-			"c489e2030f2a51a333be017ba06fcec3377d14edf34c07a7300d9b52dcd79cf6",
-			67831.0
+			"54793ae4f494dfc916ad7e21a869d95c2e1daf3d3106f2a60e0f3ca8fce2d3bf",
+			77328.0
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -926,6 +934,14 @@
 		],
 		"sail.gdshader.uid": [
 			"c07ecf3fc9360d88ed7d32a1ee93ed7ac2de047ff3702d671e617aed83189336",
+			20.0
+		],
+		"saves.gd": [
+			"ce4f038a32e94ddd70a79ea351bc112134de998651e1da987a4731c7430aee10",
+			15962.0
+		],
+		"saves.gd.uid": [
+			"b9ff651a9cc879eb6c16d510809a2b96436f529b588ac62f512f9c0b911ff7d8",
 			20.0
 		],
 		"scar.gdshader": [
@@ -985,8 +1001,8 @@
 			19.0
 		],
 		"sketch.gd": [
-			"e3432333dcfb8fe95424708dc4dd8a60d84cd94024a2494cdda05e756642d7e8",
-			17586.0
+			"2ea892488f82be11a158ce3dfa0bca7177efa6b71a488c6c5496c8c18b03fcce",
+			17831.0
 		],
 		"sketch.gd.uid": [
 			"185467b191f47f7740134d2de3afa75bb2f1ed87452e709a98b01bf2827c812f",
@@ -1265,8 +1281,8 @@
 			19.0
 		],
 		"staff.gd": [
-			"e40d69594485de5ed6ecbd4a65c1b2761bb126e885f298540c21e09218a89576",
-			19225.0
+			"ee4ef1c51fdb90b94e19918c641db8c7da579cb290e38cde72fd33f42dd05cfd",
+			19267.0
 		],
 		"staff.gd.uid": [
 			"5f46d05adbd815cc71c16e0ae9f6ee9a3558c23f48e8f651ebfcce1dda86eeb3",
@@ -1420,6 +1436,14 @@
 			"49e3bd2869be4451d3bc2df96048fb7453adbab8ad55038db12dbdc5b9a03eb8",
 			20.0
 		],
+		"work.gd": [
+			"3acc97c868592d76e7fc494027901e3437a8eba47f676a0e5945b3652189284b",
+			16748.0
+		],
+		"work.gd.uid": [
+			"f7b0ca5a8010fe2f3a4ddb0ab6ad1e172c3d2f0a3ede45a5ad6bdc395d16fbe3",
+			20.0
+		],
 		"works.gd": [
 			"74ad513f1dde95d7a0e0ef615d49db3d89ee54d51a57367c86145d7ea597491e",
 			25307.0
@@ -1434,6 +1458,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Dig in before a battle\nWhen an army comes for you, pick good ground and let your men dig: redoubts, breastworks, felled trees, gun positions, stakes, pits, or blow up the bridge. It takes days, wood and engineers. The works stay on the map and stand on the battlefield when you fight there.\n\n# Forts\nBuild a fort in enemy land. During a war it holds the villages and roads around it and shelters a beaten army. It needs men and bread, and it can be besieged or stormed. The enemy builds them too.\n\n# The road home\nPress L. Green is safe, yellow is in danger, red is cut. Wagons and recruits wait while it is cut. Send horsemen to cut the enemy's road.\n\n# Spies and captured letters\nPress X to place a spy in a town. He writes what he sees and how sure he is, and he can be caught. Catch an enemy messenger and his letter shows you their real plan. Your own letters can be caught as well.\n\n# Unrest\nTowns and villages that are robbed again and again, or go hungry for long, may take up arms. You are always warned first, and you can give bread, pay, or send troops.",
-	"version": "0.067"
+	"notes": "# Your own saves\nEvery campaign now has its own saves: the last five autosaves, quick saves (F5) and saves with a name you give them. \"Load a campaign\" on the main menu shows them all, with face, rank, date, men and money. Your old campaign is in the list too, and the old file is kept.\n\n# Nobody goes broke for having nothing to do\nIn peace the state pays for the regiments your rank allows. If your chest runs empty anyway, your superior sends an advance with a letter and asks for a small task. A campaign that already went broke gets this help as soon as you load it.\n\n# Work close by\nThere is always something to do within a few days' march: deserters and robbers to clear out, villages to guard, recruits to drill, pay chests to bring home, patrols, and suspicious travellers. Look for the gold signs on the map and the list at the left. Click one, then March there.\n\n# Pictures a second\nA small counter at the bottom right shows how fast the game runs. F12 or the settings turn it off.",
+	"version": "0.068"
 }

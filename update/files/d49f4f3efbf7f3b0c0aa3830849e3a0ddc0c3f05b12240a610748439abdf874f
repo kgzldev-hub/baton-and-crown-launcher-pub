@@ -1,0 +1,493 @@
+class_name Quarter
+extends RefCounted
+# The supply screen since v0.066: food, ammunition and equipment, what the quartermaster has to say, and buying for the army in a town.
+# Only static functions; the rules are in stores.gd.
+
+const TABS := [["food", "Food"], ["shot", "Ammunition"], ["equip", "Equipment"]]
+
+static func colour(k: float) -> Color: return Paper.GREEN if k >= 0.8 else Paper.AMBER if k >= 0.45 else Paper.RED
+
+static func supplies(c: Campaign) -> void:
+	var r := c.realm
+	Stores.set_up(r)
+	var cols := c.open("wagons", [690, 410])
+	var v: VBoxContainer = cols[0]
+	v.get_parent().size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	cols[1].get_parent().size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	for q in TABS:
+		var b := tab(q[1], c.shelf == q[0], func(): c.shelf = q[0]; supplies(c))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(b)
+	if c.flash != "": v.add_child(Paper.text(c.flash, 16, Paper.TITLE))
+	c.flash = ""
+	var box := c.scroll(v, clampf(c.ui_height() - 470.0, 250.0, 520.0), "shelf")
+	match c.shelf:
+		"shot": shot(c, box)
+		"equip": equip(c, box)
+		"money": money(c, box)
+		_: food(c, box)
+	v.add_child(HSeparator.new())
+	rules(c, v)
+	side(c, cols[1])
+
+static func tab(t: String, on: bool, f: Callable) -> Button:
+	var b := Paper.button(t, f)
+	b.custom_minimum_size.y = 42
+	b.add_theme_font_size_override("font_size", 19)
+	if on:
+		for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, Paper.box(Paper.TITLE, Paper.GOLD, 2, 12, 6))
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(k, Paper.SEPIA)
+	return b
+
+static func shelf_row(c: Campaign, box: Control, pic: Control, name_: String, count: String, k: float, note: String, buttons := [], col = null) -> VBoxContainer: # one thing on the shelf
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Paper.box(Color(0, 0, 0, 0.28), Color(Paper.BLUE.lightened(0.25), 0.45), 1, 12, 8))
+	box.add_child(p)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 15)
+	p.add_child(h)
+	if pic: h.add_child(pic)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	v.add_theme_constant_override("separation", 4)
+	h.add_child(v)
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	top.add_child(c.roomy(Paper.text(name_, 19)))
+	top.add_child(Paper.one(Paper.text(count, 20, Paper.TITLE)))
+	if k >= 0.0: v.add_child(Paper.bar(k, colour(k) if col == null else col, 10))
+	var low := HBoxContainer.new()
+	low.add_theme_constant_override("separation", 8)
+	v.add_child(low)
+	var l := c.roomy(Paper.text(note, 15, Paper.FADED))
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	low.add_child(l)
+	for b in buttons: low.add_child(b)
+	return v
+
+static func card(c: Campaign, k: String) -> Control:
+	var t := c.portrait(k, 62, 70)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return t
+
+static func buy_button(c: Campaign, what: String, n: float, k := "") -> Array: # only where there is something to be had
+	var r := c.realm
+	var i := Stores.here(r)
+	if i < 0 or r.is_village(i): return []
+	n = minf(n, Stores.there(r, i, what, k))
+	if what in ["shot", "ball", "muskets"]: n = minf(n, maxf(0.0, r.capacity() - r.cargo_exact()) * Stores.S(what))
+	if n < 1.0: return []
+	var cost := Stores.price(r, i, what, n, k)
+	return [Paper.cream("Buy %s" % Stores.big(n), func(): c.act(func():
+		var got := Stores.buy(r, i, what, n, k)
+		Stores.deal(r)
+		c.flash = "%s %s bought." % [Stores.big(got), Stores.thing(what, got, k)]), r.me.gold < cost, "" if r.me.gold >= cost else "You cannot afford it", "%s fr." % c.wrote(ceili(cost)))]
+
+static func plural(n: int, one: String, many: String) -> String: return "%s %s" % [Stores.big(n), one if n == 1 else many]
+
+# ---------- the three shelves ----------
+
+static func food(c: Campaign, box: Control) -> void:
+	var r := c.realm
+	var m: Dictionary = r.me
+	var i := c.friendly_town()
+	var b := []
+	if i >= 0 and m.food < 29.0: b.append(Paper.cream("Buy for 10 days", func(): c.act(func(): r.buy_bread(i)), not r.can_buy_bread(i), "You cannot afford it" if m.gold < r.bread_price(i) else "They have too little themselves", "%d fr." % r.bread_price(i)))
+	shelf_row(c, box, card(c, r.role(m.o)[0]), "Bread", "%d day%s" % [int(m.food), "" if int(m.food) == 1 else "s"], m.food / maxf(1.0, Stores.days(r)), "Until %s, for %s men." % [r.date_text(r.day + m.food), c.wrote(r.men(m.units))] if m.food >= 1.0 else "There is no bread. Men will leave you.", b, Paper.RED if m.food < 4.0 else Paper.AMBER if m.food < 8.0 else Paper.GREEN)
+	for p in Stores.coming(r): convoy_row(c, box, p)
+	for d in Stores.depots(r): depot_row(c, box, d)
+	if m.goods.get("wine", 0) > 0: shelf_row(c, box, null, "Wine", "%d loads" % m.goods.wine, -1.0, "The men are glad to know it is there.", [Paper.button("Give it out", func(): c.act(func(): c.flash = Crown.gift(r)))])
+	var acts := HFlowContainer.new()
+	acts.add_theme_constant_override("h_separation", 8)
+	box.add_child(acts)
+	acts.add_child(Paper.cream("Send for a convoy", func(): c.act(func(): c.flash = Stores.call_for(r)), not Stores.coming(r).is_empty(), "One is on its way already" if not Stores.coming(r).is_empty() else "Wagons bring what is missing from the nearest depot or town. The enemy can catch them on the road"))
+	acts.add_child(Paper.cream("Send out foragers", c.open_forage, Forage.why_not(r) != "", Forage.why_not(r) if Forage.why_not(r) != "" else "Some of your men ride to a village and bring back what it has"))
+	var why := Stores.can_dig(r)
+	acts.add_child(Paper.cream("Set up a depot here", func(): c.open_dig(), why != "", "Not here: %s." % why if why != "" else "A store of your own, closer to you than the towns. It needs a guard", "%d fr." % Stores.S("depot")))
+	if not m.get("line", {}).is_empty(): shelf_row(c, box, null, "The road home", "%d km" % int(Lines.long(m.line)), -1.0, Lines.word(m.line), [Paper.button("Show", Lines.show.bind(c))])
+	shelf_row(c, box, null, "Room on your wagons", "%d of %d loads" % [r.cargo(), r.capacity()], r.cargo() / maxf(1.0, r.capacity()), "Full wagons slow you down. Horses and cannon need no room.", [], Paper.BLUE.lightened(0.2))
+
+static func convoy_row(c: Campaign, box: Control, p: Dictionary) -> void:
+	var r := c.realm
+	var d := maxi(1, ceili(p.p.distance_to(r.me.p) * 1.15 / Stores.S("pace")))
+	shelf_row(c, box, null, p.n, "%d day%s away" % [d, "" if d == 1 else "s"], -1.0, "%s. %d men guard it." % [upper(Stores.words(p.cargo, r)), r.men(p.units)], [Paper.button("Show", func(): c.close(); Rooms.look(c, p.p))])
+
+static func upper(t: String) -> String: return t.left(1).to_upper() + t.substr(1)
+
+static func depot_row(c: Campaign, box: Control, d: Dictionary) -> void:
+	var r := c.realm
+	shelf_row(c, box, null, d.n, "%d km" % int(d.p.distance_to(r.me.p)), clampf(d.cargo.get("food", 0.0) / maxf(1.0, r.men(r.me.units)) / Stores.S("depot_food"), 0.0, 1.0), "%s. Guarded by %d men." % [upper(Stores.words(d.cargo, r)), r.men(d.units)], [Paper.button("Open", c.open_depot.bind(d))])
+
+static func shot(c: Campaign, box: Control) -> void:
+	var r := c.realm
+	var m: Dictionary = r.me
+	var n := Stores.need(r)
+	var l := Stores.lacks(r)
+	var p := Stores.plenty(r)
+	if n.foot > 0:
+		var x := Stores.a_man(r)
+		var wagons: float = m.store.shot / n.foot
+		shelf_row(c, box, card(c, r.role(m.o)[0]), "Musket shots", "%d a man" % int(x), x / (45.0 + Stores.S("spare_shot")[p]), "%d in the pouches, %d on the wagons for each man." % [int(x - wagons), int(wagons)], buy_button(c, "shot", l.shot))
+	if n.barrels > 0:
+		var x := Stores.a_gun(r)
+		var g: float = maxf(1.0, Stores.have(r).guns.values().reduce(func(a, b): return a + b, 0))
+		shelf_row(c, box, card(c, n.guns.keys()[0]), "Cannon shots", "%d a gun" % int(x), x / (32.0 + Stores.S("spare_ball")[p]), "%d with the guns, %d on the wagons for each." % [int(x - m.store.ball / g), int(m.store.ball / g)], buy_button(c, "ball", l.ball))
+	var thin: Array = m.units.filter(func(u): return Stores.full(u) > 0.0 and Stores.shots(u) < Stores.full(u) * 0.9)
+	thin.sort_custom(func(a, b): return Stores.shots(a) / Stores.full(a) < Stores.shots(b) / Stores.full(b))
+	box.add_child(Paper.text("Every pouch is full." if thin.is_empty() else "Not full:", 17, Paper.GREEN if thin.is_empty() else Paper.TITLE))
+	for u in thin.slice(0, 8):
+		var k := Stores.shots(u) / Stores.full(u)
+		Paper.row(box, [Paper.text(u.n, 16), Paper.bar(k, colour(k), 8), Paper.one(Paper.text("%d of %d shots a %s" % [int(Stores.shots(u)), int(Stores.full(u)), "gun" if Stores.kind(u) == "art" else "man"], 15))], [270, 150, 190])
+	box.add_child(Paper.text("Shots come from the powder of the towns. The great towns and those known for their arms have most of it. After a battle the pouches are filled from your wagons by themselves.", 15, Paper.FADED))
+
+static func equip(c: Campaign, box: Control) -> void:
+	var r := c.realm
+	var m: Dictionary = r.me
+	var n := Stores.need(r)
+	var h := Stores.have(r)
+	var l := Stores.lacks(r)
+	var on_road := Stores.on_way(r)
+	var by := {} # one shelf for each calibre
+	for k in n.guns:
+		var a: String = Data.T[k].arm
+		if not by.has(a): by[a] = [0, 0, k, 0]
+		by[a][0] += h.guns.get(k, 0)
+		by[a][1] += n.guns[k]
+		by[a][3] += on_road.get("guns", {}).get(k, 0)
+	for a in by:
+		var q: Array = by[a]
+		var gone: int = q[1] - q[0]
+		var lost: Array = m.units.filter(func(u): return Data.T[u.k].get("arm", "") == a and Stores.guns(u) < Data.T[u.k].guns and u.has("where"))
+		var note := "All there."
+		if gone > 0: note = "%d missing%s%s." % [gone, ", lost at " + lost[0].where if not lost.is_empty() else "", ", %s with the convoy" % ("a new one" if q[3] == 1 else "%d new ones" % q[3]) if q[3] > 0 else ""]
+		shelf_row(c, box, card(c, q[2]), upper(a) + ("" if a.ends_with("s") else "s"), "%d / %d" % [q[0], q[1]], float(q[0]) / q[1], note, buy_button(c, "guns", l.guns.get(q[2], 0), q[2]) if gone > 0 else [])
+	if n.foot > 0:
+		var gap: int = n.foot - h.muskets
+		shelf_row(c, box, card(c, r.role(m.o)[0]), "Muskets", "%s / %s" % [Stores.big(h.muskets), Stores.big(n.foot)], float(h.muskets) / n.foot if gap > 0 else 1.0, "Every man is armed%s." % (", %d to spare" % -gap if gap < 0 else "") if gap <= 0 else "%s men stand in the ranks without one%s." % [Stores.big(gap), ", %d are with the convoy" % on_road.muskets if on_road.get("muskets", 0) > 0 else ""], buy_button(c, "muskets", l.muskets))
+	if n.riders > 0:
+		var gap: int = n.riders - h.horses
+		shelf_row(c, box, card(c, m.units.filter(func(u): return Stores.kind(u) == "cav")[0].k), "Cavalry horses", "%s / %s" % [Stores.big(h.horses), Stores.big(n.riders)], float(h.horses) / n.riders if gap > 0 else 1.0, "Every rider is mounted%s." % (", %d to spare" % -gap if gap < 0 else "") if gap <= 0 else "%s riders walk%s." % [Stores.big(gap), ", %d horses are with the convoy" % on_road.horses if on_road.get("horses", 0) > 0 else ""], buy_button(c, "horses", l.horses))
+	box.add_child(Paper.text("The fallen lose their muskets and horses, and a beaten army leaves its guns behind. New ones come from the stores of the towns; cannon only from the great arsenals of your own country.", 15, Paper.FADED))
+
+static func money(c: Campaign, v: Control) -> void: # what comes in and goes out, and why the army marches as fast as it does
+	var r := c.realm
+	var m: Dictionary = r.me
+	var men_ := 0
+	var pay := 0
+	for u in m.units + Van.away(r): men_ += int(Realm.COST[u.k][1] * (0.4 + 0.6 * float(u.men) / Data.T[u.k].men))
+	for o in r.officers(): pay += Realm.officer_pay(o)
+	var all := r.upkeep()
+	var got: int = Realm.RANK[r.rank()][2]
+	var title_ := 0
+	for t in m.get("court", {}).get("titles", []): if t.o == m.o: title_ += int(t.pay)
+	v.add_child(Paper.head("Money"))
+	Paper.row(v, [Paper.text("In your chest", 16, Paper.FADED), Paper.text("%s francs" % c.wrote(int(m.gold)), 18, Paper.TITLE)], [270, 200])
+	for q in [["Your pay", got], ["Your men, from the state", Work.allowance(r)], ["Your honours", title_], ["Regiments", all - pay], ["Officers", pay]]:
+		if q[1] == 0: continue
+		var plus: bool = q[0].begins_with("Your")
+		Paper.row(v, [Paper.text(q[0], 16, Paper.FADED), Paper.text(("+ " if plus else "– ") + c.wrote(q[1]), 16, Paper.GREEN if plus else Paper.INK)], [270, 200])
+	var eat := int(Work.bread(r))
+	Paper.row(v, [Paper.text("Bread, about", 16, Paper.FADED), Paper.text("– " + c.wrote(eat), 16, Paper.INK)], [270, 200])
+	var sum := got + title_ + Work.allowance(r) - all - eat
+	Paper.row(v, [Paper.text("Each month", 17), Paper.text(("+ " if sum >= 0 else "– ") + c.wrote(absi(sum)), 18, Paper.GREEN if sum >= 0 else Paper.RED)], [270, 200])
+	if sum < 0: v.add_child(Paper.text("Your chest lasts for about %d months. Victories, tasks and towns you govern bring more." % maxi(0, int(m.gold / -sum)), 15, Paper.FADED))
+	if m.get("work", {}).get("debt", 0) > 0: v.add_child(Paper.text("You owe %s francs of an advance. It is paid back while your chest is full." % c.wrote(m.work.debt), 15, Paper.FADED))
+	if m.units.size() > r.room(): v.add_child(Paper.text("The state only pays for %d regiments of a %s. The others live from your own purse." % [r.room(), Realm.RANKS[m.o][r.rank()].to_lower()], 15, Paper.FADED))
+	var towns_ := City.mine(r)
+	if towns_.size() > 0: v.add_child(Paper.text("Towns you govern: %s." % ", ".join(towns_.map(func(q): return "%s (%s fr. in its chest)" % [r.map.towns[q].n, c.wrote(int(r.towns[q].chest))])), 15, Paper.FADED))
+	v.add_child(Paper.head("The march"))
+	var l := r.drags(m)
+	var g := r.ground(m.p)
+	Paper.row(v, [Paper.text("Today", 17), Paper.text("%d km a day" % roundi(r.pace(m) * g[1]), 18, Paper.TITLE)], [270, 200])
+	for q in l.size(): Paper.row(v, [Paper.text(l[q][0], 15, Paper.FADED), Paper.text("%d km" % roundi(l[q][1]) if q == 0 else "%+d%%" % roundi((l[q][1] - 1.0) * 100.0), 15, Paper.INK if q == 0 or l[q][1] == 1.0 else Paper.RED if l[q][1] < 1.0 else Paper.GREEN)], [270, 200])
+	Paper.row(v, [Paper.text(g[0], 15, Paper.FADED), Paper.text("%+d%%" % roundi((g[1] - 1.0) * 100.0), 15, Paper.RED if g[1] < 1.0 else Paper.GREEN if g[1] > 1.0 else Paper.INK)], [270, 200])
+	v.add_child(Paper.text("Your men are %s.%s" % [c.legs(), " %d are behind on the road." % r.lagging(m.units) if r.lagging(m.units) > 0 else ""], 15))
+	var away := 0
+	for q in m.get("ward", []): away += int(q.men)
+	if away > 0: v.add_child(Paper.text("%d of your wounded lie in hospital." % away, 15, Paper.FADED))
+
+# ---------- standing orders ----------
+
+static func choice(v: Control, t: String, list: Array, now_: int, f: Callable, why := "") -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 7)
+	v.add_child(h)
+	var l := Paper.text(t, 15, Paper.FADED)
+	l.custom_minimum_size.x = 200
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	l.tooltip_text = why
+	h.add_child(l)
+	for i in list.size():
+		var b := Paper.cream(list[i], func(): pass) if i == now_ else Paper.button(list[i], f.bind(i), false, why)
+		b.add_theme_font_size_override("font_size", 15)
+		h.add_child(b)
+
+static func tick(v: Control, t: String, on: bool, f: Callable, why := "") -> void:
+	var k := CheckBox.new()
+	k.text = t
+	k.focus_mode = Control.FOCUS_NONE
+	k.add_theme_font_size_override("font_size", 15)
+	k.button_pressed = on
+	k.tooltip_text = why
+	k.toggled.connect(f)
+	v.add_child(k)
+
+static func rules(c: Campaign, v: VBoxContainer) -> void:
+	var r := c.realm
+	var st: Dictionary = r.me.stand
+	tick(v, "The quartermaster sees to it and only asks about large sums", st.qm, func(yes): c.act(func(): st.qm = yes), "He buys in every friendly town and sends for convoys when something runs short")
+	choice(v, "He keeps on the wagons", Stores.PLENTY, Stores.plenty(r), func(i): c.act(func(): st.plenty = i), "Bread for %d, %d or %d days, and shots to match. More costs more, and full wagons are slow" % Stores.S("food"))
+	choice(v, "He sends out foragers", Forage.NEVER, clampi(int(st.graze), 0, 2), func(i): c.act(func(): st.graze = i), "When bread runs short and no wagons are near")
+	choice(v, "With every convoy go", range(3).map(func(i): return "%d men%s" % [Stores.S("escort")[i], "" if i == 0 else ", %d fr." % Stores.S("escort_pay")[i]]), int(st.escort), func(i): c.act(func(): st.escort = i), "Robbers fall upon weak convoys. Against an enemy army no guard is strong enough")
+
+# ---------- the whole army, and the letter ----------
+
+static func side(c: Campaign, v: VBoxContainer) -> void:
+	var r := c.realm
+	var m: Dictionary = r.me
+	v.add_child(Paper.head("The whole army"))
+	var n := Stores.need(r)
+	var p := Stores.plenty(r)
+	var l := [["Bread", "%d days" % int(m.food), m.food / Stores.days(r), Paper.RED if m.food < 4.0 else Paper.AMBER if m.food < 8.0 else Paper.GREEN]]
+	if n.foot > 0: l.append(["Musket shots", "%d a man" % int(Stores.a_man(r)), Stores.a_man(r) / (45.0 + Stores.S("spare_shot")[p]), null])
+	if n.barrels > 0: l.append(["Cannon shots", "%d a gun" % int(Stores.a_gun(r)), Stores.a_gun(r) / (32.0 + Stores.S("spare_ball")[p]), null])
+	var due := r.upkeep() - int(Realm.RANK[r.rank()][2])
+	var owed := int(m.get("unpaid", 0))
+	l.append(["Pay", "owed for %s" % plural(owed, "month", "months") if owed > 0 else "short on the first" if m.gold < due else "up to date", 0.2 if owed > 0 else 0.5 if m.gold < due else 1.0, null])
+	for q in l:
+		var h := HBoxContainer.new()
+		v.add_child(h)
+		h.add_child(c.roomy(Paper.text(q[0], 17)))
+		h.add_child(Paper.one(Paper.text(q[1], 17)))
+		v.add_child(Paper.bar(q[2], colour(q[2]) if q[3] == null else q[3], 10))
+	v.add_child(Paper.button("Money and the march", func(): c.shelf = "money"; supplies(c), c.shelf == "money"))
+	var o := Stores.his_man(r)
+	var paper := Paper.Letter.new(22)
+	v.add_child(paper)
+	var w := VBoxContainer.new()
+	w.add_theme_constant_override("separation", 7)
+	paper.add_child(w)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	w.add_child(h)
+	h.add_child(Paper.Round.new(c.bust(o.n if not o.is_empty() else "Adjutant " + m.n), 54))
+	var who := VBoxContainer.new()
+	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	who.add_theme_constant_override("separation", 0)
+	h.add_child(who)
+	who.add_child(Paper.text("Your quartermaster" if not o.is_empty() else "Your adjutant", 19, Paper.SEPIA))
+	who.add_child(Paper.text(o.n + ", " + skill(o) if not o.is_empty() else "He does his best. A real quartermaster would pay less.", 14, Paper.PENCIL))
+	var q := letter(c)
+	w.add_child(Paper.text(q[0], 16, Paper.SEPIA))
+	var g := HFlowContainer.new()
+	g.add_theme_constant_override("h_separation", 7)
+	w.add_child(g)
+	for b in q[1]: g.add_child(Paper.quiet(b[0], b[1]))
+
+static func skill(o: Dictionary) -> String:
+	var x: float = Staff.his(o).supply
+	return "a master of his trade" if x > 70.0 else "knows his trade" if x > 45.0 else "is still learning" if x > 22.0 else "has no gift for it"
+
+static func letter(c: Campaign) -> Array: # [what he writes, the answers]
+	var r := c.realm
+	var m: Dictionary = r.me
+	var w := Stores.wish(r)
+	var on_road := Stores.coming(r)
+	var t := ""
+	var acts := []
+	if not on_road.is_empty():
+		var p: Dictionary = on_road[0]
+		var d := maxi(1, ceili(p.p.distance_to(m.p) * 1.15 / Stores.S("pace")))
+		t = "The %s is %s away with %s. " % [String(p.n).left(1).to_lower() + String(p.n).substr(1), plural(d, "day", "days"), Stores.words(p.cargo, r)]
+	if not w.is_empty():
+		var cost := int(Stores.price(r, w.i, w.what, w.n, w.k))
+		t += "I need your word on %s: %s has %d, for %s francs." % [Stores.thing(w.what, 2, w.k), r.map.towns[w.i].n, w.n, c.wrote(cost)]
+		acts = [["Buy %d" % w.n, func(): c.act(func(): c.flash = Stores.grant(r))], ["Not now", func(): c.act(func(): Stores.refuse(r))]]
+		return [t, acts]
+	var bad := Stores.short(r)
+	if Stores.on_way(r).has(bad): return [t, acts]
+	if bad == "":
+		if t == "": t = ["Nothing is missing, sir. The men eat, and every pouch is full.", "All is in order. I would tell you if it were not.", "We have what we need for the next weeks."][int(r.day / 5.0) % 3]
+		return [t, acts]
+	t += {"food": "We have bread for %d days only." % int(m.food), "shot": "The men have only %d shots left each. One hard day, and they stand there with empty muskets." % int(Stores.a_man(r)), "ball": "Only %d shots are left for each gun." % int(Stores.a_gun(r)),
+		"muskets": "Too many men have no musket.", "guns": "The batteries lack guns.", "horses": "Too many riders are on foot."}[bad]
+	if on_road.is_empty():
+		var i := Stores.source(r, bad)
+		if i >= 0 and i != Stores.here(r):
+			t += " %s, %d km from here, has some." % [r.map.towns[i].n, int(r.town_pos(i).distance_to(m.p))]
+			acts.append(["Send for a convoy", func(): c.act(func(): c.flash = Stores.call_for(r))])
+			acts.append(["Let us ride there", func(): c.close(); r.order(Vector2.ZERO, i); Rooms.warn(c)])
+		elif i < 0: t += " No friendly town near us has any to give."
+	return [t, acts]
+
+# ---------- buying for the army in a town ----------
+
+static func market(c: Campaign, w: VBoxContainer, i: int) -> void:
+	var r := c.realm
+	var hut := r.is_village(i)
+	Stores.set_up(r)
+	w.add_child(Paper.title("Supplies for the army" if not hut else "What the village can spare", 28))
+	var box := c.scroll(w, 470.0, "market") if not hut else w
+	var m: Dictionary = r.me
+	var b := []
+	if m.food < 29.0: b.append(Paper.cream("Buy for 10 days", func(): c.act(func(): r.buy_bread(i)), not r.can_buy_bread(i), "You cannot afford it" if m.gold < r.bread_price(i) else "They have too little themselves", "%d fr." % r.bread_price(i)))
+	var dear := Trade.share(r, i, r.bread_of(i))
+	shelf_row(c, box, null, "Bread", "%d days" % int(m.food), m.food / Stores.days(r), ("Cheap today." if dear < 0.84 else "Dear today." if dear > 1.2 else "At the usual price."), b, Paper.RED if m.food < 4.0 else null)
+	if hut:
+		w.add_child(Paper.text("Shots, muskets and horses are only to be had in towns.", 15, Paper.FADED))
+		return
+	if r.hostile(r.towns[i].o, m.o): return
+	var n := Stores.need(r)
+	var h := Stores.have(r)
+	var l := Stores.lacks(r)
+	var line := func(what: String, name_: String, count: String, k: float, gap: float, key := "") -> void:
+		var there := Stores.there(r, i, what, key)
+		var x := buy_button(c, what, gap, key) if gap >= 1.0 else []
+		var word: float = Trade.share(r, i, Stores.WHAT[what][1])
+		shelf_row(c, box, null, name_, count, k, ("They have none to spare." if there < 1 else "They have %s%s" % [Stores.big(there), ", very dear." if word > 1.6 else ", dear." if word > 1.18 else ", cheap." if word < 0.84 else "."]) + (" You have enough." if gap < 1.0 else ""), x)
+	if n.foot > 0:
+		line.call("shot", "Musket shots", "%d a man" % int(Stores.a_man(r)), Stores.a_man(r) / (45.0 + Stores.S("spare_shot")[Stores.plenty(r)]), l.shot)
+		line.call("muskets", "Muskets", "%s / %s" % [Stores.big(h.muskets), Stores.big(n.foot)], h.muskets / float(n.foot), l.muskets)
+	if n.barrels > 0:
+		line.call("ball", "Cannon shots", "%d a gun" % int(Stores.a_gun(r)), Stores.a_gun(r) / (32.0 + Stores.S("spare_ball")[Stores.plenty(r)]), l.ball)
+		for k in n.guns: line.call("guns", upper(Data.T[k].arm) + ("" if String(Data.T[k].arm).ends_with("s") else "s"), "%d / %d" % [h.guns.get(k, 0), n.guns[k]], float(h.guns.get(k, 0)) / n.guns[k], float(l.guns.get(k, 0)), k)
+	if n.riders > 0: line.call("horses", "Cavalry horses", "%s / %s" % [Stores.big(h.horses), Stores.big(n.riders)], h.horses / float(n.riders), l.horses)
+	var acts := HBoxContainer.new()
+	acts.add_theme_constant_override("separation", 10)
+	w.add_child(acts)
+	acts.add_child(Paper.cream("Buy all that is missing", func(): c.act(func():
+		Stores.shop(r, i)
+		var bad := Stores.short(r)
+		c.flash = "The wagons are loaded." if bad == "" else "Bought what could be had. Still short: %s." % {"food": "bread", "shot": "musket shots", "ball": "cannon shots", "guns": "cannon"}.get(bad, bad))))
+	acts.add_child(c.roomy(Paper.text("The quartermaster does this by himself in every friendly town where you spend a night." if m.stand.qm else "You told the quartermaster to buy nothing without you.", 15, Paper.FADED)))
+
+# ---------- a depot ----------
+
+static func dig(c: Campaign) -> void: # who stays to guard it?
+	var r := c.realm
+	var v: VBoxContainer = c.open("depot", [560])[0]
+	v.add_child(Paper.title("Set up a depot", 28))
+	v.add_child(Paper.text("Tents, wagons and a store of your own near %s. Wagons fill it from the nearest town with bread for %d days and shots to match, as long as you have money. Whoever is weaker than the guard leaves it alone; whoever is stronger takes everything." % [r.map.towns[r.nearest_town(r.me.p)].n, int(Stores.S("depot_food"))], 17, Paper.INK))
+	v.add_child(Paper.text("Who guards it?", 19, Paper.TITLE))
+	var box := c.scroll(v, minf(330.0, 60.0 + r.me.units.size() * 54.0), "dig")
+	box.add_child(Paper.item("%d men drawn from all regiments" % Stores.S("depot_guard"), "against robbers", func(): Stores.dig(r); c.close()))
+	if r.me.units.size() > 1: for u in r.me.units: if Stores.kind(u) != "art": box.add_child(Paper.item(u.n, "%d men" % u.men, func(): Stores.dig(r, u); c.close()))
+	v.add_child(Paper.button("Not here", c.close))
+
+static func depot(c: Campaign, d: Dictionary) -> void:
+	var r := c.realm
+	if d.get("gone", false): return c.close()
+	var near: bool = d.p.distance_to(r.me.p) < 10.0
+	var v: VBoxContainer = c.open("depot", [600])[0]
+	v.add_child(Paper.title(d.n, 28))
+	v.add_child(Paper.text("Guarded by %d men. %d km from you." % [r.men(d.units), int(d.p.distance_to(r.me.p))], 16, Paper.FADED, false))
+	var n := Stores.need(r)
+	var k: Dictionary = d.cargo
+	var men_ := maxf(1.0, n.men)
+	shelf_row(c, v, null, "Bread", "%d days" % int(k.get("food", 0.0) / men_), k.get("food", 0.0) / men_ / Stores.S("depot_food"), "for all your men")
+	if n.foot > 0: shelf_row(c, v, null, "Musket shots", "%d a man" % int(k.get("shot", 0.0) / n.foot), k.get("shot", 0.0) / n.foot / Stores.S("depot_shot"), "")
+	if n.barrels > 0: shelf_row(c, v, null, "Cannon shots", "%d a gun" % int(k.get("ball", 0.0) / n.barrels), k.get("ball", 0.0) / n.barrels / Stores.S("depot_ball"), "")
+	if k.get("muskets", 0) + k.get("horses", 0) > 0: v.add_child(Paper.text("Also %d muskets and %d horses." % [k.get("muskets", 0), k.get("horses", 0)], 16))
+	for p in Stores.coming(r, d.id): v.add_child(Paper.text("Wagons are on their way there: %s." % Stores.words(p.cargo, r), 15, Paper.BLUE.lightened(0.4)))
+	v.add_child(HSeparator.new())
+	for u in d.units: if not u.get("det", false): v.add_child(Paper.item(u.n, "%d men%s" % [u.men, ", take them along" if near else ""], func(): if near: Stores.guard_less(r, d, u); depot(c, d)))
+	if near:
+		v.add_child(Paper.item("Take what we need", "", func(): Stores.draw_from(r, d); depot(c, d)))
+		for u in r.me.units.slice(0, 30) if r.me.units.size() > 1 and c.look_at == "guard" else []: if Stores.kind(u) != "art": v.add_child(Paper.item("Leave " + u.n, "%d men" % u.men, func(): c.look_at = ""; Stores.guard_more(r, d, u); depot(c, d)))
+		if c.look_at != "guard" and r.me.units.size() > 1: v.add_child(Paper.item("Leave a regiment as a guard", "", func(): c.look_at = "guard"; depot(c, d)))
+		v.add_child(Paper.item("Pack it up", "take along what fits", func(): Stores.strike(r, d); c.close()))
+	else: v.add_child(Paper.item("Ride there", "%d km" % int(d.p.distance_to(r.me.p)), func(): c.close(); r.order(d.p)))
+	v.add_child(Paper.item("Close", "", c.close))
+
+# ---------- foragers ----------
+
+static func open_forage(c: Campaign) -> void: # where to, how, and how many
+	var r := c.realm
+	var v: VBoxContainer = c.open("forage", [640])[0]
+	v.add_child(Paper.title("Send out foragers", 28))
+	var l := Forage.villages(r)
+	if l.is_empty():
+		v.add_child(Paper.text("No village near you has anything left to give.", 17))
+		v.add_child(Paper.button("Back", c.open_wagons))
+		return
+	var w: Dictionary = c.graze
+	if not w.get("i", -1) in l: w.i = l[0]
+	w.merge({"way": "pay", "n": 1})
+	var n: int = Forage.SIZE[w.n][1]
+	var again := func(k: String, x) -> void:
+		w[k] = x
+		open_forage(c)
+	v.add_child(Paper.head("Where?"))
+	var box := c.scroll(v, 190.0, "forage")
+	for i in l.slice(0, 12):
+		var bad: bool = r.hostile(r.towns[i].o, r.me.o)
+		box.add_child(Paper.item(Forage.called(r, i) + (", enemy country" if bad else ""), "%d km, bread for %s" % [int(r.town_pos(i).distance_to(r.me.p)), plural(int(Forage.hope(r, i, n, w.way)), "day", "days")], again.bind("i", i), i == w.i))
+	v.add_child(Paper.head("How?"))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	for k in Forage.WAY: h.add_child(Paper.cream(Forage.WAY[k][0], func(): pass) if w.way == k else Paper.button(Forage.WAY[k][0], again.bind("way", k)))
+	v.add_child(Paper.text(Forage.WAY[w.way][1] + ".", 15, Paper.FADED))
+	v.add_child(Paper.head("How many men?"))
+	var g := HBoxContainer.new()
+	g.add_theme_constant_override("separation", 8)
+	v.add_child(g)
+	for k in Forage.SIZE.size():
+		var t := "%s, %d" % [Forage.SIZE[k][0], Forage.SIZE[k][1]]
+		g.add_child(Paper.cream(t, func(): pass) if w.n == k else Paper.button(t, again.bind("n", k)))
+	v.add_child(Paper.text("They bring their wagons back to you wherever you are. On the way they can be attacked. Good scouts may warn them.", 15, Paper.FADED))
+	var pay := Forage.cost(r, w.i, n, w.way)
+	var acts := HBoxContainer.new()
+	acts.add_theme_constant_override("separation", 10)
+	v.add_child(acts)
+	acts.add_child(Paper.cream("Send them", func():
+		r.say(Forage.send(r, w.i, w.way, n))
+		c.close(), Forage.why_not(r) != "" or r.me.gold < pay, Forage.why_not(r) if Forage.why_not(r) != "" else "You cannot pay them" if r.me.gold < pay else "", "%s fr." % c.wrote(pay) if pay > 0 else ""))
+	acts.add_child(Paper.button("Not now", c.close))
+
+static func alarm(c: Campaign, a: Dictionary) -> void: # an enemy comes for the foragers, and the scouts saw him
+	var r := c.realm
+	var p := r.party(a.id)
+	var q := r.party(a.foe)
+	var done := func() -> void:
+		r.ask = {}
+		c.close()
+	if p.is_empty() or q.is_empty():
+		done.call()
+		return
+	Rooms.look(c, p.p)
+	var v: VBoxContainer = c.open("alarm", [440], "right")[0]
+	v.add_child(Paper.title("Your scouts saw them", 28, Paper.RED))
+	var hours := maxi(1, int(q.p.distance_to(p.p) / maxf(5.0, r.pace(q)) * 24.0))
+	v.add_child(Paper.text("%s, about %d men, %s from your foragers near %s." % [q.n, int(round(r.men(q.units) / 10.0) * 10), plural(hours, "hour", "hours"), r.map.towns[r.nearest_town(p.p)].n], 18))
+	v.add_child(Paper.text("They are %d. On their wagons: %s." % [r.men(p.units), Stores.words(p.cargo, r)], 16, Paper.FADED))
+	var k := r.power(p.units) * 1.3 / maxf(1.0, r.power(q.units))
+	v.add_child(Paper.text("Behind walls and wagons their chances look %s." % c.chance(k), 16, Paper.GREEN if k > 1.3 else Paper.RED if k < 0.8 else Paper.TITLE))
+	v.add_child(Paper.item("Come back now", "as fast as they can", func(): Forage.come_back(p); done.call(), true))
+	v.add_child(Paper.item("Stand and fight", "", func(): Forage.stand(r, p); done.call()))
+	v.add_child(Paper.item("Carry on", "perhaps they were not seen", done))
+
+# ---------- a new regiment, ordered from the army ----------
+
+static func open_raise(c: Campaign) -> void:
+	var r := c.realm
+	var v: VBoxContainer = c.open("raise", [760])[0]
+	v.add_child(Paper.title("Raise a regiment", 28))
+	v.add_child(Paper.text("The nearest town with the right buildings, and with coats and muskets in store, raises and arms it. Then it marches to you, and can be attacked on the way.", 16, Paper.FADED))
+	if Draft.full(r): v.add_child(Paper.text("Your rank allows no more than %d regiments." % r.room(), 17, Paper.RED))
+	var box := c.scroll(v, minf(480.0, c.ui_height() - 420.0), "raise")
+	var l := Draft.kinds(r)
+	l.sort_custom(func(a, b): return Realm.COST[a[0]][0] < Realm.COST[b[0]][0])
+	for q in l:
+		var b := Paper.cream("Raise it", func():
+			var t := Draft.raise(r, q[0])
+			r.say(t)
+			c.close(), q[4] != "" or Draft.full(r), q[4], "%s fr." % c.wrote(q[3]))
+		shelf_row(c, box, card(c, q[0]), Data.T[q[0]].n, "%d men" % Data.T[q[0]].men, -1.0, upper(q[4]) + "." if q[4] != "" else "At %s, %d km away. Ready in %d days." % [r.map.towns[q[1]].n, int(r.town_pos(q[1]).distance_to(r.me.p)), q[2]], [b])
+	if l.is_empty(): box.add_child(Paper.text("No town of your country can raise anybody now.", 17))
+	v.add_child(Paper.button("Back", func(): c.toggle("army")))

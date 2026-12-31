@@ -1,0 +1,43 @@
+class_name Fps extends CanvasLayer
+# The small counter of pictures a second, bottom right, everywhere in the game (v0.068). F12 or the settings switch it.
+static var on := true
+var tag := Label.new()
+var since := 0.0
+var many := 0
+var worst := 0.0
+
+func _ready() -> void:
+	layer = 90
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	tag.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tag.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	tag.offset_right = -8
+	tag.offset_bottom = -3
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.add_theme_font_size_override("font_size", 14)
+	tag.add_theme_constant_override("outline_size", 5)
+	tag.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	add_child(tag)
+	visible = on
+
+func _process(dt: float) -> void:
+	visible = on
+	since += dt
+	many += 1
+	worst = maxf(worst, dt)
+	if since < 0.5: return
+	var n := many / since
+	tag.text = "%d fps" % roundi(n) + (", %d ms" % roundi(worst * 1000.0) if worst > 0.1 else "") # a long stop is named
+	tag.add_theme_color_override("font_color", Color(0.72, 0.90, 0.68) if n >= 45.0 else Color(0.98, 0.80, 0.40) if n >= 25.0 else Color(1.0, 0.48, 0.38))
+	since = 0.0
+	many = 0
+	worst = 0.0
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F12: flip(not on)
+
+static func flip(yes: bool) -> void:
+	on = yes
+	Options.keep("play", "fps", yes)

@@ -1,0 +1,361 @@
+class_name Sketch
+extends RefCounted
+# A plan before the battle (v0.065): what the scouts think they saw, arrows for the corps, "guns here", and who sets out when.
+# Afterwards each corps follows it; an order of the player's own to a corps ends that corps' part of the plan.
+# State: Battle.sheet {on, guess, dark, steps, begun}. A step: {k (corps or -1), units, n, what (attack, go, guns), arm, pts, when, state, t}.
+# when: ["now"], ["min", 2], ["there", i], ["met", i], ["word"]. Only static functions; the pictures are drawn on the Hud. All numbers are ours
+
+const SIDE := Color(0.36, 0.62, 1.0)
+const HORSE := Color(0.45, 0.86, 0.42)
+const GUNS := Color(1.0, 0.80, 0.28)
+const FOE := Color(1.0, 0.34, 0.25)
+
+static func can(b: Battle) -> bool: return b != null and b.placing() and not Wall.on and not b.practice
+
+static func open(b: Battle, skill := 0.4) -> void:
+	if b.sheet.is_empty(): b.sheet = {"on": false, "guess": [], "dark": [], "steps": [], "begun": false}
+	if b.sheet.guess.is_empty() and b.sheet.dark.is_empty() and b.fog: scouted(b, clampf(skill, 0.0, 1.0))
+	b.sheet.on = true
+
+static func scouted(b: Battle, skill: float) -> void: # what they tell him: never exact, some of it old, some of it missing
+	var left := b.units.filter(func(u): return u.side == 1 and u.alive() and not u.seen)
+	var kinds := {}
+	var known := false
+	while not left.is_empty():
+		var own := [left.pop_back()] # those of one arm who stand together
+		var more := true
+		while more:
+			more = false
+			for u in left.duplicate():
+				if own.size() >= 6: break
+				if u.d.k == own[0].d.k and own.any(func(o): return o.pos2().distance_to(u.pos2()) < 210.0):
+					own.append(u)
+					left.erase(u)
+					more = true
+		var arm: String = own[0].d.k
+		if not kinds.has(arm): kinds[arm] = false
+		if randf() > {"inf": 0.85, "cav": 0.55, "art": 0.5}[arm] + 0.35 * skill and (known or arm != "inf"): continue # nobody saw them
+		known = known or arm == "inf"
+		kinds[arm] = true
+		var who: int = [0, 0, 0, 1, 1, 2, 3].pick_random()
+		var off: float = lerpf(125.0, 55.0, skill) * [1.0, 0.8, 1.2, 1.5][who]
+		var mid := General.middle(own)
+		var wide := 40.0
+		var men := 0
+		for u in own:
+			wide = maxf(wide, absf(u.pos2().x - mid.x) + u.hx)
+			men += u.men
+		var n := men * randf_range(0.7, 1.35)
+		var round_ := 100.0 if n > 900.0 else 50.0
+		var at := mid + Vector2.from_angle(randf() * TAU) * off * randf_range(0.35, 1.0)
+		at.y = maxf(at.y, -Placing.LINE)
+		var t := "About %d guns" % maxi(2, roundi(own.reduce(func(x, u): return x + u.guns_left(), 0) * randf_range(0.7, 1.4))) if arm == "art" else "About %s %s" % [comma(maxi(50, int(roundf(n / round_) * round_))), "foot" if arm == "inf" else "horse"]
+		if who == 3: t = {"inf": "Many foot soldiers", "cav": "Horsemen here?", "art": "Cannon here?"}[arm]
+		b.sheet.guess.append({"at": at, "r": Vector2(minf(wide, 330.0) + off * 0.45, 55.0 + off * 0.45), "arm": arm, "t": t, "by": "%s, %d minutes ago" % [["scouts", "outposts", "a deserter", "a farmer"][who], [10, 15, 20, 30, 40, 60].pick_random()]})
+	for arm in kinds: if not kinds[arm]: b.sheet.dark.append({"inf": "Nobody has seen their infantry", "cav": "Nobody knows where their cavalry is", "art": "Nobody has seen their guns"}[arm])
+
+static func comma(n: int) -> String: return str(n) if n < 1000 else "%d,%03d" % [n / 1000, n % 1000]
+
+static func near_foe(b: Battle, p: Vector2) -> bool:
+	for g in b.sheet.guess: if ((p - g.at) / (g.r + Vector2(70, 90))).length() < 1.0: return true
+	return b.units.any(func(u): return u.side == 1 and u.seen and u.alive() and u.edge_to(p) < 130.0)
+
+static func add(b: Battle, k: int, units: Array, line: Array) -> Dictionary: # an arrow is finished: line is what he drew
+	units = units.filter(func(u): return u.side == 0 and not u.ally and u.state == "ready" and u.men > 0)
+	if units.is_empty() or line.size() < 2: return {}
+	var guns: bool = units.all(func(u): return u.d.k == "art")
+	var pts := thin(line)
+	var end: Vector2 = pts[-1]
+	var what := "guns" if guns else "attack" if near_foe(b, end) else "go"
+	for q in b.sheet.steps.duplicate(): # one arrow for each: the new one replaces the old
+		if k >= 0 and q.k == k or k < 0 and q.k < 0 and q.units.any(func(u): return u in units): erase(b, b.sheet.steps.find(q))
+	var name_: String = b.corps[k].n if k >= 0 else units[0].title if units.size() == 1 else "%d batteries" % units.size() if guns else b.brigs[units[0].brigade].n if units[0].brigade >= 0 and units[0].brigade < b.brigs.size() and units.all(func(u): return u.brigade == units[0].brigade) else "%d regiments" % units.size()
+	var horse: bool = units.all(func(u): return u.is_cav())
+	var q := {"k": k, "units": units, "n": name_, "what": what, "arm": "art" if guns else "cav" if horse else "inf", "pts": pts, "when": ["now"], "state": "wait", "t": 0.0, "his": 0, "leg": 0}
+	b.sheet.steps.append(q)
+	return q
+
+static func thin(line: Array) -> Array: # a drawn line as a few places to march to
+	var out := [line[0]]
+	var len_ := 0.0
+	for i in range(1, line.size()): len_ += line[i].distance_to(line[i - 1])
+	var each := maxf(90.0, len_ / 6.0)
+	for p in line: if p.distance_to(out[-1]) > each and p.distance_to(line[-1]) > each * 0.6: out.append(p)
+	out.append(line[-1])
+	return out
+
+static func erase(b: Battle, i: int) -> void:
+	if i < 0 or i >= b.sheet.steps.size(): return
+	b.sheet.steps.remove_at(i)
+	for q in b.sheet.steps:
+		if q.when[0] in ["there", "met"]:
+			if q.when[1] == i: q.when = ["now"]
+			elif q.when[1] > i: q.when[1] -= 1
+
+static func next_when(b: Battle, i: int) -> void: # a click on the line: the next possibility
+	var all := [["now"], ["min", 2], ["min", 5]]
+	for j in b.sheet.steps.size():
+		if j == i or loops(b, i, j): continue
+		if b.sheet.steps[j].what != "guns": all.append(["met", j])
+		all.append(["there", j])
+	all.append(["word"])
+	var at := all.find(b.sheet.steps[i].when)
+	b.sheet.steps[i].when = all[(at + 1) % all.size()]
+
+static func loops(b: Battle, i: int, j: int) -> bool: # would the two wait for each other for ever?
+	for n in 12:
+		var w: Array = b.sheet.steps[j].when
+		if not w[0] in ["there", "met"]: return false
+		j = w[1]
+		if j == i: return true
+	return true
+
+static func says(b: Battle, q: Dictionary) -> String:
+	match q.when[0]:
+		"min": return "after %d minutes" % q.when[1]
+		"there": return "when %d is in place" % (q.when[1] + 1)
+		"met": return "when %d is fighting" % (q.when[1] + 1)
+		"word": return "on your word" if not b.started else "waits for your word: click"
+	return "at once"
+
+static func does(q: Dictionary) -> String: return {"attack": "attack", "go": "take this ground", "guns": "guns here"}[q.what]
+
+# ---------- during the battle ----------
+
+static func tick(b: Battle, _dt: float) -> void:
+	if b.sheet.is_empty() or b.sheet.steps.is_empty(): return
+	if not b.sheet.begun:
+		b.sheet.begun = true
+		b.sheet.on = false
+		b.sheet.next = 0.0
+		for q in b.sheet.steps:
+			q.his = b.corps[q.k].get("his_n", 0) if q.k >= 0 else 0
+			if q.k < 0: q.told = q.units.map(func(u): return u.told_at)
+	if b.now < b.sheet.next: return
+	b.sheet.next = b.now + 0.5
+	for i in b.sheet.steps.size():
+		var q: Dictionary = b.sheet.steps[i]
+		if q.state in ["done", "off"]: continue
+		if q.k >= 0:
+			var c: Dictionary = b.corps[q.k]
+			if c.fallen or c.get("his_n", 0) != q.his or c.order == "own": # the player has other ideas
+				q.state = "off"
+				continue
+			c.his_t = b.now # a marshal above him leaves them alone meanwhile
+		else:
+			for n in range(q.units.size() - 1, -1, -1):
+				if not is_instance_valid(q.units[n]) or not q.units[n].alive() or q.units[n].told_at != q.told[n]:
+					q.units.remove_at(n)
+					q.told.remove_at(n)
+			if q.units.is_empty():
+				q.state = "off"
+				continue
+		if q.state == "wait":
+			var go := false
+			match q.when[0]:
+				"now": go = true
+				"min": go = b.now >= q.when[1] * 60.0
+				"there": go = b.sheet.steps[q.when[1]].state in ["there", "met", "done", "off"]
+				"met": go = b.sheet.steps[q.when[1]].state in ["met", "done", "off"]
+			if go: begin(b, i)
+		else: follow(b, i)
+
+static func begin(b: Battle, i: int) -> void:
+	var q: Dictionary = b.sheet.steps[i]
+	q.state = "run"
+	q.t = b.now
+	b.say("%s sets out: %s" % [q.n, does(q)], true)
+	if q.k >= 0:
+		var c: Dictionary = b.corps[q.k]
+		c.staff = true
+		General.give(b, q.k, "attack" if q.what == "attack" else "hold", q.pts[-1])
+		c.staff = false
+		var mid := General.middle(General.of(b, q.k))
+		c.path = q.pts.slice(1)
+		if q.what == "attack": # they stop within reach of the place, and look
+			c.order = "attack"
+			c.aim = q.pts[-1]
+			var way: Vector2 = q.pts[-1] - q.pts[-2]
+			c.path[-1] = q.pts[-1] - way.normalized() * minf(way.length() * 0.6, 125.0)
+		c.phase = "march"
+		c.post = mid
+		var first: Vector2 = c.path[0] - mid
+		if first.length() > 20.0: c.yaw = atan2(first.x, first.y)
+		General.step(c)
+		return
+	q.leg = 1
+	var mid := General.middle(q.units)
+	q.slots = q.units.map(func(u): return (u.pos2() - mid).rotated(u.rotation.y))
+	for u in q.units:
+		if u.d.k == "art" and u.corps >= 0: General.detach(b, [u], true)
+		u.led = false
+	leg(q)
+
+static func leg(q: Dictionary) -> void: # all of them to the next place, as they stand to each other
+	var way: Vector2 = q.pts[q.leg] - q.pts[q.leg - 1]
+	var yaw := atan2(way.x, way.y)
+	if q.arm == "art": yaw = 0.0 if absf(yaw) > 1.2 else yaw # the muzzles towards the enemy
+	for n in q.units.size(): q.units[n].go(q.pts[q.leg] + q.slots[n].rotated(-yaw), yaw)
+
+static func follow(b: Battle, i: int) -> void:
+	var q: Dictionary = b.sheet.steps[i]
+	if q.k >= 0:
+		var c: Dictionary = b.corps[q.k]
+		if c.phase == "fight": q.state = "met"
+		elif c.phase == "stand" and c.path.is_empty() and q.state == "run": q.state = "there"
+		if q.state == "met" and c.phase == "stand": q.state = "done"
+		if q.state == "there" and q.what != "attack": q.state = "done"
+		return
+	if q.units.any(func(u): return not u.fighting.is_empty()): q.state = "met"
+	if q.state in ["met", "there"]: q.state = "done"
+	if q.what == "attack": # whoever finds an enemy near his way goes for him
+		var found := false
+		for u in q.units:
+			var e := b.nearest(u)
+			if e == null or not e.seen or u.gap_to(e) > (150.0 if u.is_cav() else 110.0): continue
+			found = true
+			if u.d.k != "art" and u.order != "attack": u.attack(e, false)
+		if found:
+			q.state = "met"
+			return
+	if q.units.all(func(u): return u.order == "none"):
+		q.leg += 1
+		if q.leg < q.pts.size(): leg(q)
+		else: q.state = "there" if q.what == "attack" else "done"
+
+static func word(b: Battle, i: int) -> void: # he says so
+	if b.started and b.sheet.steps[i].state == "wait": begin(b, i)
+
+# ---------- pictures ----------
+
+static func paint(h: Hud, b: Battle) -> void: # on the ground: ovals and arrows
+	if b.sheet.is_empty(): return
+	var taken: Array[Rect2] = [Rect2(h.get_viewport_rect().size.x * 0.5 - 434, 0, 868, 152), h.map_rect.grow(6.0)]
+	if b.sheet.on: for g in b.sheet.guess: oval(h, g, taken)
+	if b.sheet.on or h.main.marks.visible:
+		for i in b.sheet.steps.size():
+			var q: Dictionary = b.sheet.steps[i]
+			if q.state in ["done", "off"]: continue
+			var strong := 1.0
+			if not b.sheet.on: # once it has begun: thin and faint, and gone soon after they are there
+				strong = 0.5
+				if q.state in ["there", "met"]:
+					if not q.has("over"): q.over = b.now
+					strong *= 1.0 - (b.now - q.over) / 4.0
+				else: q.erase("over")
+				if strong <= 0.02: continue
+			band(h, q.pts, tint(q.arm), q.arm == "cav", q.what == "guns", strong)
+			tag(h, q.pts[-1] if q.what == "guns" else q.pts[0].lerp(q.pts[1], 0.35), str(i + 1), Color(tint(q.arm), strong))
+	if h.main.pen.size() > 1: band(h, h.main.pen, tint(h.main.pen_arm), h.main.pen_arm == "cav", h.main.pen_arm == "art")
+
+static func tint(arm: String) -> Color: return HORSE if arm == "cav" else GUNS if arm == "art" else SIDE
+
+static func on(h: Hud, p: Vector2) -> Vector2: # a place on the ground as it lies on the screen. INF: behind him
+	var v := Vector3(p.x, Land.h(p.x, p.y) + 0.4, p.y)
+	return Vector2.INF if h.main.cam.is_position_behind(v) else h.main.cam.unproject_position(v)
+
+static func oval(h: Hud, g: Dictionary, taken: Array[Rect2]) -> void:
+	var pts := PackedVector2Array()
+	for i in 49:
+		var p := on(h, g.at + Vector2.from_angle(i * TAU / 48.0) * g.r)
+		if p == Vector2.INF: return
+		pts.append(p)
+	var mid := on(h, g.at)
+	if mid == Vector2.INF: return
+	var red := PackedColorArray([Color(FOE, 0.13), Color(FOE, 0.13), Color(FOE, 0.13)])
+	for i in 48: h.draw_primitive(PackedVector2Array([mid, pts[i], pts[i + 1]]), red, PackedVector2Array()) # behind a hill the outline can cross itself, so no polygon
+	for i in range(0, 48, 2):
+		h.draw_line(pts[i], pts[i + 1], Color(0, 0, 0, 0.35), 4.5, true)
+		h.draw_line(pts[i], pts[i + 1], Color(FOE, 0.95), 2.4, true)
+	var c := on(h, g.at)
+	var w := maxf(h.font.get_string_size(g.t, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x, h.font.get_string_size(g.by, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x) + 22.0
+	var r := Rect2(c - Vector2(w * 0.5, 24), Vector2(w, 48))
+	r.position.x = clampf(r.position.x, 6.0, h.get_viewport_rect().size.x - w - 6.0)
+	for tries in 6: # below whatever is there already
+		for o in taken: if o.intersects(r): r.position.y = o.end.y + 4.0
+	taken.append(r)
+	h.draw_rect(r, Color(0.10, 0.04, 0.03, 0.80))
+	h.draw_rect(r, Color(FOE, 0.8), false, 1.2)
+	h.text(r.position + Vector2(0, 20), g.t, 19, Color(1.0, 0.94, 0.88), HORIZONTAL_ALIGNMENT_CENTER, w, 0)
+	h.text(r.position + Vector2(0, 40), g.by, 15, Color(1.0, 0.80, 0.72), HORIZONTAL_ALIGNMENT_CENTER, w, 0)
+
+static func band(h: Hud, line: Array, col: Color, broken := false, plain := false, strong := 1.0) -> void: # a broad arrow lying on the grass
+	var pts := []
+	for i in line.size() - 1:
+		var n := maxi(1, int(line[i].distance_to(line[i + 1]) / 12.0))
+		for j in n: pts.append((line[i] as Vector2).lerp(line[i + 1], float(j) / n))
+	pts.append(line[-1])
+	if pts.size() < 3: return
+	for r in 3: # rounder corners
+		var o := pts.duplicate()
+		for i in range(1, pts.size() - 1): pts[i] = (o[i - 1] + o[i] * 2.0 + o[i + 1]) * 0.25
+	var last := maxi(1, pts.size() - 4)
+	for i in range(0, last):
+		if broken and i % 4 > 1: continue
+		var a: Vector2 = pts[i]
+		var z: Vector2 = pts[i + 1]
+		var side := (z - a).orthogonal().normalized() * lerpf(4.0, 9.0, float(i) / last) * (0.5 if plain else 1.0) * (0.45 if strong < 0.6 else 1.0)
+		quad(h, [a - side, a + side, z + side, z - side], Color(col, 0.62 * strong))
+	var tip: Vector2 = pts[-1]
+	var from: Vector2 = pts[last]
+	var side := (tip - from).orthogonal().normalized() * (22.0 if strong > 0.6 else 13.0)
+	if plain: # a spot for guns
+		for i in 24:
+			var a := on(h, tip + Vector2.from_angle(i * TAU / 24.0) * 26.0)
+			var z := on(h, tip + Vector2.from_angle((i + 1) * TAU / 24.0) * 26.0)
+			if a != Vector2.INF and z != Vector2.INF: h.draw_line(a, z, Color(col, strong), 3.0 if strong > 0.6 else 1.6, true)
+	else: quad(h, [from - side, tip, from + side], Color(col, 0.85 * strong))
+
+static func quad(h: Hud, l: Array, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for p in l:
+		var q := on(h, p)
+		if q == Vector2.INF: return
+		pts.append(q)
+	if absf((pts[1] - pts[0]).cross(pts[2] - pts[0])) < 0.5: return
+	h.draw_colored_polygon(pts, col)
+
+static func tag(h: Hud, p: Vector2, t: String, col: Color) -> void:
+	var c := on(h, p)
+	if c == Vector2.INF: return
+	h.draw_circle(c, 13.0, Color(0.04, 0.06, 0.12, 0.95 * col.a))
+	h.draw_arc(c, 13.0, 0, TAU, 28, col, 2.0, true)
+	h.text(c + Vector2(-13, 6), t, 16, Color(1, 1, 1, col.a), HORIZONTAL_ALIGNMENT_CENTER, 26, 0)
+
+static func panel(h: Hud, size_: Vector2) -> void: # the plan as a list, under the small map
+	h.plan_rects.clear()
+	var b: Battle = h.main.battle
+	if b.sheet.is_empty(): return
+	var on_: bool = b.sheet.on
+	var steps: Array = b.sheet.steps
+	if not on_ and (steps.is_empty() or not steps.any(func(q): return q.state == "wait")): return
+	var w := 272.0
+	var lines := []
+	if on_:
+		lines = ["Take a corps and draw its way with", "the left button. End it at the enemy", "and they attack. A battery alone gets", "a place for its guns."] if steps.is_empty() else []
+		for t in b.sheet.dark: lines.append(t)
+	var r := Rect2(size_.x - w - 6, h.map_rect.end.y + 12, w, 36 + steps.size() * 40 + lines.size() * 17 + (8 if lines.size() > 0 else 0))
+	h.brass(r)
+	h.text(r.position + Vector2(12, 24), "Your plan", 18, Hud.CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	var y := r.position.y + 34.0
+	for i in steps.size():
+		var q: Dictionary = steps[i]
+		var row := Rect2(r.position.x + 5, y, w - 10, 38)
+		var off: bool = q.state in ["done", "off"]
+		if row.has_point(h.get_local_mouse_position()) and not off: h.draw_rect(row, Color(1, 1, 1, 0.08))
+		var c := Color(0.6, 0.6, 0.6) if off else tint(q.arm)
+		h.draw_circle(row.position + Vector2(14, 15), 10.0, Color(c, 0.9))
+		h.text(row.position + Vector2(4, 20), str(i + 1), 14, Color(0.05, 0.06, 0.1), HORIZONTAL_ALIGNMENT_CENTER, 20, 0)
+		h.text(row.position + Vector2(30, 15), "%s: %s" % [q.n, does(q)], 14, Color.WHITE if not off else Color(0.65, 0.65, 0.65), HORIZONTAL_ALIGNMENT_LEFT, w - 62, 0)
+		h.text(row.position + Vector2(30, 31), {"wait": says(b, q), "run": "on the way", "there": "in place", "met": "fighting", "done": "done", "off": "other orders"}[q.state], 13, Color(1.0, 0.86, 0.5) if q.state == "wait" else Color(0.75, 0.8, 0.86), HORIZONTAL_ALIGNMENT_LEFT, w - 62, 0)
+		if on_:
+			var x := Rect2(row.end.x - 24, row.position.y + 6, 22, 24)
+			h.text(x.position + Vector2(0, 17), "×", 20, Color(1.0, 0.6, 0.5), HORIZONTAL_ALIGNMENT_CENTER, 22, 0)
+			h.plan_rects.append([x, "erase", i])
+			h.plan_rects.append([row, "when", i])
+		elif q.state == "wait": h.plan_rects.append([row, "word", i])
+		y += 40.0
+	for t in lines:
+		h.text(Vector2(r.position.x + 12, y + 14), t, 13, Color(0.84, 0.84, 0.80), HORIZONTAL_ALIGNMENT_LEFT, w - 20, 0)
+		y += 17.0
+	h.plan_rects.append([r, "", -1])

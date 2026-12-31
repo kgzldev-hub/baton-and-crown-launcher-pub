@@ -1,0 +1,332 @@
+class_name Saves
+# Saved campaigns since v0.068. Every campaign has a folder of its own under user://saves, with the saves the player made and its own automatic ones.
+# A file: "BCS1", the length of the head, the head (what the list shows), then the packed campaign. It is written under another name first and then renamed,
+# so a crash never spoils one. With Realm.SAVE set (tests, pictures) none of this is used.
+
+static var ROOT := "user://saves"
+static var OLD_FILE := "user://campaign.sav" # versions before v0.068 had only this one. It is read and never changed
+const AUTOS := 5                       # automatic saves kept for each campaign
+const QUICK := 3                       # and quick ones
+const MARK := "BCS1"
+
+static var run := Time.get_unix_time_from_system() # when this game was started: another game that runs beside it keeps its own automatic saves
+static var job := -1                   # the save that is being written beside the game
+static var trouble := ""               # what went wrong with it, for the player
+static var newest := ""                # the last one written or loaded in this game
+static var before_battle := ""
+static var bad := {}                   # files that turned out to be damaged when loading
+static var ms := 0.0                   # what the last save cost the picture
+
+# ---------- writing ----------
+
+static func new_id() -> String: return "c%x%04x" % [int(Time.get_unix_time_from_system() * 1000.0), (OS.get_process_id() * 31 + Time.get_ticks_usec()) & 0xffff]
+
+static func head(r: Realm, kind: String, name_ := "") -> Dictionary:
+	var m: Dictionary = r.me
+	var i := r.nearest_town(m.p)
+	return {"cid": m.cid, "n": m.n, "o": m.o, "rank": Realm.RANKS.get(m.o, Realm.RANKS.FR)[r.rank()], "land": Data.NATION[r.nation(m.o)].n, "day": r.day, "date": r.date_text(), "place": r.map.towns[i].n if r.town_pos(i).distance_to(m.p) < 6.0 else "near " + r.map.towns[i].n,
+		"men": r.men(m.units), "gold": int(m.gold), "kind": kind, "name": name_, "time": Time.get_unix_time_from_system(), "run": run}
+
+static func write(r: Realm, kind: String, name_ := "") -> String: # kind: battle, after, time, leave (automatic), quick or own
+	wait()
+	var t := Time.get_ticks_usec()
+	if not r.me.has("cid"): r.me.cid = new_id()
+	var h := head(r, kind, name_)
+	var body := var_to_bytes(r.pack())
+	var dir: String = ROOT + "/" + h.cid
+	var path := "%s/%013d_%s_%05d.sav" % [dir, int(h.time * 1000.0), kind, OS.get_process_id() % 100000]
+	newest = path
+	if kind == "battle": before_battle = path
+	job = WorkerThreadPool.add_task(put.bind(path, h, body), true, "saving")
+	ms = (Time.get_ticks_usec() - t) / 1000.0
+	print("saved %s: %s, %s (%.0f ms)" % [kind, h.date, path.get_file(), ms])
+	return path
+
+static func put(path: String, h: Dictionary, body: PackedByteArray) -> void: # beside the game
+	var small := body.compress(FileAccess.COMPRESSION_ZSTD)
+	h.full = body.size()
+	h.size = small.size()
+	h.sum = sum(small)
+	var top := var_to_bytes(h)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		trouble = "The campaign could not be saved: %s" % error_string(FileAccess.get_open_error())
+		return
+	f.store_buffer(MARK.to_ascii_buffer())
+	f.store_32(top.size())
+	f.store_buffer(top)
+	f.store_buffer(small)
+	var e := f.get_error()
+	f.close()
+	if e == OK and FileAccess.get_md5(tmp) == "" or e != OK or not whole(tmp):
+		DirAccess.remove_absolute(tmp)
+		trouble = "The campaign could not be saved. Is the disk full?"
+		return
+	if DirAccess.rename_absolute(tmp, path) != OK:
+		trouble = "The campaign could not be saved."
+		return
+	keep(path.get_base_dir())
+
+static func sum(b: PackedByteArray) -> String:
+	var c := HashingContext.new()
+	c.start(HashingContext.HASH_MD5)
+	c.update(b)
+	return c.finish().hex_encode()
+
+static func whole(path: String) -> bool:
+	var h := look(path)
+	return not h.is_empty() and not h.get("bad", false) and not body_of(path, h).is_empty()
+
+static func keep(dir: String) -> void: # the oldest automatic ones go. Never one the player made, never one of another game that runs beside this
+	var autos := []
+	var quick := []
+	for f in DirAccess.get_files_at(dir):
+		if not f.ends_with(".sav"): continue
+		var kind := f.get_slice("_", 1)
+		if kind == "own": continue
+		var h := look(dir + "/" + f)
+		if h.get("bad", false) or h.run != run and h.time > run: continue
+		(quick if kind == "quick" else autos).append(f)
+	for l in [[autos, AUTOS], [quick, QUICK]]:
+		l[0].sort()
+		for f in l[0].slice(0, maxi(0, l[0].size() - l[1])):
+			if dir + "/" + f != before_battle: DirAccess.remove_absolute(dir + "/" + f)
+
+static func wait() -> void:
+	if job >= 0: WorkerThreadPool.wait_for_task_completion(job)
+	job = -1
+
+# ---------- reading ----------
+
+static func look(path: String) -> Dictionary: # only the head
+	var f := FileAccess.open(path, FileAccess.READ)
+	var o := {"bad": true, "path": path, "time": float(FileAccess.get_modified_time(path)), "cid": path.get_base_dir().get_file(), "kind": path.get_file().get_slice("_", 1), "run": 0.0}
+	if f == null or f.get_length() < 12 or f.get_buffer(4) != MARK.to_ascii_buffer(): return o
+	var n := f.get_32()
+	if n < 8 or n > 100000 or f.get_length() < 8 + n: return o
+	var h = bytes_to_var(f.get_buffer(n))
+	if not h is Dictionary or not h.has_all(["cid", "n", "o", "day", "size", "full", "sum", "time"]) or f.get_length() != 8 + n + h.size: return o
+	h.path = path
+	h.from = 8 + n
+	if bad.has(path): h.bad = true
+	return h
+
+static func body_of(path: String, h: Dictionary) -> PackedByteArray:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null: return PackedByteArray()
+	f.seek(h.from)
+	var small := f.get_buffer(h.size)
+	return small.decompress(h.full, FileAccess.COMPRESSION_ZSTD) if sum(small) == h.sum else PackedByteArray()
+
+static func read(path: String) -> Dictionary: # the campaign itself, {} if it is damaged
+	wait()
+	var h := look(path)
+	if not h.get("bad", false):
+		var b := body_of(path, h)
+		if not b.is_empty():
+			var s = bytes_to_var(b)
+			if s is Dictionary:
+				s.me.cid = h.cid
+				return s
+	bad[path] = true
+	return {}
+
+static func list(cid: String) -> Array: # its saves, the newest first
+	wait()
+	var o := []
+	var dir := ROOT + "/" + cid
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with(".sav"): o.append(look(dir + "/" + f))
+		elif f.ends_with(".tmp") and Time.get_unix_time_from_system() - FileAccess.get_modified_time(dir + "/" + f) > 3600.0: DirAccess.remove_absolute(dir + "/" + f)
+	o.sort_custom(func(a, b): return a.time > b.time)
+	return o
+
+static func campaigns() -> Array: # [{cid, top (its newest save that can be read, or {}), all}], the last one played first
+	wait()
+	adopt()
+	var o := []
+	for d in DirAccess.get_directories_at(ROOT) if DirAccess.dir_exists_absolute(ROOT) else PackedStringArray():
+		var l := list(d)
+		if l.is_empty(): continue
+		var good := l.filter(func(h): return not h.get("bad", false))
+		o.append({"cid": d, "top": good[0] if not good.is_empty() else {}, "all": l, "time": l[0].time})
+	o.sort_custom(func(a, b): return a.time > b.time)
+	var last := FileAccess.get_file_as_string(ROOT + "/last.txt") if FileAccess.file_exists(ROOT + "/last.txt") else ""
+	for i in o.size(): if o[i].cid == last: o.push_front(o.pop_at(i))
+	return o
+
+static func played(cid: String) -> void: # "Continue" goes on with this one
+	DirAccess.make_dir_recursive_absolute(ROOT)
+	var f := FileAccess.open(ROOT + "/last.txt", FileAccess.WRITE)
+	if f: f.store_string(cid)
+
+static func newest_of_last() -> String:
+	for c in campaigns(): if not c.top.is_empty(): return c.top.path
+	return ""
+
+static func any() -> bool: return FileAccess.file_exists(Realm.SAVE) if Realm.SAVE != "" else newest_of_last() != ""
+
+static func adopt() -> void: # the one file of the versions before: a copy of it becomes a campaign here. The file itself stays as it is
+	if not FileAccess.file_exists(OLD_FILE): return
+	var stamp := "%d %d" % [FileAccess.get_modified_time(OLD_FILE), FileAccess.get_size(OLD_FILE)]
+	if FileAccess.file_exists(ROOT + "/old.txt") and FileAccess.get_file_as_string(ROOT + "/old.txt") == stamp: return
+	var f := FileAccess.open(OLD_FILE, FileAccess.READ)
+	if f == null: return
+	var whole_ := f.get_length() > 100 and f.get_32() == f.get_length() - 4
+	f.seek(0)
+	var s = f.get_var() if whole_ else null
+	f.close()
+	DirAccess.make_dir_recursive_absolute(ROOT)
+	if s is Dictionary and s.has_all(["me", "day", "towns", "parties"]) and s.me is Dictionary and s.me.has_all(["n", "o", "p", "units"]):
+		var r := Realm.new()
+		if r.unpack(s.duplicate(true)):
+			var cid := "old%x" % (hash([s.me.n, s.me.o]) & 0xffffffff)
+			r.me.cid = cid
+			var h := head(r, "own", "From before v0.068")
+			h.time = float(FileAccess.get_modified_time(OLD_FILE))
+			h.run = 0.0
+			s.me.cid = cid
+			put("%s/%s/%013d_own_00000.sav" % [ROOT, cid, int(h.time * 1000.0)], h, var_to_bytes(s))
+			print("the campaign of an older version is in the list now: ", h.n, ", ", h.date)
+	else: # shown, so that he knows
+		DirAccess.make_dir_recursive_absolute(ROOT + "/damaged_old_file")
+		DirAccess.copy_absolute(OLD_FILE, ROOT + "/damaged_old_file/%013d_own_00000.sav" % [FileAccess.get_modified_time(OLD_FILE) * 1000])
+	if trouble != "": return # try again next time
+	var o := FileAccess.open(ROOT + "/old.txt", FileAccess.WRITE)
+	if o: o.store_string(stamp)
+
+static func away(path: String) -> void: # into the bin of the computer, or gone if it has none
+	if ROOT == "user://saves" and OS.move_to_trash(ProjectSettings.globalize_path(path)) == OK: return
+	if DirAccess.dir_exists_absolute(path):
+		for f in DirAccess.get_files_at(path): DirAccess.remove_absolute(path + "/" + f)
+	DirAccess.remove_absolute(path)
+
+static func face(cid: String) -> Texture2D:
+	var p := ROOT + "/" + cid + "/face.webp"
+	if not FileAccess.file_exists(p): return null
+	var i := Image.new()
+	return ImageTexture.create_from_image(i) if i.load_webp_from_buffer(FileAccess.get_file_as_bytes(p)) == OK else null
+
+static func keep_face(cid: String, i: Image) -> void: # what he looks like, for the list
+	if i == null or i.is_empty() or Realm.SAVE != "": return
+	DirAccess.make_dir_recursive_absolute(ROOT + "/" + cid)
+	i.save_webp(ROOT + "/" + cid + "/face.webp", true, 0.9)
+
+# ---------- the window ----------
+
+static var on := ""                    # the campaign whose saves are shown
+static var sure := ""                  # what he is asked about: a file, or a campaign
+static var word := ""                  # what has to be said
+
+static func ago(t: float) -> String:
+	var d := Time.get_unix_time_from_system() - t
+	if d < 90.0: return "just now"
+	if d < 3600.0: return "%d minutes ago" % int(d / 60.0)
+	if d < 86400.0: return "%d hour%s ago" % [int(d / 3600.0), "" if int(d / 3600.0) == 1 else "s"]
+	return "%d day%s ago" % [int(d / 86400.0), "" if int(d / 86400.0) == 1 else "s"]
+
+static func title(h: Dictionary) -> String:
+	if h.get("bad", false): return "Damaged"
+	match h.kind:
+		"own": return h.name if h.name != "" else "Your save"
+		"quick": return "Quick save"
+		"battle": return "Autosave, before a battle"
+		"after": return "Autosave, after a fight"
+		"leave": return "Autosave, when you left"
+	return "Autosave"
+
+static func page(m, v: VBoxContainer, again: Callable, back: Callable) -> void: # campaigns at the left, the saves of one at the right
+	var all := campaigns()
+	v.add_child(Paper.title("Saved campaigns", 30))
+	v.add_child(Paper.Rule.new())
+	if word != "":
+		v.add_child(Paper.text(word, 17, Paper.RED, false))
+		word = ""
+	var now_ := all.filter(func(c): return c.cid == on)
+	if now_.is_empty(): now_ = all.slice(0, 1)
+	if all.is_empty(): v.add_child(Paper.text("Nothing is saved yet.", 18, Paper.FADED, false))
+	else:
+		on = now_[0].cid
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 22)
+		v.add_child(h)
+		var l := column(h, 400)
+		for c in all: l.add_child(card(c, c.cid == on, func(): on = c.cid; sure = ""; again.call()))
+		var q := column(h, 560)
+		for s in now_[0].all: q.add_child(entry(m, s, again))
+	var low := HBoxContainer.new()
+	low.add_theme_constant_override("separation", 12)
+	v.add_child(low)
+	low.add_child(Paper.button("Back", back))
+	if not all.is_empty():
+		var c: Dictionary = now_[0]
+		var who: String = c.top.get("n", "this damaged campaign")
+		if sure == c.cid:
+			low.add_child(Paper.one(Paper.text("Delete %s with %d save%s?" % ["the whole campaign of " + who if c.top.has("n") else who, c.all.size(), "" if c.all.size() == 1 else "s"], 17, Paper.RED)))
+			low.add_child(Paper.button("Yes, delete it", func(): away(ROOT + "/" + c.cid); sure = ""; on = ""; again.call()))
+			low.add_child(Paper.button("No", func(): sure = ""; again.call()))
+		else: low.add_child(Paper.button("Delete this campaign", func(): sure = c.cid; again.call(), m.campaign != null and m.campaign.realm.me.get("cid", "") == c.cid, "You are playing it"))
+
+static func column(h: Control, w: float) -> VBoxContainer:
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(w, 430)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	h.add_child(sc)
+	var l := VBoxContainer.new()
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_constant_override("separation", 8)
+	sc.add_child(l)
+	return l
+
+static func panel(lit: bool, f: Callable) -> Array: # a card one can click on, and the row inside it
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Paper.box(Paper.PICK if lit else Paper.DARK, Paper.GOLD if lit else Color(Paper.GOLD, 0.25), 1, 10, 8))
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 12)
+	p.add_child(r)
+	if f.is_valid():
+		p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		p.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: f.call())
+	return [p, r]
+
+static func lines(r: Control, t: String, col: Color, more: Array) -> void:
+	var z := VBoxContainer.new()
+	z.add_theme_constant_override("separation", 0)
+	z.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	z.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_child(z)
+	z.add_child(Paper.one(Paper.text(t, 19, col)))
+	for q in more: z.add_child(Paper.one(Paper.text(q, 14, Paper.FADED if q == more[-1] else Paper.INK)))
+
+static func card(c: Dictionary, lit: bool, f: Callable) -> Control:
+	var p := panel(lit, f)
+	var h: Dictionary = c.top
+	var t := TextureRect.new()
+	t.texture = face(c.cid)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.custom_minimum_size = Vector2(72, 72)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if t.texture != null or h.is_empty(): p[1].add_child(t)
+	else:
+		t.free()
+		p[1].add_child(Paper.Cameo.new(h.n, h.o == "AT", 72))
+	if h.is_empty(): lines(p[1], "Damaged campaign", Paper.RED, ["None of its saves can be read", ago(c.time)])
+	else: lines(p[1], h.n, Paper.TITLE, ["%s, %s" % [h.rank, h.get("land", h.o)], h.date, "Played %s, %d save%s" % [ago(c.time), c.all.size(), "" if c.all.size() == 1 else "s"]])
+	return p[0]
+
+static func entry(m, h: Dictionary, again: Callable) -> Control:
+	var p := panel(false, Callable())
+	var broken: bool = h.get("bad", false)
+	if broken: lines(p[1], "Damaged", Paper.RED, ["This save cannot be read", ago(h.time)])
+	else: lines(p[1], title(h), Paper.TITLE if h.kind == "own" else Paper.INK, ["%s, %s" % [h.date, h.place], "%s men, %s francs. %s" % [m.comma(h.men), m.comma(h.gold), ago(h.time).left(1).to_upper() + ago(h.time).substr(1)]])
+	if sure == h.path:
+		p[1].add_child(Paper.one(Paper.text("Delete it?", 16, Paper.RED)))
+		p[1].add_child(Paper.button("Yes", func(): away(h.path); sure = ""; again.call()))
+		p[1].add_child(Paper.button("No", func(): sure = ""; again.call()))
+	else:
+		if not broken: p[1].add_child(Paper.button("Load", func(): m.load_save(h.path, again)))
+		p[1].add_child(Paper.button("Delete", func(): sure = h.path; again.call()))
+	return p[0]
