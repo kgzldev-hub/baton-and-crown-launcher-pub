@@ -1,0 +1,408 @@
+class_name People
+extends RefCounted
+# The people he deals with: what they think of him, what they say, favours, tasks, nicknames, and the things that happen in camp.
+# A person he has met is kept in me.folk by a key: {n, o, role, like, owes, life, seen}. His own officers carry `like` themselves.
+
+const ROLE := {"general": "commands %s", "mayor": "Mayor of %s", "merchant": "Merchant at %s", "priest": "Priest at %s", "elder": "Village elder of %s", "lady": "lives at %s", "rival": "at %s", "governor": "Governor of %s"}
+
+static func set_up(r: Realm) -> void:
+	for q in [["folk", {}], ["tasks", []], ["did", {}], ["acts", {}], ["nick", ""], ["nicks", []], ["event", {}], ["next", 9.0]]:
+		if not r.me.is_empty() and not r.me.has(q[0]): r.me[q[0]] = q[1]
+
+# ---------- who they are ----------
+
+static func meet(r: Realm, key: String, n: String, o: String, role: String, where: String) -> Dictionary:
+	if r.me.folk.has(key): return r.me.folk[key]
+	var life := Life.roll(o if Realm.CAREER.has(o) else "FR", n)
+	var like := 0.0
+	for q in Life.remarks(r.me.life, life): like += q[1]
+	var x := {"key": key, "n": n, "o": o, "role": role, "where": where, "life": life, "like": clampf(like, -25.0, 25.0), "owes": 0, "mine": 0, "seen": r.day}
+	r.me.folk[key] = x
+	return x
+
+static func general(r: Realm, p: Dictionary) -> Dictionary: # who leads this army
+	var n: String = p.n
+	if n.ends_with("'s corps") or n.ends_with("'s army") or n.ends_with("'s column"): n = n.left(n.rfind("'s "))
+	elif n.contains("'s ") : n = n.get_slice("'s ", 0)
+	else: n = {"Army of Italy": "Masséna", "The army in Kent": "Sir David Dundas", "The army of Catalonia": "The Captain-General of Catalonia", "The Vienna reserve": "The commander of the reserve"}.get(n, "The commander of " + n)
+	var x := meet(r, "g:" + n, n, p.o, "general", p.n)
+	if KNOWN.has(n): x.life.temper = KNOWN[n].duplicate()
+	return x
+
+const KNOWN := {"Murat": ["bold", "proud"], "Davout": ["hard", "honest"], "Ney": ["bold", "honest"], "Bernadotte": ["sly", "proud"], "Lannes": ["bold", "honest"], "Soult": ["sly", "hard"], "Masséna": ["bold", "sly"], "Marmont": ["proud", "merry"], "Augereau": ["merry", "hard"], "Kutuzov": ["wary", "sly"], "Buxhöwden": ["hard", "proud"], "Mack": ["proud", "bold"], "Archduke Charles": ["wary", "honest"], "Archduke John": ["honest", "wary"], "Brunswick": ["wary", "honest"], "Hohenlohe": ["proud", "bold"], "L'Estocq": ["hard", "honest"], "Castaños": ["merry", "wary"]} # as they are remembered
+
+static func locals(r: Realm, i: int) -> Array: # whom he can speak to in a town or village. Always the same people
+	var t: Dictionary = r.map.towns[i]
+	var born: String = {"FR": "FR", "AT": "AT", "GB": "GB", "RU": "RU", "PR": "PR", "ES": "ES", "TR": "TR", "IT": "IT", "LI": "IT", "NA": "IT", "PA": "IT", "SD": "IT", "ET": "IT", "BA": "NL", "SZ": "CH", "PT": "PT", "SE": "SE", "DK": "DK"}.get(r.born[i], "DE")
+	var out := []
+	for role in (["elder"] if r.is_village(i) else ["mayor", "merchant"] if t.w < 3 else ["mayor", "merchant", "priest"]):
+		var g := RandomNumberGenerator.new()
+		g.seed = hash(t.n + role)
+		out.append(meet(r, "t:%d:%s" % [i, role], Life.name_of(born, g), r.towns[i].o, role, t.n))
+	return out
+
+static func title(x: Dictionary) -> String:
+	return ROLE.get(x.get("role", ""), "%s") % x.get("where", "") if x.has("role") else "serves under you"
+
+static func like(x: Dictionary) -> float: return x.get("like", 5.0)
+
+static func warm(r: Realm, x: Dictionary, by: float) -> void:
+	x.like = clampf(like(x) + by * (1.0 + 0.04 * Staff.level(r, "polit") if by > 0 else 1.0), -100.0, 100.0)
+
+static func opinion(x: Dictionary) -> String:
+	var k := like(x)
+	return "hates you" if k < -55 else "dislikes you" if k < -22 else "is wary of you" if k < -5 else "has no opinion of you" if k < 12 else "likes you" if k < 40 else "is your friend" if k < 70 else "would follow you anywhere"
+
+static func officer_like(r: Realm, o: Dictionary) -> void: # the first impression
+	if o.has("like"): return
+	o.life = Life.roll(r.me.o, o.n)
+	var k := 6.0
+	for q in Life.remarks(r.me.life, o.life): k += q[1]
+	o.like = clampf(k, -25.0, 30.0)
+
+# ---------- talks ----------
+
+static func greeting(r: Realm, x: Dictionary) -> Array: # what he says first: about the player's life, his deeds, or how things stand
+	if x.get("role", "") == "lady": return Hearth.greeting(r, x)
+	var l: Array = Life.remarks(r.me.life, x.life)
+	if r.me.nick != "": l.append(["So you are the one they call %s." % r.me.nick, 2])
+	if r.me.get("glory", 0.0) > 0.15: l.append(["We heard of your victory. Well done.", 3])
+	if r.me.get("glory", 0.0) < -0.12: l.append(["I am sorry about your defeat. It happens to the best.", 0])
+	if x.get("owes", 0) > 0: l.append(["I have not forgotten what I owe you.", 3])
+	if like(x) < -22: return ["What do you want?", -1]
+	if l.is_empty(): return ["Good day, %s." % Realm.RANKS[r.me.o][r.rank()].to_lower(), 0]
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(x.n) + int(r.day / 9.0)
+	return l[g.randi() % l.size()]
+
+static func topics(r: Realm, x: Dictionary) -> Array: # what he can say: [id, text, note, off]
+	if x.get("role", "") == "lady": return Hearth.topics(r, x)
+	var l := []
+	var drank: bool = r.day < x.get("wine", -99.0) + 12.0
+	l.append(["wine", "A glass together?", "not again so soon" if drank else "15 francs", drank or r.me.gold < 15])
+	l.append(["self", "Tell me about yourself", "", false])
+	if x.has("role"):
+		l.append(["news", "What do you hear of the war?", "", false])
+		if x.role != "general" or r.allied(x.o, r.me.o):
+			l.append(["task", "Can I do something for you?", "he has a task" if not offer(r, x).is_empty() else "nothing at present", offer(r, x).is_empty() or like(x) < -22])
+		if x.owes > 0: for f in favours(x): l.append(["f:" + f[0], f[1], "he owes you one" if x.owes == 1 else "he owes you %d" % x.owes, false])
+	else:
+		var said: bool = r.day < x.get("said", -99.0) + 15.0
+		l.append(["praise", "You did well", "you have said that" if said else "he will remember it", said])
+		l.append(["scold", "That was poor work", "he will not forget that either", said])
+	return l
+
+static func favours(x: Dictionary) -> Array:
+	match x.role:
+		"general": return [["men", "Lend me a regiment for good"], ["rumour", "Tell me all you know of the enemy"]]
+		"merchant": return [["gold", "Lend me money. A gift, rather"], ["load", "Fill my wagons"]]
+		"priest": return [["bless", "Speak to my men on Sunday"]]
+		_: return [["bread", "I need bread for my men"], ["lads", "Find me young men who want to serve"]]
+
+static func say(r: Realm, x: Dictionary, what: String) -> String: # his answer
+	var g: Dictionary = x.life
+	if what.begins_with("l:"): return Hearth.say(r, x, what)
+	match what:
+		"wine":
+			x.wine = r.day
+			r.me.gold -= 15.0
+			warm(r, x, 5.0 if "merry" in g.temper else 3.0)
+			act(r, "merry")
+			return ["Your health! One hears the cellars of the enemy are better.", "To absent friends. There are more of them every year.", "Good. Now, what is it you really want?"][int(r.day) % 3]
+		"self":
+			if not x.get("told", false): warm(r, x, 2.0)
+			x.told = true
+			return Life.story(g)
+		"news": return news(r, x)
+		"praise", "scold":
+			x.said = r.day
+			var good: bool = what == "praise"
+			warm(r, x, (6.0 if "proud" in g.temper else 4.0) if good else (-10.0 if "proud" in g.temper else -5.0))
+			if not good:
+				x.xp = x.get("xp", 0.0) + 1.0
+				act(r, "hard")
+			else: act(r, "kind")
+			return "Thank you. The men did it, mostly." if good else "As you say, sir. It will not happen again."
+		"f:men":
+			x.owes -= 1
+			if r.me.units.size() + Van.away(r).size() >= r.room(): return "You could not feed them. Your rank does not allow it. I still owe you."
+			for p in r.parties:
+				if p.kind == "army" and r.allied(p.o, r.me.o) and people_army(p) == x.n and p.units.size() > 3:
+					var u: Dictionary = p.units.filter(func(q): return Data.T[q.k].k == "inf")[0]
+					p.units.erase(u)
+					var mine := r.regiment(u.k, "", int(u.men))
+					mine.xp = maxf(u.xp, 20.0)
+					r.me.units.append(mine)
+					r.join(mine)
+					return "Take %s. They grumble, but they stand." % mine.n
+			x.owes += 1
+			return "I have nobody to spare just now. Ask again."
+		"f:rumour":
+			x.owes -= 1
+			var n := 0
+			for p in r.parties:
+				if p.kind == "army" and r.hostile(p.o, r.me.o) and p.p.distance_to(r.me.p) < 450.0:
+					Staff.note(r, r.me.news, p)
+					n += 1
+			return "Look at the map. This is where they stood when my spies last wrote: %d armies." % n if n > 0 else "There is no enemy army within a fortnight's march."
+		"f:gold":
+			x.owes -= 1
+			r.me.gold += 1200.0
+			return "Twelve hundred francs. We are even."
+		"f:load":
+			x.owes -= 1
+			return "My people will load your wagons. " + r.grab({"cloth": 3, "wine": 3, "tools": 2})
+		"f:bless":
+			x.owes -= 1
+			Crown.cheer(r.me, 0.10)
+			return "I will speak to them of patience. They have need of it."
+		"f:bread":
+			x.owes -= 1
+			r.me.food = minf(30.0, r.me.food + 15.0)
+			return "The bakers will work all night. Fifteen days, not more."
+		"f:lads":
+			x.owes -= 1
+			var n := Crown.give_back(r, 120)
+			return "%d of them wait in the square. Bring some of them back." % n
+	return ""
+
+static func people_army(p: Dictionary) -> String: return String(p.n).get_slice("'s ", 0)
+
+static func news(r: Realm, x: Dictionary) -> String:
+	var from: Vector2 = r.me.p
+	var best := {}
+	for p in r.parties:
+		if p.kind == "army" and r.hostile(p.o, r.me.o) and p.p.distance_to(from) < 260.0 and (best.is_empty() or p.p.distance_to(from) < best.p.distance_to(from)): best = p
+	if not best.is_empty():
+		if like(x) > -5.0:
+			Staff.note(r, r.me.news, best)
+			return "%s was seen near %s. I marked it for you." % [best.n, r.map.towns[r.nearest_town(best.p)].n]
+		return "They say the enemy is closer than you think."
+	return r.wars()
+
+# ---------- tasks ----------
+
+static func offer(r: Realm, x: Dictionary) -> Dictionary: # what he would like done. Stays the same for ten days
+	if r.me.tasks.any(func(t): return t.key == x.key) or r.me.tasks.size() >= 5 or r.day < x.get("done", -99.0) + 12.0: return {}
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(x.key) + int(r.day / 10.0) * 31
+	var at: int = int(x.key.get_slice(":", 1)) if x.key.begins_with("t:") else r.nearest_town(r.me.p)
+	var here := r.town_pos(at)
+	var kinds: Array = {"general": ["scout", "letter", "band"], "merchant": ["goods", "goods", "band"], "mayor": ["band", "letter", "goods"], "elder": ["band", "goods"], "priest": ["letter", "goods"]}.get(x.role, ["letter"])
+	var what: String = kinds[g.randi() % kinds.size()]
+	if what == "band":
+		var near := {}
+		for p in r.parties: if p.kind == "band" and p.p.distance_to(here) < 110.0 and (near.is_empty() or p.p.distance_to(here) < near.p.distance_to(here)): near = p
+		if near.is_empty(): what = "letter"
+		else: return {"what": "band", "key": x.key, "id": near.id, "n": near.n, "till": 25.0, "gold": 150 + int(r.men(near.units) * 0.8), "text": "Drive off %s, last seen near %s" % [near.n, r.map.towns[r.nearest_town(near.p)].n]}
+	if what == "scout":
+		var near := {}
+		for p in r.parties: if p.kind == "army" and r.hostile(p.o, r.me.o) and p.p.distance_to(here) < 400.0 and (near.is_empty() or p.p.distance_to(here) < near.p.distance_to(here)): near = p
+		if near.is_empty(): what = "letter"
+		else: return {"what": "scout", "key": x.key, "id": near.id, "n": near.n, "till": 25.0, "gold": 250, "text": "Find out where %s stands and how strong it is" % near.n}
+	var to := -1
+	for q in 30:
+		var i := g.randi() % r.towns.size()
+		var d := r.town_pos(i).distance_to(here)
+		if i != at and r.small[i] == 0 and d > 50.0 and d < 230.0 and r.allied(r.towns[i].o, r.towns[at].o) and r.isle[i] == r.isle[at]: to = i
+	if to < 0: return {}
+	var far := r.town_pos(to).distance_to(here)
+	if what == "goods":
+		var good: String = ["wine", "cloth", "tools", "salt", "flour"][g.randi() % 5]
+		if not Trade.GOODS.has(good): good = Trade.GOODS.keys()[0]
+		var n := g.randi_range(3, 8)
+		return {"what": "goods", "key": x.key, "good": good, "n": n, "town": to, "till": 12.0 + far / 12.0, "gold": int(n * r.worth(to, good) * 1.5) + 80, "text": "Bring %d loads of %s to %s" % [n, Trade.GOODS[good][0].to_lower(), r.map.towns[to].n]}
+	return {"what": "letter", "key": x.key, "town": to, "till": 6.0 + far / 14.0, "gold": 60 + int(far * 0.8), "text": "Take a letter to %s" % r.map.towns[to].n}
+
+static func accept(r: Realm, x: Dictionary) -> String:
+	var t := offer(r, x)
+	if t.is_empty(): return "There is nothing at present."
+	t.till += r.day
+	t.who = x.n
+	r.me.tasks.append(t)
+	return "%s. %d francs, and I will owe you one. By %s." % [t.text, t.gold, r.date_text(t.till)]
+
+static func finish(r: Realm, t: Dictionary, good: bool) -> void:
+	r.me.tasks.erase(t)
+	var x: Dictionary = r.me.folk.get(t.key, {})
+	if x.is_empty(): return
+	x.done = r.day
+	if good:
+		r.me.gold += t.gold
+		x.owes += 1
+		warm(r, x, 14.0)
+		act(r, "honest")
+		r.me.renown += 2.0
+		Staff.learn(r, "polit", 3.0)
+		count(r, "tasks")
+		Staff.file(r, "task", "%s is grateful" % x.n, "%s. Done. He pays %d francs, and he owes you a favour." % [t.text, t.gold])
+	else:
+		warm(r, x, -12.0)
+		Staff.file(r, "task", "%s waited in vain" % x.n, "%s. The time is up. He will remember it." % t.text)
+
+static func arrived(r: Realm, i: int) -> void: # he rides into a town: letters and goods are handed over
+	for t in r.me.tasks.duplicate():
+		if t.get("town", -1) != i: continue
+		if t.what == "goods":
+			if r.me.goods.get(t.good, 0) < t.n: continue
+			r.me.goods[t.good] -= t.n
+		finish(r, t, true)
+
+static func beaten(r: Realm, id: int) -> void:
+	for t in r.me.tasks.duplicate(): if t.what == "band" and t.id == id: finish(r, t, true)
+
+# ---------- what he does, and what they call him for it ----------
+
+static func act(r: Realm, k: String, x := 1.0) -> void: # he behaves like this. Do it often enough, and it is what you are
+	var a: Dictionary = r.me.acts
+	a[k] = a.get(k, 0.0) + x
+	var against: String = {"bold": "wary", "wary": "bold", "honest": "sly", "sly": "honest", "kind": "hard", "hard": "kind", "proud": "merry", "merry": "proud"}[k]
+	a[against] = maxf(0.0, a.get(against, 0.0) - x * 0.5)
+	var now_: Array = r.me.life.temper
+	if a[k] >= 8.0 and not k in now_:
+		r.me.life.temper = [now_[1] if now_[0] == against else now_[0], k]
+		if now_[1] == against: r.me.life.temper = [now_[0], k]
+		a[k] = 4.0
+		r.say("People have begun to call you %s." % Life.TEMPER[k].to_lower(), true)
+
+static func count(r: Realm, k: String, x := 1.0) -> void:
+	r.me.did[k] = r.me.did.get(k, 0.0) + x
+	name_him(r)
+
+const NICK := [ # what he must have done, how often, what they call him, why. Always for something that happened
+	["odds", 1, "the Lion", "he beat an enemy much stronger than himself"], ["forced", 700, "Long Legs", "his men have marched through half of Europe at a run"], ["mercy", 3, "the Merciful", "he lets beaten men go home"], ["hungry", 12, "Empty Pot", "his men have gone without bread too often"],
+	["fled", 5, "the Fox", "he slips away whenever they think they have him"], ["lost", 3, "the Unlucky", "he lost three battles in a row"], ["tasks", 6, "the Obliging", "he never says no"], ["won", 10, "the Hammer", "he won ten battles"], ["bands", 8, "the Broom", "he sweeps the roads clean of brigands"], ["robbed", 5, "the Magpie", "he empties barns and wagons"]]
+
+static func name_him(r: Realm) -> void:
+	for q in NICK:
+		if r.me.did.get(q[0], 0.0) >= q[1] and not q[2] in r.me.nicks:
+			r.me.nicks.append(q[2])
+			r.me.nick = q[2]
+			Staff.file(r, "nick", "The men call you %s" % q[2], "Because %s. Nobody asked you." % q[3])
+			r.say("The army has a name for you: %s." % q[2], true)
+			return
+
+static func after(r: Realm, note: Dictionary, foe: Dictionary, hard: float) -> void: # after a battle of his
+	if note.won:
+		r.me.did.lost = 0.0
+		count(r, "won")
+		if hard > 1.35: count(r, "odds")
+		if foe.get("kind", "") == "band":
+			count(r, "bands")
+			beaten(r, foe.get("id", -1))
+		if foe.get("kind", "") == "trader": count(r, "robbed")
+		if hard > 1.1: act(r, "bold", 2.0)
+	else: count(r, "lost")
+	for i in r.me.units.size(): # the regiments get their names too
+		var u: Dictionary = r.me.units[i]
+		if u.has("nick"): continue
+		var l: Array = note.lines.filter(func(q): return q[0] == u.n)
+		if l.is_empty(): continue
+		var part := float(l[0][1]) / maxf(1.0, l[0][1] + u.men)
+		if note.won and part > 0.34: u.nick = ["the Stubborn", "it lost a third of its men and did not give way"]
+		elif l[0][2] > 150: u.nick = ["the Reapers", "it brought down %d men in one day" % l[0][2]]
+		elif not note.won and part < 0.05 and u.fights > 1: u.nick = ["the Last to Leave", "it covered a lost field in good order"]
+		elif note.won and u.fights >= 6 and part < 0.04: u.nick = ["the Lucky", "it has come through %d fights nearly whole" % u.fights]
+		if u.has("nick"): note.lines.append([u.n + ", from now on called " + u.nick[0], 0, 0, "", u.men])
+	for o in r.officers():
+		officer_like(r, o)
+		o.like = clampf(o.like + (3.0 if note.won else -3.0), -100.0, 100.0)
+		if not o.has("nick"):
+			if o.hurt > 0.0 and o.fights > 1: o.nick = "Old Ironside"
+			elif o.fights >= 8: o.nick = {"dash": "Hell for Leather", "iron": "the Wall", "drill": "Father Drill", "march": "Seven League Boots", "guns": "Thunder", "care": "Papa", "teach": "the Professor"}.get(o.t, "the Old One")
+
+# ---------- things that happen ----------
+
+const EVENT := [ # head, what happens, choices: [text, what follows, effects], when it can happen
+	["Two of your officers want to fight a duel", "%a called %b a coward at table. They want pistols at dawn.", [["Forbid it", "They obey. Neither thanks you.", {"a": -6, "b": -6, "act": "wary"}], ["Let them", "One shot each, both miss, and they embrace. This time.", {"a": 4, "b": 4, "spirit": 0.02, "act": "bold", "risk": 0.25}], ["Fight the enemy instead", "You promise the first man over the enemy's guns a sabre. They glare, and shake hands.", {"a": 2, "b": 2, "renown": 1}]], "two"],
+	["A soldier has stolen a hen", "The farmer stands before you with the feathers. The man has three children and an empty stomach.", [["Pay the farmer", "Ten francs, and a man who will die for you.", {"gold": -10, "spirit": 0.02, "act": "kind"}], ["Punish him before the regiment", "The regiment looks at its boots. Nobody steals this week.", {"spirit": -0.03, "town": 0.05, "act": "hard"}], ["What hen?", "You buy the evidence and eat it.", {"gold": -5, "town": -0.03, "act": "sly"}]], ""],
+	["A deserter has come back", "He ran three weeks ago. He says he missed the drum.", [["Give him his musket", "He weeps. The others laugh, and make room at the fire.", {"spirit": 0.03, "act": "kind"}], ["The law is the law", "It is done at sunrise. It is very quiet afterwards.", {"spirit": -0.03, "disc": 1, "act": "hard"}]], ""],
+	["%a has gambled", "He owes 400 francs to a dragoon with a gift for cards.", [["Pay it, once", "He swears never to play again. You have heard that before.", {"gold": -400, "a": 22, "act": "kind"}], ["Let him sort it out", "He sells his horse and does not look at you for a month.", {"a": -10}], ["Have a look at those cards", "They are marked. The dragoon pays everything back, and the guards are doubled.", {"a": 12, "act": "sly", "need": "polit"}]], "one"],
+	["The pay chest is short", "Two hundred francs are missing, and the clerk is very pale.", [["Ask no questions", "The clerk works like three men from now on.", {"gold": -200, "act": "kind"}], ["Search the baggage", "You find it in a barrel of sauerkraut, and lose a clerk.", {"act": "hard", "spirit": -0.01}]], ""],
+	["A painter follows the army", "He offers to paint you before a storm that never happened. 300 francs.", [["Sit for him", "It hangs in a window in the capital. You look taller.", {"gold": -300, "renown": 5, "act": "proud"}], ["Paint my grenadiers", "He does. They are unbearable for weeks.", {"gold": -300, "spirit": 0.06, "act": "kind"}], ["Not now", "He goes to find another hero.", {}]], ""],
+	["A letter from home", "Your family is well. They ask for a little money, and whether you eat enough.", [["Send 200 francs", "Your mother tells the whole street.", {"gold": -200, "act": "kind"}], ["Write a long letter", "It takes you half the night.", {"act": "honest"}], ["Later", "You put it in your coat. It stays there.", {"act": "proud"}]], ""],
+	["The men found church silver", "Under a floor, wrapped in sheepskin. They look at you.", [["Give it back", "The priest blesses everybody twice.", {"town": 0.12, "spirit": -0.02, "act": "honest"}], ["Share it out", "They drink to you. The village will not forget it.", {"town": -0.2, "spirit": 0.06, "act": "sly"}], ["Into the army's chest", "Entered as 'found objects'.", {"gold": 450, "town": -0.12, "act": "sly"}]], "road"],
+	["A captured officer asks for dinner", "He speaks well, and asks whether he may keep his sword.", [["Of course", "You talk until midnight. He tells you more than he meant to.", {"renown": 2, "scout": 1, "act": "honest"}], ["Dinner, yes. Sword, no", "He eats in silence.", {"act": "wary"}]], "war"],
+	["Snowed in", "The road is gone. The men sing, then they stop singing.", [["Wait it out", "Three days by the fires.", {"weary": -0.4, "food": -2}], ["Push on", "You get through. Some do not.", {"spirit": -0.05, "loss": 0.012, "act": "hard"}]], "winter"],
+	["A sutler woman wants to join", "She has a cart, a mule, and brandy at honest prices.", [["Welcome", "The men behave better when she is looking.", {"spirit": 0.04, "act": "merry"}], ["No carts", "She follows anyway, one mile behind.", {"spirit": -0.01, "act": "hard"}]], ""],
+	["%a asks for leave", "His father is dying, four days from here.", [["Go at once", "He is back in two weeks, thinner, and yours for good.", {"a": 25, "away": 14, "act": "kind"}], ["After the campaign", "He salutes. He does not speak at dinner.", {"a": -16, "act": "hard"}]], "one"],
+	["Boots", "A merchant offers boots at half price. They look like boots.", [["Buy them", "The soles are pasteboard. They last until the first rain.", {"gold": -350, "spirit": -0.02}], ["Try them in a bucket first", "The merchant remembers another appointment.", {"act": "wary", "renown": 1}], ["Buy them, and keep the merchant", "He marches in his own boots for two days, then finds you real ones.", {"gold": -350, "weary": -0.3, "spirit": 0.05, "act": "sly", "need": "supply"}]], ""],
+	["An old soldier wants to go home", "He has carried a musket for twenty-two years. He asks you, not the colonel.", [["Go, with a pension", "The regiment presents arms to a corporal.", {"gold": -150, "spirit": 0.05, "act": "kind"}], ["Make him a drill sergeant", "The recruits learn new words.", {"xp": 1.5, "act": "merry"}], ["We need every man", "He nods. He expected nothing else.", {"spirit": -0.02, "act": "hard"}]], ""]]
+
+static func happen(r: Realm) -> void: # every ten days or so
+	var l: Array = r.officers()
+	for o in l: officer_like(r, o)
+	var can := range(EVENT.size()).filter(func(i):
+		if i in r.me.get("lately", []): return false
+		match EVENT[i][3]:
+			"two": return l.size() >= 2
+			"one": return l.size() >= 1
+			"road": return r.town_pos(r.nearest_town(r.me.p)).distance_to(r.me.p) < 25.0
+			"war": return r.at_war(r.me.o) and r.me.wins > 0
+			"winter": return r.winter()
+		return true)
+	if can.is_empty(): return
+	var i: int = can[randi() % can.size()]
+	r.me.lately = r.me.get("lately", []) + [i]
+	if r.me.lately.size() > 8: r.me.lately.pop_front()
+	l.shuffle()
+	r.me.event = {"i": i, "a": l[0].n if l.size() > 0 else "", "b": l[1].n if l.size() > 1 else ""}
+
+static func words(e: Dictionary, t: String) -> String: return t.replace("%a", e.a).replace("%b", e.b)
+
+static func choose(r: Realm, k: int) -> String:
+	var e: Dictionary = r.me.event
+	var c: Array = EVENT[e.i][2][k]
+	r.me.event = {}
+	var f: Dictionary = c[2]
+	var m: Dictionary = r.me
+	var here := r.nearest_town(m.p)
+	for q in f:
+		match q:
+			"gold": m.gold = maxf(0.0, m.gold + f.gold)
+			"spirit": Crown.cheer(m, f.spirit)
+			"renown": m.renown += f.renown
+			"act": act(r, f.act)
+			"town": r.towns[here].calm = clampf(r.towns[here].calm + f.town, 0.0, 1.0)
+			"weary": m.weary = clampf(m.get("weary", 0.0) + f.weary, 0.0, 1.0)
+			"food": m.food = maxf(0.0, m.food + f.food)
+			"loss": for u in m.units: u.men = maxi(1, int(u.men * (1.0 - f.loss)))
+			"xp": for u in m.units: r.gain(u, f.xp)
+			"scout": Staff.learn(r, "scout", 2.0)
+			"a", "b", "away": for o in r.officers():
+				if o.n == e.a and q == "a": warm(r, o, f.a)
+				elif o.n == e.b and q == "b": warm(r, o, f.b)
+				elif o.n == e.a and q == "away": o.hurt = r.day + f.away
+			"risk": if randf() < f.risk:
+				for o in r.officers():
+					if o.n == e.b:
+						o.hurt = r.day + 30.0
+						r.led()
+						return words(e, "%b is hit in the shoulder and will be away for a month. %a is very quiet.")
+	r.led()
+	return words(e, c[1])
+
+static func open_to(r: Realm, c: Array) -> bool: # some ways out need a man who knows how
+	return not c[2].has("need") or Staff.level(r, c[2].need) >= 2.0
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	var m: Dictionary = r.me
+	for o in r.officers(): officer_like(r, o)
+	for t in m.tasks.duplicate():
+		if t.what == "scout" and m.news.has(t.id) and m.news[t.id].day > t.till - 26.0 and m.news[t.id].day >= r.day - 2.0: finish(r, t, true)
+		elif t.what == "band" and r.party(t.id).is_empty():
+			m.tasks.erase(t) # somebody else was quicker
+			Staff.file(r, "task", "The band is gone", "Others have dealt with %s. Nobody blames you, and nobody pays you." % t.n)
+		elif r.day > t.till: finish(r, t, false)
+	if m.food <= 0.0: count(r, "hungry")
+	if m.get("haste", 1) == 2: count(r, "forced", m.get("walked", 0.0) * 28.0)
+	if m.event.is_empty() and r.day > m.next and not m.get("sail", false):
+		m.next = r.day + randf_range(9.0, 18.0)
+		happen(r)
+	if int(r.day) % 7 == 0:
+		for o in r.officers():
+			if m.get("unpaid", 0) > 0: o.like -= 4.0
+			if like(o) < -50.0 and randf() < 0.15:
+				r.say("%s %s has had enough of you and leaves the service." % [r.officer_rank(), o.n], true)
+				r.let_go(o)

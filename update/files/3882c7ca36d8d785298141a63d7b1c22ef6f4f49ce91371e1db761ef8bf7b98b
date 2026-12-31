@@ -1,0 +1,25 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
+#include "rig.gdshaderinc"
+// CUSTOM0: mast, on a yard?, how thick. NORMAL: towards the other end. UV.x: which edge
+varying float thin;
+void vertex() {
+	int m = clamp(int(CUSTOM0.x + 0.5), 0, 4);
+	bool gone = m > 0 && fell[m].z > 0.6 || int(CUSTOM0.w + 0.5) > 0 && fell[int(CUSTOM0.w + 0.5)].z > 0.6;
+	vec3 a = rigged(VERTEX, CUSTOM0.x, CUSTOM0.y);
+	vec4 v = MODELVIEW_MATRIX * vec4(a, 1.0);
+	vec3 d = mat3(MODELVIEW_MATRIX) * NORMAL;
+	vec2 s = normalize(vec2(-d.y, d.x) + vec2(0.00001, 0.0));
+	float px = -v.z * 2.0 / (PROJECTION_MATRIX[1][1] * -VIEWPORT_SIZE.y);
+	px = abs(px);
+	float w = max(CUSTOM0.z, px * 0.75);
+	thin = clamp(CUSTOM0.z / w, 0.0, 1.0);
+	v.xy += s * w * UV.x;
+	VERTEX = v.xyz;
+	MODELVIEW_MATRIX = mat4(1.0);
+	POSITION = gone ? vec4(2.0, 2.0, 2.0, 1.0) : PROJECTION_MATRIX * v;
+}
+void fragment() {
+	ALBEDO = vec3(0.045, 0.038, 0.03);
+	ALPHA = thin * 0.9;
+}

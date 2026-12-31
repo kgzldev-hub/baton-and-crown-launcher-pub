@@ -1,0 +1,96 @@
+extends RefCounted
+# Portraits of every regiment for the unit cards, taken of the game's own soldiers: writes ntw/u_men.dat and ntw/u_men.json.
+# Git Bash: KIND=mock MOCK=tools/ntw/cards.gd Godot.exe --path . -- --shot=C:/some/folder/    (ONLY=fr_line,at_hus writes a trial sheet there instead)
+const W := 192
+const H := 256
+const ACROSS := 12
+var m
+
+func go(m_) -> void:
+	m = m_
+	m.with = 0
+	m.start_campaign(true)
+	var c = m.campaign
+	c.stop()
+	var only: String = OS.get_environment("ONLY")
+	var ks: Array = Data.T.keys() if only == "" else Array(only.split(","))
+	var sheet := Image.create_empty(W * ACROSS, H * ceili(float(ks.size()) / ACROSS), false, Image.FORMAT_RGBA8)
+	var where := {}
+	for i in ks.size():
+		var im: Image = await one(c, ks[i])
+		var at := Vector2i(i % ACROSS * W, i / ACROSS * H)
+		sheet.blit_rect(im, Rect2i(0, 0, W, H), at)
+		where[ks[i]] = [at.x, at.y, W, H]
+	if only != "": sheet.save_png(m.shot + "cards.png")
+	else:
+		var f := FileAccess.open("res://ntw/u_men.dat", FileAccess.WRITE)
+		f.store_buffer(sheet.save_webp_to_buffer(true, 0.93))
+		FileAccess.open("res://ntw/u_men.json", FileAccess.WRITE).store_string(JSON.stringify(where))
+		sheet.save_png(m.shot + "cards.png")
+	print("cards: ", ks.size())
+
+func one(c, k: String) -> Image:
+	var d: Dictionary = Data.T[k]
+	var sv := SubViewport.new()
+	sv.size = Vector2i(W, H) * 3
+	sv.own_world_3d = true
+	sv.transparent_bg = true
+	sv.msaa_3d = Viewport.MSAA_8X
+	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	m.add_child(sv)
+	var set_ := Node3D.new()
+	sv.add_child(set_)
+	var foot: bool = d.k == "inf"
+	var mm: MultiMesh = c.little(k, 2 if foot else 1, d.k == "cav", set_, 0)
+	var spots: Array = [Vector3(0.02, 0, 0), Vector3(-0.62, 0, -0.95)]
+	if d.k == "art": spots = [Vector3(-0.72, 0, -0.35)]
+	for i in mm.instance_count:
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -0.22 if d.k != "cav" else 0.62), spots[i]))
+		mm.set_instance_custom_data(i, Color(0.2 + 0.31 * i, 0.0, 0.0, 0.0))
+	if d.k == "art":
+		var nat := k.left(2)
+		var g := MultiMeshInstance3D.new()
+		g.multimesh = MultiMesh.new()
+		g.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		g.multimesh.use_custom_data = true
+		g.multimesh.mesh = c.store.thing("cannon", nat)
+		g.multimesh.instance_count = 1
+		g.multimesh.set_instance_transform(0, Transform3D(Basis(Vector3.UP, 0.62), Vector3(0.35, 0, 0.1)))
+		var gm := ShaderMaterial.new()
+		gm.shader = c.store.shaders.gun
+		if Ntw.has(k) and Ntw.iron(nat, "cannon", 0):
+			g.multimesh.mesh = Ntw.iron(nat, "cannon", 0)
+			gm = Ntw.iron_paint(nat, "cannon")
+		g.material_override = gm
+		g.position.y = -Land.h(0, 0)
+		g.custom_aabb = AABB(Vector3(-6, -40, -6), Vector3(12, 80, 12))
+		set_.add_child(g)
+	var cam := Camera3D.new()
+	cam.fov = 20.0
+	set_.add_child(cam)
+	if foot: cam.look_at_from_position(Vector3(0.1, 1.68, 4.1), Vector3(0.02, 1.52, 0))
+	elif d.k == "cav": cam.look_at_from_position(Vector3(0.9, 2.3, 7.0), Vector3(0.24, 1.82, 0))
+	else: cam.look_at_from_position(Vector3(0.9, 1.8, 7.4), Vector3(0.12, 1.0, 0))
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0, 0, 0, 0)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.72, 0.76, 0.86)
+	e.ambient_light_energy = 0.62
+	cam.environment = e
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-34, 38, 0)
+	sun.light_energy = 1.7
+	sun.light_color = Color(1.0, 0.93, 0.80)
+	set_.add_child(sun)
+	var rim := DirectionalLight3D.new() # a light from behind lifts them off the card
+	rim.rotation_degrees = Vector3(-20, 205, 0)
+	rim.light_energy = 0.9
+	rim.light_color = Color(0.75, 0.85, 1.0)
+	set_.add_child(rim)
+	for q in 8: await m.get_tree().process_frame
+	var im := sv.get_texture().get_image()
+	im.convert(Image.FORMAT_RGBA8)
+	im.resize(W, H, Image.INTERPOLATE_LANCZOS)
+	sv.queue_free()
+	return im

@@ -1,0 +1,63 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+#include "rig.gdshaderinc"
+uniform sampler2DArray col : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2DArray nor : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2DArray side : source_color, filter_linear_mipmap_anisotropic; // the sides and the stern, whole, shot up and blown open
+uniform sampler2DArray side_n : hint_normal, filter_linear_mipmap_anisotropic;
+uniform sampler2D ao : hint_default_white, filter_linear_mipmap;
+uniform vec3 band = vec3(1.0);       // the painted strakes along the guns
+uniform vec3 trim = vec3(1.0);       // the rails and the stern
+uniform vec2 hurt = vec2(0.0);       // how shot up she is: port, starboard
+uniform float burnt = 0.0;
+varying flat float lay;
+varying flat float rig;
+varying vec3 at;
+varying flat float own;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+void vertex() {
+	lay = floor(COLOR.r * 32.0 + 0.5);
+	rig = floor(COLOR.g * 8.0 + 0.5);
+	own = COLOR.a;
+	VERTEX = rigged(VERTEX, rig, COLOR.b);
+	at = VERTEX;
+}
+void fragment() {
+	float h = at.x > 0.0 ? hurt.y : hurt.x;
+	bool wall = lay > 20.5;
+	vec3 u = vec3(UV, lay);
+	if (wall) { // the next picture to the right shows her worse off
+		float worse = floor(clamp(h * 2.6 + (own - 0.5) * 1.1 * step(0.02, h), 0.0, 2.0) + 0.35);
+		u = vec3(UV.x + worse * (lay > 22.5 ? 0.25 : 0.33333), UV.y, lay > 22.5 ? 1.0 : 0.0);
+	}
+	vec4 c = wall ? texture(side, u) : texture(col, u);
+	if (c.a < 0.4) discard;
+	vec3 a = c.rgb;
+	if (lay == 21.0) { // the yellow strakes take the colour of her nation
+		float y = smoothstep(0.35, 0.65, 1.0 - c.b / max(c.r, 0.001)) * smoothstep(0.06, 0.2, c.r) * step(UV.y, 0.64);
+		a = mix(a, band * dot(a, vec3(0.55, 0.45, 0.1)) * 1.25, y);
+	}
+	if (lay == 2.0) a = band * (0.25 + 1.1 * dot(a, vec3(0.33)));
+	if (lay == 15.0) a = trim * (0.25 + 1.1 * dot(a, vec3(0.33)));
+	if (lay == 7.0) a *= vec3(1.05, 1.0, 0.9);
+	float dark = rig > 0.5 ? 1.0 : 0.35 + 0.65 * texture(ao, UV2).r;
+	// shot holes and splinters
+	if (rig < 0.5 && !wall && at.y > -0.5) {
+		vec2 g = vec2(at.z, at.y) / vec2(1.7, 1.25);
+		vec2 cell = floor(g);
+		float r = hash(cell + (at.x > 0.0 ? 3.0 : 71.0));
+		vec2 o = fract(g) - 0.5 - (vec2(hash(cell + 5.0), hash(cell + 9.0)) - 0.5) * 0.5;
+		float d = length(o * vec2(1.7, 1.25)) + 0.16 * hash(floor(at.zy * 9.0));
+		if (r < h * 0.6) {
+			float k = smoothstep(0.62, 0.30, d);
+			a = mix(a, mix(vec3(0.42, 0.31, 0.19), vec3(0.008), smoothstep(0.42, 0.28, d)), k);
+		}
+	}
+	a = mix(a, vec3(0.02, 0.017, 0.015) * (0.5 + hash(floor(at.zy * 3.0))), burnt * smoothstep(0.0, 0.5, burnt + 0.3 * sin(at.z * 0.7) * sin(at.y)));
+	ALBEDO = a * dark;
+	AO = dark;
+	NORMAL_MAP = wall ? texture(side_n, u).rgb : texture(nor, u).rgb;
+	NORMAL_MAP_DEPTH = 0.8;
+	ROUGHNESS = lay == 6.0 || lay == 19.0 ? 0.45 : 0.72;
+	SPECULAR = 0.35;
+}

@@ -1,0 +1,494 @@
+class_name Nations
+# Every nation of 1805 besides the numbers of France and Austria, which stay in data.gd: its regiments, uniforms and names.
+# Numbers are the averages of each nation's 1805 cards (Chapter VII) in the user's own Napoleon: Total War mod.
+# Where a nation has no card of a kind, those of a neighbour stand in: see TROOP_TREE.md.
+
+# key | name | kind | men | accuracy reloading rounds | attack charge defence morale | discipline | price upkeep
+# guns: men | rounds | morale | price upkeep | metres | canister metres | bite
+const UNITS := """
+gb_guard|Volunteers|guard|320|20 32 45|5 6 4 5|.48|800 108
+gb_line|Line infantry|line|320|24 64 45|10 11 9 9|.80|1215 280
+gb_high|Highlanders|line|320|24 62 45|12 13 9 10|.84|1345 295
+gb_gren|Grenadier battalion|gren|300|23 56 45|14 16 11 11|.88|1700 350
+gb_light|Light infantry|light|240|26 74 45|9 8 6 8|.78|1080 255
+gb_skir|Riflemen|rifle|86|30 50 45|4 3 4 9|.78|880 212
+gb_hus|Light dragoons|hus|130|8 14 2 10|.64|960 300
+gb_drag|Dragoons|drag|120|9 11 4 11|.70|1000 300
+gb_heavy|Dragoon Guards|heavy|144|14 15 7 13|.78|1900 375
+ru_guard|Garrison regiment|guard|360|13 19 30|6 7 4 6|.62|660 100
+ru_line|Musketeers|line|360|19 39 30|9 12 7 7|.80|1036 259
+ru_gren|Grenadiers|gren|360|20 37 30|13 15 10 11|.90|1580 325
+ru_light|Jägers|light|270|25 61 30|8 8 5 8|.76|881 214
+ru_skir|Jäger marksmen|skir|92|26 47 30|3 2 3 8|.70|670 165
+ru_hus|Hussars|hus|155|7 12 2 9|.62|795 265
+ru_lan|Don Cossacks|lan|132|6 13 0 8|.42|650 220
+ru_drag|Dragoons|drag|132|12 11 5 12|.72|900 281
+ru_heavy|Cuirassiers|heavy|155|13 14 8 13|.80|1650 350
+pr_guard|Garrison battalion|guard|400|19 51 45|5 7 5 4|.48|760 115
+pr_line|Musketeers|line|400|27 64 45|8 10 7 6|.68|1140 285
+pr_gren|Grenadiers|gren|360|25 66 45|13 15 10 10|.84|1640 335
+pr_light|Fusiliers|light|270|27 74 45|7 8 5 6|.68|978 244
+pr_skir|Foot jägers|rifle|78|31 42 45|2 1 4 8|.72|704 176
+pr_hus|Hussars|hus|136|6 12 1 9|.64|784 261
+pr_drag|Dragoons|drag|129|11 11 4 12|.74|850 268
+pr_heavy|Cuirassiers|heavy|154|13 15 8 14|.82|1600 345
+es_guard|Provincial militia|guard|360|16 30 40|4 5 4 3|.40|640 98
+es_line|Line infantry|line|360|21 50 44|9 10 8 5|.56|1004 250
+es_gren|Provincial grenadiers|gren|360|19 40 45|13 14 11 7|.76|1420 295
+es_light|Light infantry|light|270|23 56 42|8 8 5 5|.52|793 198
+es_skir|Catalan sharpshooters|skir|80|27 43 45|3 2 3 6|.60|651 163
+es_hus|Hussars|hus|138|5 11 1 8|.54|744 248
+es_drag|Dragoons|drag|128|9 10 3 8|.60|763 254
+es_heavy|Line cavalry|drag|135|10 12 5 9|.64|980 270
+pt_guard|Militia|guard|340|17 42 45|4 5 4 4|.42|640 98
+pt_line|Line infantry|line|340|23 58 45|9 11 8 6|.58|901 225
+pt_gren|Grenadiers|gren|340|20 58 45|13 15 10 8|.78|1340 280
+pt_light|Legion of Light Troops|light|250|27 67 45|9 8 6 7|.64|812 205
+pt_drag|Cavalry|drag|111|7 9 3 9|.62|724 241
+dk_guard|Landeværn|guard|360|16 24 32|4 5 3 4|.42|600 92
+dk_line|Line infantry|line|360|23 49 45|10 12 7 7|.66|906 227
+dk_gren|Grenadiers|gren|360|22 56 45|13 16 10 10|.84|1430 300
+dk_light|Light infantry|light|270|26 66 45|7 7 5 8|.66|800 195
+dk_skir|Jægers|rifle|76|30 44 45|3 1 4 8|.70|780 190
+dk_hus|Hussars|hus|137|6 10 1 10|.62|669 223
+dk_drag|Light dragoons|drag|122|9 9 4 11|.66|776 258
+dk_heavy|Heavy cavalry|heavy|145|13 14 8 13|.76|1560 325
+se_guard|Vargering levies|guard|360|16 24 32|4 5 3 4|.42|600 92
+se_line|Line infantry|line|340|24 56 45|10 13 9 7|.68|897 221
+se_gren|Life Grenadiers|gren|345|24 55 45|14 17 11 9|.84|1380 285
+se_light|Light infantry|light|250|25 66 45|8 9 7 6|.62|851 208
+se_skir|Jägers|rifle|70|30 45 45|3 1 4 7|.70|749 187
+se_hus|Hussars|hus|137|7 11 1 9|.62|752 251
+se_drag|Dragoons|drag|128|10 9 4 12|.70|865 280
+se_heavy|Life Regiment cuirassiers|heavy|146|13 14 7 13|.78|1560 335
+tr_guard|Provincial levies|guard|420|15 18 20|6 7 3 3|.34|660 100
+tr_line|Janissaries|line|430|21 39 34|10 11 5 6|.44|900 205
+tr_gren|Nizam-i Cedid infantry|line|300|23 46 40|11 13 9 8|.70|1080 245
+tr_light|Albanians|light|265|25 58 45|9 9 5 6|.42|792 198
+tr_skir|Tüfekçi marksmen|skir|70|28 41 32|4 3 3 7|.50|659 165
+tr_hus|Deli horsemen|hus|155|7 14 1 8|.44|750 250
+tr_lan|Timariot lancers|lan|130|6 14 0 8|.44|670 220
+tr_heavy|Sipahis of the Porte|heavy|170|11 14 7 11|.60|1500 310
+na_guard|Provincial militia|guard|360|16 26 32|4 5 4 3|.38|640 98
+na_line|Line infantry|line|340|20 46 45|7 9 7 4|.50|785 196
+na_gren|Royal Grenadiers|gren|360|22 55 45|13 15 11 7|.74|1300 265
+na_light|Light infantry|light|300|24 66 45|7 7 5 5|.50|816 200
+na_hus|Light cavalry|hus|120|6 9 1 8|.54|750 250
+na_drag|Dragoons|drag|108|7 9 3 9|.60|810 270
+bv_guard|Garrison infantry|guard|340|17 36 40|5 6 5 4|.46|660 100
+bv_line|Line infantry|line|305|23 56 45|9 11 7 6|.66|820 200
+bv_gren|Grenadiers|gren|350|21 51 45|12 15 10 8|.82|1330 270
+bv_light|Light infantry|light|290|25 66 45|8 7 5 7|.66|800 199
+bv_skir|Schützen|rifle|80|29 43 45|3 2 4 8|.70|700 175
+bv_hus|Chevaulegers|hus|136|7 10 1 10|.64|821 271
+bv_drag|Dragoons|drag|126|10 10 4 11|.70|830 270
+wu_guard|Garrison battalion|guard|330|17 36 40|5 6 5 4|.46|650 98
+wu_line|Line infantry|line|328|21 50 45|9 11 7 6|.66|800 198
+wu_gren|Household Grenadiers|gren|355|22 56 45|13 16 10 8|.82|1330 272
+wu_light|Light infantry|light|300|26 70 45|8 7 5 6|.64|785 196
+wu_skir|Foot jägers|rifle|90|30 45 45|3 2 4 7|.70|780 190
+wu_hus|Chevaulegers|hus|137|7 12 2 9|.64|860 275
+wu_heavy|Leib horse|heavy|130|12 13 7 12|.76|1480 315
+bd_guard|Garrison battalion|guard|330|17 36 40|5 6 5 4|.46|650 98
+bd_line|Line infantry|line|328|21 50 45|9 11 7 6|.64|800 198
+bd_gren|Leib Grenadier Guard|gren|340|22 56 45|13 15 10 9|.82|1330 272
+bd_skir|Jägers|rifle|80|29 45 45|3 2 4 7|.68|760 186
+bd_hus|Light dragoons|hus|125|7 12 2 9|.62|820 268
+sa_guard|Garrison battalion|guard|360|17 36 40|5 6 5 4|.48|680 102
+sa_line|Line infantry|line|360|23 51 45|10 10 9 6|.66|1100 270
+sa_gren|Grenadiers|gren|360|22 58 45|14 16 11 10|.86|1610 330
+sa_skir|Line marksmen|skir|79|28 41 45|3 1 4 7|.68|750 188
+sa_hus|Hussars|hus|137|7 12 1 10|.64|740 240
+sa_drag|Chevaulegers|drag|130|8 11 4 10|.68|780 238
+sa_heavy|Cuirassiers|heavy|146|14 14 9 14|.82|1640 340
+it_guard|National Guard|guard|360|18 32 45|5 6 4 4|.44|700 110
+it_line|Line infantry|line|360|21 44 45|8 10 8 6|.64|900 215
+it_gren|Grenadiers|gren|360|19 45 45|13 14 11 10|.84|1450 290
+it_light|Light infantry|light|288|25 63 45|7 7 5 6|.62|820 205
+it_skir|Voltigeurs|skir|90|27 48 45|4 3 5 7|.68|801 205
+it_hus|Mounted chasseurs|hus|125|6 13 1 8|.60|783 256
+it_drag|Dragoons|drag|128|12 11 4 12|.74|1000 300
+ba_guard|National militia|guard|360|18 32 45|5 6 4 3|.42|700 110
+ba_line|Line infantry|line|340|22 55 45|9 12 9 7|.66|900 215
+ba_gren|Grenadiers|gren|340|22 56 45|13 15 11 9|.82|1380 280
+ba_light|Light infantry|light|250|25 67 46|9 8 5 6|.64|895 212
+ba_skir|Jagers|skir|71|29 41 45|3 1 4 8|.68|768 192
+ba_hus|Hussars|hus|126|7 12 1 10|.64|795 265
+ba_drag|Light dragoons|drag|126|10 10 4 11|.70|823 274
+ba_heavy|Heavy cavalry|drag|138|12 13 6 12|.74|1100 300
+ch_guard|Cantonal militia|guard|320|21 40 45|7 7 6 5|.48|680 104
+ch_line|Swiss infantry|line|360|23 60 45|8 11 10 8|.74|960 225
+ch_light|Swiss light infantry|light|270|25 65 45|9 8 5 5|.62|806 202
+ch_skir|Scharfschützen|rifle|80|32 40 45|3 2 4 8|.72|820 200
+ch_hus|Mounted chasseurs|hus|124|7 9 1 8|.56|796 266
+pa_guard|Civic guard|guard|360|15 24 45|5 6 4 3|.36|640 100
+pa_line|Papal infantry|line|318|21 48 45|8 10 7 5|.50|743 186
+pa_drag|Dragoons|drag|122|8 8 3 9|.56|700 230
+sd_guard|Miliziani|guard|360|18 26 30|5 6 4 3|.38|560 86
+sd_line|Line infantry|line|380|22 50 45|7 10 7 5|.56|760 190
+sd_gren|Grenadiers|gren|390|23 55 45|12 15 10 9|.80|1440 300
+sd_light|Hunters|light|275|27 70 45|8 7 5 6|.58|850 213
+sd_drag|Dragoons|drag|122|10 9 3 11|.64|810 270
+im_guard|Town guard|guard|330|16 32 40|4 5 4 3|.40|620 96
+im_line|Contingent infantry|line|330|21 52 45|8 10 7 5|.58|790 196
+im_gren|Grenadiers|gren|340|22 55 45|12 15 10 8|.80|1300 265
+im_skir|Jägers|rifle|76|29 44 45|3 1 4 7|.66|740 184
+im_hus|Chevaulegers|hus|125|6 11 1 8|.58|780 258
+"""
+
+const PAINT := {"white": Color(0.88, 0.86, 0.79), "offwhite": Color(0.80, 0.77, 0.68), "black": Color(0.13, 0.12, 0.13), "red": Color(0.70, 0.13, 0.13), "brick": Color(0.62, 0.12, 0.12), "crimson": Color(0.56, 0.08, 0.18), "pink": Color(0.86, 0.50, 0.52), "rose": Color(0.78, 0.36, 0.40), "orange": Color(0.86, 0.45, 0.14),
+	"yellow": Color(0.88, 0.72, 0.22), "straw": Color(0.84, 0.76, 0.50), "buff": Color(0.80, 0.68, 0.48), "gold": Color(0.82, 0.64, 0.24), "green": Color(0.12, 0.34, 0.20), "dkgreen": Color(0.12, 0.23, 0.15), "ltgreen": Color(0.34, 0.54, 0.32), "blue": Color(0.11, 0.17, 0.40), "dkblue": Color(0.10, 0.13, 0.28), "navy": Color(0.09, 0.11, 0.22),
+	"cornflower": Color(0.33, 0.47, 0.70), "ltblue": Color(0.45, 0.60, 0.78), "grey": Color(0.42, 0.44, 0.44), "ltgrey": Color(0.60, 0.61, 0.60), "brown": Color(0.36, 0.24, 0.15), "dkbrown": Color(0.26, 0.18, 0.12), "steel": Color(0.74, 0.76, 0.80), "tan": Color(0.52, 0.42, 0.28), "violet": Color(0.42, 0.22, 0.42), "tartan": Color(0.10, 0.26, 0.17), "skin": Color(0.76, 0.57, 0.46), "olive": Color(0.33, 0.36, 0.24)}
+
+# what a man wears. c coat, f facings, l legs, lap lapels ("-" none, "face", "lace" bars of tape, "but" two rows of buttons),
+# hat, p plume, b belts, g gaiters or boots, ep epaulettes, tails of the coat (long, short), skirt, pack, arm: a rifle or lance
+const DRESS := """
+fr_line c=blue f=red l=white lap=white hat=bicorne p=red
+fr_guard c=blue f=red l=white lap=white hat=bicorne p=- pack=-
+fr_gren c=blue f=red l=white lap=white hat=bearskin p=red ep=red
+fr_light c=blue f=red l=blue lap=blue hat=shako p=green tails=short
+fr_skir c=blue f=yellow l=blue lap=blue hat=shako p=yellow ep=green tails=short
+fr_hus c=cornflower f=red l=blue lap=cord hat=shako p=black fur=red
+fr_drag c=green f=red l=white lap=face hat=draghelm p=-
+fr_heavy c=blue f=red l=white lap=- hat=cuihelm p=red ep=red plate=steel
+fr_gun c=blue f=red l=blue lap=blue hat=bicorne p=red
+at_line c=white f=brick l=white lap=- hat=athelm p=- tails=short
+at_guard c=offwhite f=brick l=white lap=- hat=bicorne p=- tails=short pack=-
+at_gren c=white f=brick l=white lap=- hat=grencap p=- tails=short
+at_light c=brown f=brick l=cornflower lap=- hat=klobuk p=- b=black tails=short
+at_skir c=grey f=green l=grey lap=- hat=corsican p=green b=black tails=short
+at_hus c=dkgreen f=red l=red lap=cord hat=shako p=black fur=green
+at_lan c=dkgreen f=red l=green lap=face hat=czapka p=yellow arm=lance
+at_heavy c=white f=red l=white lap=- hat=athelm p=- plate=black
+at_gun c=brown f=red l=white lap=- hat=corsican p=yellow
+xx_band c=brown f=dkbrown l=tan lap=- hat=slouch p=- b=brown g=brown pack=- tails=short
+xx_horse c=brown f=dkbrown l=tan lap=- hat=slouch p=- b=brown g=black tails=short
+xx_des c=grey f=dkbrown l=tan lap=- hat=slouch p=- b=brown g=black pack=- tails=short
+gb_line c=red f=yellow l=white lap=lace hat=stovepipe p=red tails=short
+gb_guard c=red f=blue l=ltgrey lap=- hat=round p=white tails=short pack=-
+gb_high c=red f=blue l=skin lap=lace hat=bonnet p=red tails=short skirt=kilt g=brick
+gb_gren c=red f=blue l=white lap=lace hat=stovepipe p=white ep=white tails=short
+gb_light c=red f=buff l=white lap=lace hat=stovepipe p=green ep=white tails=short
+gb_skir c=dkgreen f=black l=dkgreen lap=but hat=stovepipe p=green b=black tails=short arm=rifle
+gb_hus c=dkblue f=buff l=white lap=cord hat=tarleton p=white
+gb_drag c=red f=blue l=white lap=- hat=bicorne p=white tails=short
+gb_heavy c=red f=blue l=white lap=lace hat=bicorne p=white tails=short
+gb_gun c=blue f=red l=white lap=lace hat=stovepipe p=white paint=grey
+ru_line c=dkgreen f=red l=white lap=but hat=kiwer p=-
+ru_guard c=dkgreen f=dkgreen l=white lap=but hat=bicorne p=- pack=-
+ru_gren c=dkgreen f=red l=white lap=but hat=kiwer p=busch
+ru_light c=green f=ltblue l=green lap=but hat=kiwer p=- b=black
+ru_skir c=green f=yellow l=green lap=but hat=kiwer p=green b=black
+ru_hus c=blue f=red l=white lap=cord hat=kiwer p=white fur=blue
+ru_lan c=dkblue f=red l=dkblue lap=- hat=furcap p=- tails=short arm=lance
+ru_drag c=dkgreen f=red l=white lap=but hat=rucrest p=-
+ru_heavy c=white f=ltblue l=white lap=- hat=rucrest p=-
+ru_gun c=dkgreen f=black l=white lap=but hat=kiwer p=- paint=dkgreen
+pr_line c=blue f=red l=white lap=face hat=bicorne p=-
+pr_guard c=blue f=black l=white lap=- hat=bicorne p=- pack=-
+pr_gren c=blue f=red l=white lap=face hat=prcap p=white
+pr_light c=dkgreen f=black l=white lap=face hat=bicorne p=-
+pr_skir c=dkgreen f=red l=buff lap=but hat=bicorne p=green b=brown g=brown arm=rifle
+pr_hus c=black f=red l=white lap=cord hat=mirliton p=white fur=black
+pr_drag c=ltblue f=red l=white lap=face hat=bicorne p=white
+pr_heavy c=white f=red l=white lap=- hat=bicorne p=white
+pr_gun c=blue f=black l=white lap=face hat=bicorne p=- paint=ltblue
+es_line c=white f=violet l=white lap=face hat=bicorne p=red
+es_guard c=brown f=red l=brown lap=- hat=bicorne p=- pack=-
+es_gren c=white f=red l=white lap=face hat=bearskin p=-
+es_light c=blue f=red l=white lap=white hat=bicorne p=green tails=short
+es_skir c=blue f=yellow l=tan lap=- hat=slouch p=- b=brown g=brown tails=short
+es_hus c=ltblue f=red l=ltblue lap=cord hat=mirliton p=red fur=red
+es_drag c=yellow f=red l=yellow lap=face hat=bicorne p=red
+es_heavy c=blue f=red l=white lap=face hat=bicorne p=red
+es_gun c=blue f=red l=blue lap=face hat=bicorne p=red paint=ltgreen
+pt_line c=dkblue f=yellow l=white lap=- hat=bicorne p=white
+pt_guard c=green f=red l=white lap=- hat=bicorne p=- pack=-
+pt_gren c=dkblue f=red l=white lap=- hat=bearskin p=red
+pt_light c=cornflower f=black l=white lap=cord hat=tarleton p=green tails=short
+pt_drag c=dkblue f=white l=white lap=- hat=tarleton p=white
+pt_gun c=dkblue f=black l=dkblue lap=- hat=bicorne p=red
+dk_line c=red f=ltblue l=white lap=face hat=round p=white
+dk_guard c=red f=red l=ltgrey lap=- hat=slouch p=- pack=-
+dk_gren c=red f=ltblue l=white lap=face hat=bearskin p=-
+dk_light c=dkgreen f=black l=grey lap=but hat=round p=green tails=short
+dk_skir c=dkgreen f=black l=grey lap=but hat=round p=green b=black tails=short arm=rifle
+dk_hus c=ltblue f=crimson l=white lap=cord hat=mirliton p=white fur=crimson
+dk_drag c=red f=black l=white lap=- hat=tarleton p=white
+dk_heavy c=red f=yellow l=buff lap=face hat=bicorne p=white
+dk_gun c=dkblue f=red l=white lap=- hat=round p=white paint=red
+se_line c=dkblue f=yellow l=white lap=- hat=round p=white tails=short
+se_guard c=grey f=blue l=grey lap=- hat=slouch p=- pack=- tails=short
+se_gren c=dkblue f=red l=white lap=white hat=round p=white ep=white tails=short
+se_light c=grey f=blue l=grey lap=- hat=round p=green tails=short
+se_skir c=dkgreen f=black l=dkgreen lap=- hat=round p=green b=black tails=short arm=rifle
+se_hus c=dkblue f=white l=buff lap=cord hat=mirliton p=white fur=ltblue
+se_drag c=dkblue f=yellow l=buff lap=- hat=round p=white
+se_heavy c=buff f=ltblue l=buff lap=- hat=bicorne p=white
+se_gun c=dkblue f=dkblue l=dkblue lap=- hat=round p=white paint=ltblue
+tr_line c=brick f=yellow l=blue lap=- hat=bork p=- b=brown g=yellow skirt=robe pack=-
+tr_guard c=tan f=red l=offwhite lap=- hat=turban p=- b=brown g=brown skirt=robe pack=-
+tr_gren c=red f=blue l=blue lap=cord hat=bostanci p=- b=brown g=yellow tails=short
+tr_light c=brick f=gold l=white lap=- hat=fez p=- b=brown g=brown skirt=kilt pack=-
+tr_skir c=olive f=red l=blue lap=- hat=turban p=- b=brown g=brown pack=- tails=short
+tr_hus c=blue f=gold l=red lap=- hat=tallfur p=- g=yellow
+tr_lan c=green f=gold l=red lap=- hat=turban p=- g=yellow arm=lance
+tr_heavy c=crimson f=gold l=red lap=- hat=turhelm p=white g=yellow plate=steel
+tr_gun c=red f=blue l=blue lap=- hat=fez p=- b=brown g=yellow paint=brown
+na_line c=white f=crimson l=white lap=face hat=bicorne p=red
+na_guard c=grey f=red l=grey lap=- hat=slouch p=- pack=-
+na_gren c=red f=blue l=white lap=face hat=bearskin p=red
+na_light c=dkgreen f=red l=dkgreen lap=- hat=round p=green b=black tails=short
+na_hus c=dkgreen f=red l=white lap=cord hat=shako p=red
+na_drag c=blue f=red l=white lap=face hat=bicorne p=red
+na_gun c=blue f=black l=blue lap=- hat=bicorne p=red
+bv_line c=cornflower f=red l=white lap=face hat=raupen p=-
+bv_guard c=ltgrey f=blue l=white lap=- hat=bicorne p=- pack=-
+bv_gren c=cornflower f=red l=white lap=face hat=raupen p=red
+bv_light c=dkgreen f=red l=ltgrey lap=but hat=raupen p=green tails=short
+bv_skir c=dkgreen f=black l=ltgrey lap=but hat=raupen p=green b=black tails=short arm=rifle
+bv_hus c=dkgreen f=red l=white lap=face hat=raupen p=white
+bv_drag c=white f=red l=white lap=face hat=raupen p=white
+bv_gun c=dkblue f=black l=white lap=face hat=raupen p=red paint=ltblue
+wu_line c=blue f=yellow l=white lap=face hat=raupen p=-
+wu_guard c=blue f=grey l=white lap=- hat=bicorne p=- pack=-
+wu_gren c=blue f=black l=white lap=face hat=grencap p=-
+wu_light c=dkgreen f=ltblue l=white lap=but hat=raupen p=green tails=short
+wu_skir c=dkgreen f=black l=dkgreen lap=but hat=corsican p=green b=black tails=short arm=rifle
+wu_hus c=blue f=yellow l=white lap=face hat=raupen p=white
+wu_heavy c=yellow f=black l=white lap=- hat=bicorne p=white
+wu_gun c=ltblue f=black l=white lap=face hat=raupen p=yellow paint=ltblue
+bd_line c=blue f=red l=white lap=face hat=raupen p=-
+bd_guard c=blue f=grey l=white lap=- hat=bicorne p=- pack=-
+bd_gren c=blue f=red l=white lap=white hat=bearskin p=white
+bd_skir c=dkgreen f=black l=dkgreen lap=but hat=raupen p=green b=black tails=short arm=rifle
+bd_hus c=ltblue f=red l=white lap=face hat=raupen p=white
+bd_gun c=blue f=black l=white lap=but hat=raupen p=white paint=grey
+sa_line c=white f=green l=white lap=face hat=bicorne p=white
+sa_guard c=offwhite f=grey l=white lap=- hat=bicorne p=- pack=-
+sa_gren c=white f=red l=white lap=face hat=grencap p=white
+sa_skir c=white f=green l=white lap=face hat=bicorne p=green
+sa_hus c=ltblue f=black l=white lap=cord hat=mirliton p=white fur=blue
+sa_drag c=red f=green l=white lap=face hat=bicorne p=white
+sa_heavy c=straw f=red l=straw lap=- hat=bicorne p=white
+sa_gun c=dkgreen f=red l=buff lap=face hat=bicorne p=- paint=grey
+it_line c=green f=red l=white lap=white hat=bicorne p=green
+it_guard c=green f=red l=white lap=white hat=bicorne p=- pack=-
+it_gren c=green f=red l=white lap=white hat=bearskin p=red ep=red
+it_light c=green f=yellow l=green lap=but hat=shako p=green tails=short
+it_skir c=green f=yellow l=green lap=but hat=shako p=yellow ep=green tails=short
+it_hus c=green f=yellow l=green lap=cord hat=shako p=green
+it_drag c=green f=pink l=white lap=face hat=draghelm p=-
+it_gun c=green f=black l=green lap=face hat=bicorne p=red
+ba_line c=dkblue f=crimson l=white lap=face hat=bicorne p=orange
+ba_guard c=dkblue f=dkblue l=grey lap=- hat=bicorne p=- pack=-
+ba_gren c=dkblue f=red l=white lap=face hat=bearskin p=red ep=red
+ba_light c=dkgreen f=red l=dkgreen lap=but hat=bicorne p=green tails=short
+ba_skir c=dkgreen f=black l=dkgreen lap=but hat=bicorne p=green b=black tails=short
+ba_hus c=blue f=yellow l=blue lap=cord hat=busby p=red fur=red
+ba_drag c=white f=pink l=white lap=face hat=draghelm p=-
+ba_heavy c=white f=red l=white lap=face hat=bicorne p=red
+ba_gun c=dkblue f=red l=dkblue lap=- hat=bicorne p=red paint=grey
+ch_line c=blue f=red l=white lap=face hat=bicorne p=red
+ch_guard c=blue f=red l=blue lap=- hat=round p=green
+ch_light c=dkgreen f=yellow l=dkgreen lap=but hat=shako p=green tails=short
+ch_skir c=dkgreen f=black l=dkgreen lap=but hat=corsican p=green b=black tails=short arm=rifle
+ch_hus c=green f=red l=green lap=but hat=shako p=green
+ch_gun c=blue f=red l=blue lap=- hat=bicorne p=red
+pa_line c=white f=yellow l=white lap=face hat=bicorne p=yellow
+pa_guard c=grey f=yellow l=grey lap=- hat=slouch p=- pack=-
+pa_drag c=blue f=red l=white lap=face hat=bicorne p=yellow
+pa_gun c=blue f=yellow l=blue lap=- hat=bicorne p=yellow
+sd_line c=blue f=red l=white lap=face hat=bicorne p=ltblue
+sd_guard c=brown f=red l=offwhite lap=- hat=slouch p=- pack=- tails=short
+sd_gren c=blue f=red l=white lap=face hat=bearskin p=red
+sd_light c=blue f=green l=blue lap=but hat=corsican p=green b=black tails=short
+sd_drag c=blue f=crimson l=white lap=face hat=bicorne p=ltblue
+sd_gun c=blue f=yellow l=blue lap=- hat=bicorne p=ltblue
+im_line c=blue f=red l=white lap=face hat=bicorne p=white
+im_guard c=grey f=red l=white lap=- hat=bicorne p=- pack=-
+im_gren c=blue f=red l=white lap=face hat=grencap p=-
+im_skir c=dkgreen f=red l=buff lap=but hat=bicorne p=green b=brown tails=short arm=rifle
+im_hus c=dkgreen f=red l=white lap=face hat=raupen p=white
+im_gun c=blue f=black l=white lap=face hat=bicorne p=- paint=grey
+"""
+
+# regiments of the same army wore different facings; each takes one of these
+const FACINGS := {"at": "brick orange pink yellow green cornflower violet black crimson", "gb": "yellow buff green blue white black", "ru": "red white yellow rose ltgreen buff violet orange", "pr": "red buff orange ltblue pink yellow white crimson", "es": "violet red green cornflower black yellow", "pt": "white red yellow", "dk": "ltblue green white yellow black buff", "se": "yellow red white blue",
+	"bv": "red yellow black white crimson", "wu": "yellow red orange white pink", "sa": "red green blue yellow", "bd": "red yellow", "na": "crimson green yellow cornflower", "ba": "crimson red white ltblue", "im": "red yellow white", "tr": "yellow green blue red"}
+
+# which of its regiments fill the ranks of an army: line, grenadiers, light, skirmishers, light horse, medium horse, heavy horse, guns
+const ROLE := {"pt": "line gren light light drag drag drag gun", "tr": "line gren light skir hus lan heavy gun", "na": "line gren light light hus drag drag gun", "bv": "line gren light skir hus drag drag gun", "wu": "line gren light skir hus heavy heavy gun", "bd": "line gren skir skir hus hus hus gun", "sa": "line gren skir skir hus drag heavy gun",
+	"it": "line gren light skir hus drag drag gun", "ch": "line line light skir hus hus hus gun", "pa": "line line line line drag drag drag gun", "sd": "line gren light light drag drag drag gun", "im": "line gren skir skir hus hus hus gun", "at": "line gren light skir hus lan heavy gun"}
+
+# name, adjective, army, coat for things that are not a regiment, colour on the field map, surnames
+const LANDS := {
+	"gb": ["Britain", "British", "The King's army", "red", Color(0.90, 0.36, 0.34), "Hope Beckwith Paget Craufurd Fane Cole Picton Murray Stewart Crawley Hill Ross Kempt Pack Baird"],
+	"ru": ["Russia", "Russian", "Imperial Russian army", "dkgreen", Color(0.45, 0.72, 0.42), "Volkov Orlov Bakhmetev Repnin Durnovo Karpov Lvov Panin Rylov Sorokin Tolmachev Ushakov Essen Dorokhov Miloradov"],
+	"pr": ["Prussia", "Prussian", "The King's army", "blue", Color(0.52, 0.60, 0.80), "Kleist Bülow Holtzen Arnim Winning Puttkamer Borcke Thile Manstein Rüchel Lossow Zieten Kalben Massow Rohr"],
+	"es": ["Spain", "Spanish", "The King's army", "white", Color(0.96, 0.66, 0.26), "Ruiz Castaño Cuesta Ortega Vives Mendoza Aguirre Zayas Lacy Navarro Salcedo Ibarra Reding Valdés Herrera"],
+	"pt": ["Portugal", "Portuguese", "Royal army", "dkblue", Color(0.44, 0.72, 0.52), "Silveira Freire Pinto Almeida Sousa Castro Noronha Leite Teixeira Cunha Barros Mello Pereira"],
+	"dk": ["Denmark", "Danish", "Danish-Norwegian army", "red", Color(0.92, 0.50, 0.42), "Holst Ewald Bielke Krogh Staffeldt Juul Rantzau Lange Moltke Wedel Friis Bille Kaas"],
+	"se": ["Sweden", "Swedish", "Royal Swedish army", "dkblue", Color(0.46, 0.74, 0.92), "Armfelt Toll Adler Cronstedt Lagerbring Mörner Vegesack Sandels Lilja Ehren Stål Hamilton Posse"],
+	"tr": ["Ottoman Empire", "Ottoman", "The Sultan's army", "brick", Color(0.86, 0.42, 0.30), "Mustafa_Ağa Halil_Bey İbrahim_Ağa Osman_Bey Kara_Ali Yusuf_Ağa Selim_Bey Hasan_Ağa Ömer_Bey Mehmed_Ağa Süleyman_Bey"],
+	"na": ["Naples", "Neapolitan", "Royal Neapolitan army", "white", Color(0.92, 0.82, 0.62), "Acton Pignatelli Caracciolo Colletta Rodio Minutolo Fardella Nunziante Filangieri Carafa"],
+	"bv": ["Bavaria", "Bavarian", "Electoral Bavarian army", "cornflower", Color(0.60, 0.78, 0.96), "Deroy Wrede Minucci Karg Mezzanelli Siebein Raglovich Kinkel Preysing Zandt Habermann"],
+	"wu": ["Württemberg", "Württemberg", "Electoral army", "blue", Color(0.80, 0.42, 0.44), "Seeger Lilienberg Hügel Scharffenstein Neubronn Koch Roman Scheler Franquemont Theobald"],
+	"bd": ["Baden", "Baden", "Electoral army", "blue", Color(0.92, 0.74, 0.36), "Harrant Clossmann Cloossmann Stockhorn Neuenstein Vincenti Lingg Porbeck"],
+	"sa": ["Saxony", "Saxon", "Electoral Saxon army", "white", Color(0.72, 0.86, 0.54), "Zezschwitz Lecoq Niesemeuschel Bevilaqua Low Rechten Cerrini Hartitzsch Thielmann Polenz Funck"],
+	"it": ["Kingdom of Italy", "Italian", "Army of the Kingdom of Italy", "green", Color(0.42, 0.76, 0.50), "Pino Fontana Lechi Severoli Palombini Bonfanti Mazzuchelli Peyri Zucchi Bertoletti Viani"],
+	"ba": ["Batavian Republic", "Dutch", "Batavian army", "dkblue", Color(0.98, 0.64, 0.30), "Dumonceau Daendels Chassé Zuylen Heldring Quaita Bruce Pitcairn Carteret Hasselt Storm"],
+	"ch": ["Switzerland", "Swiss", "Federal contingent", "blue", Color(0.90, 0.44, 0.50), "Reding Wattenwyl Ziegler Salis Hauser Effinger Müller Tschudi Amrhyn Planta"],
+	"pa": ["Papal States", "Papal", "The Pope's troops", "white", Color(0.96, 0.92, 0.66), "Colli Bracci Gabrielli Ancajani Giustiniani Zuccari Resta"],
+	"sd": ["Sardinia", "Sardinian", "Royal Sardinian troops", "blue", Color(0.48, 0.76, 0.76), "Villamarina Grondona Manca Asquer Bologna Lamarmora Revel Thaon"],
+	"im": ["Small German states", "German", "Contingents of the Empire", "blue", Color(0.76, 0.76, 0.74), "Horn Weber Kruse Schäffer Lepel Webern Todenwarth Riedesel Egloffstein Gall"]}
+
+const NAMES := {
+	"gb_line": "1st Foot 'Royal Scots'|2nd Foot 'the Queen's Royals'|3rd Foot 'the Buffs'|4th Foot 'the King's Own'|5th Foot 'the Fighting Fifth'|7th Foot 'Royal Fusiliers'|9th Foot 'the Holy Boys'|11th Foot 'the Bloody Eleventh'|20th Foot 'the Minden Boys'|23rd Foot 'Royal Welch Fusiliers'|24th Foot 'Howard's Greens'|26th Foot 'the Cameronians'|27th Foot 'the Inniskillings'|28th Foot 'the Slashers'|29th Foot 'the Vein Openers'|30th Foot 'the Three Tens'|32nd Foot 'the Red Feathers'|34th Foot 'the Cumberland Gentlemen'|35th Foot 'Prince of Orange's Own'|40th Foot 'the Excellers'|50th Foot 'the Dirty Half-Hundred'|57th Foot|87th Foot 'the Faughs'|88th Foot 'the Connaught Rangers'", "gb_high": "42nd Foot 'the Black Watch'|79th Foot 'the Camerons'|92nd Foot 'the Gordons'",
+	"gb_light": "43rd Light Infantry 'Wolfe's Own'|52nd Light Infantry 'the Light Bobs'|King's German Legion 1st Light|King's German Legion 2nd Light", "gb_skir": "95th Rifles 'the Grasshoppers'|60th Rifles 'the Jaggers'",
+	"gb_hus": "7th Light Dragoons 'the Queen's Own'|9th Light Dragoons|10th Light Dragoons 'Prince of Wales's Own'|12th Light Dragoons 'the Supple Twelfth'|13th Light Dragoons 'the Ragged Brigade'|14th Light Dragoons|15th Light Dragoons|16th Light Dragoons 'the Queen's'|18th Light Dragoons", "gb_drag": "1st Dragoons 'the Royals'|3rd Dragoons 'the King's Own'|4th Dragoons 'the Queen's Own'|6th Dragoons 'the Inniskillings'",
+	"gb_heavy": "1st King's Dragoon Guards|2nd Dragoon Guards 'Queen's Bays'|3rd Dragoon Guards 'the Old Canaries'|4th Dragoon Guards 'Royal Irish'|2nd Dragoons 'the Scots Greys'",
+	"ru_line": "Musketeers 'Apsheron'|Musketeers 'Arkhangelgorod'|Musketeers 'Azov'|Musketeers 'Belozersk'|Musketeers 'Bryansk'|Musketeers 'Butyrsk'|Musketeers 'Galitz'|Musketeers 'Kursk'|Musketeers 'Moscow'|Musketeers 'Narva'|Musketeers 'Nizhny Novgorod'|Musketeers 'Novgorod'|Musketeers 'Pernov'|Musketeers 'Perm'|Musketeers 'Podolia'|Musketeers 'Pskov'|Musketeers 'Ryazan'|Musketeers 'Smolensk'|Musketeers 'Staroskol'|Musketeers 'Vladimir'|Musketeers 'Vyborg'|Musketeers 'Vyatka'|Musketeers 'Yaroslavl'",
+	"ru_gren": "Grenadiers 'Leib'|Grenadiers 'Pavlovsk'|Grenadiers 'Kiev'|Grenadiers 'Little Russia'|Grenadiers 'Moscow'|Grenadiers 'Phanagoria'|Grenadiers 'Saint Petersburg'|Grenadiers 'Yekaterinoslav'|Grenadiers 'Astrakhan'|Grenadiers 'Siberia'|Grenadiers 'Kherson'|Grenadiers 'Tauride'|Grenadiers 'Caucasus'",
+	"ru_light": "1st Jägers|3rd Jägers|4th Jägers|5th Jägers|6th Jägers|7th Jägers|8th Jägers|10th Jägers|14th Jägers|20th Jägers|21st Jägers", "ru_hus": "Hussars 'Akhtyrka'|Hussars 'Alexandria'|Hussars 'Belarus'|Hussars 'Elisavetgrad'|Hussars 'Izyum'|Hussars 'Mariupol'|Hussars 'Olviopol'|Hussars 'Pavlograd'|Hussars 'Sumy'",
+	"ru_lan": "Don Cossacks 'Denisov'|Don Cossacks 'Gordeyev'|Don Cossacks 'Isayev'|Don Cossacks 'Kiselev'|Don Cossacks 'Malakhov'|Don Cossacks 'Sysoyev'|Don Cossacks 'Khanzhenkov'", "ru_drag": "Dragoons 'Chernigov'|Dragoons 'Ingria'|Dragoons 'Kharkov'|Dragoons 'Novorossiya'|Dragoons 'Pskov'|Dragoons 'Riga'|Dragoons 'Saint Petersburg'|Dragoons 'Tver'|Dragoons 'Livonia'|Dragoons 'Courland'",
+	"ru_heavy": "Cuirassiers 'His Majesty's Leib'|Cuirassiers 'Her Majesty's Leib'|Cuirassiers 'Military Order'|Cuirassiers 'Yekaterinoslav'|Cuirassiers 'Little Russia'|Cuirassiers 'Glukhov'",
+	"pr_line": "Nr. 2 'Rüchel'|Nr. 5 'Kleist'|Nr. 8 'Ruits'|Nr. 9 'Schenck'|Nr. 11 'Schöning'|Nr. 13 'Arnim'|Nr. 14 'Besser'|Nr. 18 'King of Prussia'|Nr. 19 'Prince of Orange'|Nr. 20 'Prince Louis Ferdinand'|Nr. 21 'Duke of Brunswick'|Nr. 22 'Pirch'|Nr. 23 'Winning'|Nr. 26 'Larisch'|Nr. 34 'Prince Ferdinand'|Nr. 35 'Prince Heinrich'|Nr. 39 'Zastrow'|Nr. 46 'Thile'",
+	"pr_light": "Fusiliers Nr. 1 'Kaiserlingk'|Fusiliers Nr. 2 'Bila'|Fusiliers Nr. 3 'Wakenitz'|Fusiliers Nr. 10 'Erichsen'|Fusiliers Nr. 14 'Pelet'|Fusiliers Nr. 18 'Greiffenberg'", "pr_hus": "Hussars Nr. 1 'Gettkandt'|Hussars Nr. 2 'Rudorff'|Hussars Nr. 3 'Pletz'|Hussars Nr. 4 'Prince of Württemberg'|Hussars Nr. 5 'Prittwitz, the Death's Heads'|Hussars Nr. 7 'Köhler'|Hussars Nr. 8 'Blücher'|Hussars Nr. 10 'Usedom'",
+	"pr_drag": "Dragoons Nr. 1 'King of Bavaria'|Dragoons Nr. 3 'Irwing'|Dragoons Nr. 4 'Katte'|Dragoons Nr. 5 'the Queen's'|Dragoons Nr. 6 'Auer'|Dragoons Nr. 11 'Krafft'|Dragoons Nr. 12 'Brüsewitz'", "pr_heavy": "Cuirassiers Nr. 1 'Henckel'|Cuirassiers Nr. 2 'Beeren'|Cuirassiers Nr. 3 'Leib'|Cuirassiers Nr. 4 'Wagenfeld'|Cuirassiers Nr. 5 'Bailliodz'|Cuirassiers Nr. 6 'Quitzow'|Cuirassiers Nr. 7 'Reitzenstein'",
+	"es_line": "Regimiento del Rey|Regimiento de la Reina|Regimiento del Príncipe|Regimiento de Saboya|Regimiento de la Corona|Regimiento de África|Regimiento de Zamora|Regimiento de Soria|Regimiento de Córdoba|Regimiento de Guadalajara|Regimiento de Sevilla|Regimiento de Granada|Regimiento de Valencia|Regimiento de Zaragoza|Regimiento de España|Regimiento de Toledo|Regimiento de Mallorca|Regimiento de Burgos|Regimiento de Murcia|Regimiento de León|Regimiento de Irlanda|Regimiento de Hibernia|Regimiento de Ultonia|Regimiento de la Princesa",
+	"es_light": "1.º de Aragón|2.º de Aragón|1.º de Cataluña|2.º de Cataluña|Voluntarios de Tarragona|Voluntarios de Gerona|1.º de Barcelona|Voluntarios de Barbastro|Voluntarios de Valencia|Campo Mayor", "es_hus": "Húsares de María Luisa|Húsares Españoles|Cazadores de Olivenza|Cazadores Voluntarios de España", "es_drag": "Dragones del Rey|Dragones de la Reina|Dragones de Almansa|Dragones de Pavía|Dragones de Villaviciosa|Dragones de Sagunto|Dragones de Numancia|Dragones de Lusitania",
+	"es_heavy": "Caballería del Rey|Caballería de la Reina|Caballería del Infante|Caballería de Borbón|Caballería de Farnesio|Caballería de Alcántara|Caballería de España|Caballería del Algarve|Caballería de Calatrava|Caballería de Santiago|Caballería de Montesa",
+	"pt_line": "Regimento de Lippe|Regimento de Lagos|Regimento de Olivença|Regimento de Freire|Regimento de Elvas|Regimento do Porto|Regimento de Setúbal|Regimento de Castelo de Vide|Regimento de Viana|Regimento de Lisboa|Regimento de Almeida|Regimento de Chaves|Regimento de Peniche|Regimento de Cascais|Regimento de Valença|Regimento de Bragança", "pt_drag": "Cavalaria de Alcântara|Cavalaria de Almeida|Cavalaria de Elvas|Cavalaria de Évora|Cavalaria de Chaves|Cavalaria de Olivença|Cavalaria do Cais",
+	"dk_line": "Kongens Regiment|Norske Livregiment|Danske Livregiment|Kronprinsens Regiment|Fynske Regiment|Sjællandske Regiment|1. Jyske Regiment|2. Jyske Regiment|3. Jyske Regiment|Oldenborgske Regiment|Slesvigske Regiment|Holstenske Regiment|Dronningens Regiment", "dk_drag": "Livregiment lette Dragoner|Jydske lette Dragoner|Fynske lette Dragoner|Prins Frederik Ferdinands Dragoner", "dk_heavy": "Livregimentet Ryttere|Sjællandske Ryttere|Slesvigske Ryttere|Holstenske Ryttere",
+	"se_line": "Svea Livgarde|Upplands regemente|Skaraborgs regemente|Södermanlands regemente|Kronobergs regemente|Jönköpings regemente|Dalregementet|Östgöta regemente|Hälsinge regemente|Älvsborgs regemente|Västgöta-Dals regemente|Västmanlands regemente|Kalmar regemente|Närkes regemente|Värmlands regemente|Royal Suédois|Åbo läns regemente|Tavastehus regemente|Björneborgs regemente", "se_hus": "Mörnerska husarerna|Smålands lätta dragoner", "se_drag": "Skånska dragonregementet|Västgöta dragonregemente|Nylands dragonregemente|Karelska dragonkåren",
+	"tr_line": "Orta of the Cranes|Orta of the Bears|Orta of the Hounds|Orta of the Lion|Orta of the Anchor|Orta of the Two Keys|Orta of the Sword|Orta of the Camel Drivers|Orta of the Cauldron", "tr_gren": "Levend Çiftlik regiment|Üsküdar regiment|Regiment of Karaman",
+	"na_line": "Reggimento Real Borbone|Reggimento Real Farnese|Reggimento Real Presidi|Reggimento Real Sanniti|Reggimento Reali Calabresi|Reggimento Principessa|Reggimento Real Abruzzi|Reggimento Real Carolina|Reggimento Principe", "na_drag": "Dragoni del Re|Dragoni della Regina|Dragoni Principe|Dragoni Principessa|Dragoni Real Borbone",
+	"bv_line": "Leib-Regiment|2. 'Kurprinz'|3. 'Herzog Karl'|4. 'Salern'|5. 'Preysing'|6. 'Herzog Wilhelm'|7. 'Morawitzky'|8. 'Herzog Pius'|9. 'Ysenburg'|10. 'Junker'|12. 'Löwenstein'|13. 'Kinkel'", "bv_light": "Leichtes Bataillon 'Metzen'|Leichtes Bataillon 'Vincenti'|Leichtes Bataillon 'Preysing'|Leichtes Bataillon 'La Motte'|Leichtes Bataillon 'Lamey'|Leichtes Bataillon 'Bernclau'", "bv_hus": "1. Chevaulegers 'Kurfürst'|2. Chevaulegers 'Kurprinz'|3. Chevaulegers 'Leiningen'|4. Chevaulegers 'Bubenhoven'", "bv_drag": "1. Dragoons 'Minucci'|2. Dragoons 'Taxis'",
+	"wu_line": "Regiment 'Prinz Paul'|Regiment 'Herzog Wilhelm'|Regiment 'Seckendorff'|Regiment 'Kurprinz'|Regiment 'Lilienberg'", "bd_line": "Regiment 'Kurfürst'|Regiment 'Kurprinz'|Regiment 'Markgraf Ludwig'",
+	"sa_line": "Regiment 'Kurfürst'|Regiment 'Prinz Anton'|Regiment 'Prinz Clemens'|Regiment 'Prinz Maximilian'|Regiment 'Prinz Friedrich August'|Regiment 'Prinz Xaver'|Regiment 'Sänger'|Regiment 'Thümmel'|Regiment 'Low'|Regiment 'Niesemeuschel'|Regiment 'Rechten'|Regiment 'Bünau'", "sa_drag": "Chevaulegers 'Prinz Clemens'|Chevaulegers 'Prinz Johann'|Chevaulegers 'Prinz Albrecht'|Chevaulegers 'Polenz'", "sa_heavy": "Garde du Corps|Carabiniers|Cuirassiers 'Kochtitzky'",
+	"it_line": "1° di linea|2° di linea|3° di linea|4° di linea|5° di linea", "it_light": "1° leggera|2° leggera", "it_drag": "Dragoni 'Regina'|Dragoni 'Napoleone'", "it_hus": "Cacciatori 'Real Italiano'",
+	"ba_line": "1ste linie|2de linie|3de linie|4de linie|5de linie|6de linie|7de linie|8ste linie|Regiment Waldeck", "ba_light": "1ste lichte bataljon|2de lichte bataljon|3de lichte bataljon", "ba_hus": "Bataafse Huzaren", "ba_heavy": "1ste zware cavalerie|2de zware cavalerie",
+	"ch_line": "Contingent of Bern|Contingent of Zürich|Contingent of Luzern|Contingent of Solothurn|Contingent of Basel|Contingent of Aargau|Contingent of Schwyz|Contingent of Vaud", "sd_line": "Reggimento di Sardegna|Reggimento della Regina",
+	"im_line": "Hesse-Kassel 'Kurfürst'|Hesse-Kassel 'Wurmb'|Hesse-Darmstadt 'Leib'|Hesse-Darmstadt 'Landgraf'|Nassau-Usingen|Nassau-Weilburg|Würzburg|Mecklenburg-Schwerin|Brunswick 'Prinz Friedrich'|Saxe-Weimar|Oldenburg"}
+
+const PACE := { # what the kinds share: walk, run, rush, weight
+	"guard": {"k": "inf", "walk": 1.2, "run": 2.27, "rush": 4.25, "mass": 0.95, "reach": 90.0}, "line": {"k": "inf", "walk": 1.22, "run": 2.3, "rush": 4.29, "mass": 1.0, "reach": 90.0},
+	"gren": {"k": "inf", "walk": 1.22, "run": 2.3, "rush": 4.82, "mass": 1.45, "reach": 90.0, "scare": true}, "light": {"k": "inf", "light": true, "walk": 1.3, "run": 2.5, "rush": 4.18, "mass": 0.95, "reach": 90.0},
+	"skir": {"k": "inf", "light": true, "small": true, "walk": 1.36, "run": 4.2, "rush": 6.0, "mass": 0.6, "reach": 130.0}, "rifle": {"k": "inf", "light": true, "small": true, "walk": 1.34, "run": 4.18, "rush": 5.98, "mass": 0.6, "reach": 220.0, "slow": 1.12},
+	"hus": {"k": "cav", "walk": 3.65, "run": 8.0, "rush": 14.0, "mass": 1.0, "hunt": 1.6}, "lan": {"k": "cav", "walk": 3.6, "run": 8.0, "rush": 13.6, "mass": 0.95, "hunt": 1.5, "lance": true},
+	"drag": {"k": "cav", "walk": 3.2, "run": 7.4, "rush": 12.0, "mass": 1.35, "hunt": 1.1}, "heavy": {"k": "cav", "walk": 2.8, "run": 6.9, "rush": 10.2, "mass": 2.25, "hunt": 0.7, "scare": true}}
+const TEMPO := { # who walks faster or slower than the rest of Europe, from the 1805 cards: walk, run, rush
+	"gb_gren": [1.10, 2.07, 4.36], "gb_light": [1.51, 2.58, 4.40], "gb_skir": [1.46, 4.3, 6.05], "ru_light": [1.33, 2.51, 4.20], "pr_line": [1.12, 2.1, 4.22], "pr_guard": [1.08, 2.0, 4.18], "pr_gren": [1.08, 2.01, 4.24],
+	"ch_line": [1.32, 2.45, 4.40], "ba_line": [1.31, 2.43, 4.38], "ba_gren": [1.25, 2.34, 4.73], "dk_light": [1.50, 2.55, 4.29], "wu_light": [1.50, 2.55, 4.29], "bv_light": [1.42, 2.53, 4.25], "sd_line": [1.08, 2.0, 4.18], "sd_gren": [1.08, 2.0, 4.20], "tr_gren": [1.28, 2.1, 4.45]}
+const LOOK := {"guard": "line", "line": "line", "gren": "gren", "light": "light", "skir": "light", "rifle": "light", "hus": "hus", "lan": "lan", "drag": "drag", "heavy": "cui"}
+const RUNG := {"guard": 1, "line": 2, "light": 3, "skir": 3, "rifle": 3, "hus": 2, "lan": 2, "drag": 3, "heavy": 4, "gren": 4}
+
+static func units() -> Dictionary: # every regiment type, in the shape data.gd uses
+	var out := {}
+	for line in UNITS.strip_edges().split("\n"):
+		var q := line.split("|")
+		var d: Dictionary = PACE[q[2]].duplicate()
+		d.merge({"n": q[1], "look": LOOK[q[2]], "men": int(q[3]), "kind": q[2]})
+		var cost: PackedStringArray
+		var a := q[4].split(" ")
+		if d.k == "cav":
+			cost = q[6].split(" ")
+			d.disc = float(q[5])
+		else:
+			d.merge({"acc": int(a[0]), "rel": int(a[1]), "ammo": int(a[2])})
+			a = q[5].split(" ")
+			d.disc = float(q[6])
+			cost = q[7].split(" ")
+		d.merge({"atk": int(a[0]), "chg": int(a[1]), "def": int(a[2]), "mor": int(a[3])})
+		if TEMPO.has(q[0]):
+			d.walk = TEMPO[q[0]][0]
+			d.run = TEMPO[q[0]][1]
+			d.rush = TEMPO[q[0]][2]
+		d.price = int(cost[0])
+		d.upkeep = int(cost[1])
+		d.tier = RUNG[q[2]]
+		out[q[0]] = d
+	return out
+
+static func dress() -> Dictionary:
+	var out := {}
+	for line in DRESS.strip_edges().split("\n"):
+		var q := line.split(" ")
+		var w := {"p": "-", "b": "white", "g": "black", "ep": "-", "tails": "long", "skirt": "-", "pack": "yes", "arm": "musket", "plate": "-", "fur": "-", "paint": "-", "lap": "-"}
+		for i in range(1, q.size()):
+			var e := q[i].split("=")
+			w[e[0]] = e[1]
+		out[q[0]] = w
+	for k in Data.T: # every battery of a nation wears the same coat
+		if not out.has(k) and Data.T[k].k == "art": out[k] = out[k.left(2) + "_gun"]
+	return out
+
+static func paint(n: String) -> Color:
+	return PAINT.get(n, Color(0.13, 0.12, 0.13))
+
+static func nations(base: Dictionary) -> Dictionary:
+	var out := base.duplicate()
+	for k in LANDS:
+		var l: Array = LANDS[k]
+		out[k] = {"n": l[0], "adj": l[1], "army": l[2], "coat": paint(l[3]), "face": paint("red"), "side": l[4], "men": Array(String(l[5]).split(" ")).map(func(s): return s.replace("_", " "))}
+	return out
+
+static func role(nat: String) -> Array:
+	return Array(String(ROLE.get(nat, "line gren light skir hus drag heavy gun")).split(" ")).map(func(k): return nat + "_" + k)
+
+const GUNS := ["gun", "how", "gun12", "gunq"] # the batteries of a single battle; a small one takes the first two
+
+static func army(nat: String) -> Dictionary: # for a single battle
+	var r := role(nat)
+	return {"front": [r[0], r[0], r[1], nat + "_high" if nat == "gb" else r[0], r[0], r[0]], "back": [r[0], r[1], r[0]], "cav": [r[4], r[6], r[5], r[5]], "light": [r[3], r[2], r[3]], "gun": Arms.pick(nat, GUNS)}
+
+# single battles: both armies are weighed, and the weaker one gets more infantry until they are about even
+const COUNTS := {"at": 0.92} # what a nation's regiments are worth in a real battle against what their cards say (from test battles)
+static func counts(nat: String) -> float:
+	var e := OS.get_environment("COUNTS") # for tests: COUNTS=at0.8
+	return float(e.substr(2)) if e.begins_with(nat) else float(COUNTS.get(nat, 1.0))
+
+static func weigh(nat: String, a: Dictionary) -> float:
+	var n := 0.0
+	for l in a.values(): for k in l: n += worth(Data.T[k])
+	return n * counts(nat)
+
+static func even(mine: String, theirs: String, size: int) -> Array:
+	var o := []
+	for nat in [mine, theirs]:
+		var a := {}
+		var f: Dictionary = Data.army(nat)
+		for k in f: a[k] = f[k].duplicate()
+		if size == 0:
+			a.front = a.front.slice(0, 5)
+			a.back = a.back.slice(0, 1)
+			a.cav = a.cav.slice(0, 3)
+			a.gun = a.gun.slice(0, 2)
+		elif size == 2:
+			a.front += f.front + f.front.slice(0, 3)
+			a.back += f.back + f.back
+			for k in ["cav", "gun", "light"]: a[k] += f[k]
+		o.append(a)
+	var nats := [mine, theirs]
+	for t in 24:
+		var w := [weigh(mine, o[0]), weigh(theirs, o[1])]
+		var s := 0 if w[0] < w[1] else 1
+		var k: String = Data.army(nats[s]).front[0]
+		if w[1 - s] - w[s] < worth(Data.T[k]) * counts(nats[s]) * 0.5: break
+		if t % 2 == 1 and size > 0: # one more here, one less there: the battle stays as big as he chose
+			var rich: Array = o[1 - s].back
+			var i := rich.rfind(Data.army(nats[1 - s]).front[0])
+			if i >= 0 and w[1 - s] - w[s] > worth(Data.T[rich[i]]) * counts(nats[1 - s]) * 0.5:
+				rich.remove_at(i)
+				continue
+		if size == 0 and o[s].front.size() < 6: o[s].front.append(k)
+		else: o[s].back.append(k)
+	return o
+
+static func worth(d: Dictionary) -> float: # how much a full regiment counts for when a battle is not fought out
+	if d.k == "art": return d.guns * (30.0 + 2.5 * d.bite) * (0.72 + d.acc / 180.0)
+	var s: float = d.atk + d.chg + d.def
+	if d.k == "cav": return d.men / 140.0 * (113.0 + 7.0 * s)
+	var w: float = d.men / 360.0 * (s * 10.0 + d.mor * 8.0)
+	return w * (3.0 if d.get("small", false) else 1.3 if d.get("light", false) else 1.0)

@@ -1,0 +1,301 @@
+extends "build.gd"
+# The ships of the mod, for our own use only: hull, sails, masts, yards, ropes, gun ports. Only reads there.
+#   godot --headless --path . -s tools/ntw/ships.gd              (everything)
+#   godot --headless --path . -s tools/ntw/ships.gd -- s74,brig  (only these; "paint" the pictures, "noise" the sounds)
+# Writes ntw/ship_<ours>.dat, ntw/ships_*.dat and ntw/snd/sea.dat
+# A .rigid_naval_model: how many pieces; each a name, its paint (pictures and shine), corners of 80 bytes (place, normal, picture, two sides, colour, second picture), four numbers, corners by threes
+# logic.xml.rigging: masts, yards, sails and nets as points with ropes between them. x to the side, y forward, z up
+
+const SEA := {"brig": "brig", "sloop": "sloop", "f32": "1deck32", "f38": "1deck38", "s64": "2deck64", "s74": "2deck74", "s80": "2deck80", "s98": "3deck98", "s100": "3deck100", "s120": "4deck120", "s140": "4deck140", "trader": "merchant_64", "bomb": "bomb_ketch"}
+const FOLKS := {"gb": "brit", "fr": "france", "es": "spa", "ru": "rus", "dk": "den", "se": "swe", "ba": "hol", "pt": "por", "tr": "ott"}
+const PICS := {"brig": ["brig"], "sloop": ["sloop"], "f32": ["1deck_32"], "f38": ["1deck_38"], "s64": ["2deck64", "2deck_74"], "s74": ["2deck_74"], "s80": ["2deck_80"], "s98": ["3deck98", "3deck_100", "3deck80"], "s100": ["3deck_100", "3deck80"], "s120": ["4deck_120", "3deck_100"], "s140": ["4deck_140", "4deck_120"]}
+const DIR := "rigidmodels/naval/"
+const SIDE := 512
+
+func _init() -> void:
+	var a := OS.get_cmdline_user_args()
+	for p in ["(A)_ntw_enlarged_flags_square", "(N)_Reto_rigidmodels"] + PACKS: index(p)
+	if a.is_empty() or a[0] == "paint": paint()
+	if a.is_empty() or a[0] == "screens": screens()
+	if a.is_empty() or a[0] == "noise": noise()
+	where = {}
+	for p in ["(A)_ntw_enlarged_flags_square", "(N)_Reto_rigidmodels"] + PACKS: index(p)
+	for k in SEA: if a.is_empty() or k in a[0].split(","): ship(k)
+	quit()
+
+const WALLS := ["ship_railings", "ship_ladder", "hull_planks_yellow", "4deck_hullstrip", "ship_grills", "hull_planks_black", "hull_copper", "ship_deck", "ship_rope", "ship_anchor", "ship_batten", "ship_lanterns", "ship_porthole", "stern_panels1", "ship_door", "hull_planks_blue", "hull_decorations", "ship_details", "ship_panels", "4deck_hullstrip_copper", "mast"]
+
+func layer(n: String) -> int: # which picture a piece wears; what we do not have wears the nearest
+	n = n.to_lower().trim_suffix("_diffuse")
+	if "damage_panel" in n: return 23 if "stern" in n else 21 # the sides, in pieces that can be shot up: on their own large pictures
+	var i := WALLS.find(n)
+	if i >= 0: return i
+	for q in [["copper", 6], ["yellow", 2], ["blue", 15], ["black", 5], ["deck", 7], ["stern", 13], ["strip", 3], ["rail", 0], ["ladder", 1], ["rope", 8], ["decor", 16], ["port", 12], ["door", 14], ["panel", 18], ["mast", 20], ["plank", 5]]:
+		if q[0] in n: return q[1]
+	return 17
+
+func paint() -> void: # all the wood, copper and iron of all ships as one stack of pictures
+	var col := []
+	var nor := []
+	for n in WALLS:
+		var c := dds(DIR + "textures/%s_diffuse.dds" % n)
+		if c == null: c = Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		var m: Image = dds(DIR + "textures/%s_normal.dds" % n) if where.has(DIR + "textures/%s_normal.dds" % n) else null
+		if m == null:
+			m = Image.create(4, 4, false, Image.FORMAT_RGBA8)
+			m.fill(Color(0.5, 0.5, 1.0))
+		print(n, " ", c.get_size(), " ", m.get_size())
+		for im in [c, m]: im.resize(SIDE, SIDE, Image.INTERPOLATE_LANCZOS)
+		col.append(c.save_webp_to_buffer(true, 0.9))
+		nor.append(m.save_webp_to_buffer(true, 0.9))
+	var side := [] # whole, shot up, blown open: three (at the stern four) pictures beside each other
+	for q in [["damage_panel_3_copper_diffuse", "damage_panel_3_normal"], ["stern_damage_panels1_diffuse", "stern_damage_panels1_normal"]]:
+		for n in q:
+			var c: Image = dds(DIR + "textures/%s.dds" % n) if where.has(DIR + "textures/%s.dds" % n) else null
+			if c == null:
+				print("no ", n)
+				c = Image.create(4, 4, false, Image.FORMAT_RGBA8)
+				c.fill(Color(0.5, 0.5, 1.0))
+			c.resize(2048, 1024, Image.INTERPOLATE_LANCZOS)
+			side.append(c.save_webp_to_buffer(true, 0.9))
+	var f := FileAccess.open(OUT + "ships_paint.dat", FileAccess.WRITE)
+	f.store_var({"col": col, "nor": nor, "side": side})
+	for n in ["sailsa", "sailsb"]: # the cloth, and where a sail ends
+		var c := dds(DIR + "textures/%s_diffuse.dds" % n)
+		var m := dds(DIR + "textures/%s_alpha.dds" % n)
+		m.resize(c.get_width(), c.get_height())
+		for y in c.get_height(): for x in c.get_width():
+			var q := c.get_pixel(x, y)
+			q.a = m.get_pixel(x, y).r if n == "sailsa" or m.get_pixel(x, y).a > 0.99 else m.get_pixel(x, y).a
+			c.set_pixel(x, y, q)
+		keep("ships_" + n, c, c.get_width(), c.get_height(), true)
+
+const WAVES := { # ours: [what to look for, how many, highest rate]
+	"creak": ["creak_shiprope", 8, 22050], "wake": ["shipcutsthroughwatermedium", 1, 22050], "lap": ["shipcutsthroughwateridle", 1, 22050], "gust": ["sailgustingmedium", 6, 22050], "unfurl": ["mediumsailunfurl", 3, 22050], "furl": ["mediumsailfurl", 3, 22050],
+	"snap": ["mastsnaplarge", 2, 32000], "mastwood": ["mastimpactwoodlarge", 2, 32000], "mastsea": ["mastfallsintowaterlarge", 2, 32000], "crash": ["crashintoshiplarge", 3, 32000], "scrape": ["scrapealongshipmedium", 2, 22050], "sink": ["ship_sinkinglarge", 2, 22050],
+	"bell": ["tollthewatchmed", 2, 22050], "alarm": ["shipalarmmed", 1, 22050], "splash": ["cannonballhitwater", 10, 32000], "timber": ["cannonballimpactwood", 8, 32000]}
+func screens() -> void: # portraits of the ships, the buttons of the admiral
+	where = {}
+	for p in ["(N)_LME4_graphics", "(N)_NTW3_Cards_1805_delta", "(N)_LME4_Camp1805_Chapter_VII", "(N)_LME4", "(N)_NTW3_Cards_03-07"] + PACKS: index(p)
+	var o := {}
+	for n in FOLKS: for k in PICS:
+		for q in PICS[k]:
+			var p := "ui/units/icons/%s_%s.tga" % [q, FOLKS[n]]
+			if not where.has(p): continue
+			o[n + "_" + k] = paper(p)
+			o[n + "_" + k].convert(Image.FORMAT_RGBA8)
+			break
+	for n in ["anchor", "board", "broadside", "round_shot", "shot_normal", "shot_chain", "shot_grape", "fire_at_will", "naval_repair", "withdraw", "manouever_sail_state_full", "manouever_sail_state_half", "manouever_sail_state_battle", "manouever_sail_state_furled", "group_forms_naval", "halt", "group", "inspire_unit"]:
+		for s in ["unselected", "unselected_roll", "selected", "selected_roll", "inactive"]:
+			for d in ["ui/battle ui/buttons/", "ui/battle ui/skins/"]:
+				if not where.has(d + "button_" + n + "_" + s + ".tga"): continue
+				var im := paper(d + "button_" + n + "_" + s + ".tga")
+				im.convert(Image.FORMAT_RGBA8)
+				o[n + ("" if s == "unselected" else "." + s)] = im
+				break
+	for n in ["battle", "full", "half", "furled", "inactive"]: # these have one picture each: chosen is brighter
+		var im := paper("ui/battle ui/skins/button_manouever_sail_state_%s.tga" % n)
+		im.convert(Image.FORMAT_RGBA8)
+		for s in ["", ".unselected_roll", ".selected", ".selected_roll"]:
+			var c: Image = im.duplicate()
+			c.adjust_bcs([1.0, 1.15, 1.5, 1.6][["", ".unselected_roll", ".selected", ".selected_roll"].find(s)], 1.0, 1.0)
+			o["manouever_sail_state_" + n + s] = c
+	sheet("u_sea", o, 1024)
+	print(o.keys())
+
+func noise() -> void:
+	where = {}
+	for p in ["(A)_ERAS_Napoleon_Sound_EpicHistory", "sound"]: index(p)
+	var names: Array = where.keys()
+	names.sort()
+	for f in names: if "sfx" in f and ("water" in f or "wood" in f) and ("impact" in f or "splash" in f or "ball" in f) and randf() < 0.2: print(f)
+	for k in WAVES:
+		var q: Array = WAVES[k]
+		var n := 0
+		for f in names:
+			if n >= q[1] or not (q[0] in f and f.ends_with(".wav")): continue
+			var s := AudioStreamWAV.load_from_buffer(grab(f), {"compress/mode": 2, "force/mono": true, "force/max_rate": true, "force/max_rate_hz": q[2]})
+			if s and ResourceSaver.save(s, OUT + "snd/%s%d.res" % [k, n], ResourceSaver.FLAG_COMPRESS) == OK: n += 1
+		print("  ", k, " ", n)
+
+func p3(s: String) -> Vector3: # p(x, forward, up) -> ours: x, up, forward
+	var a := s.get_slice("p(", 1).get_slice(")", 0).split(",")
+	return Vector3(float(a[0]), float(a[2]), float(a[1]))
+
+func ship(k: String) -> void:
+	var n: String = DIR + SEA[k] + "/"
+	var d := grab(n + "ship.rigid_naval_model")
+	var at := 4
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var ts := PackedFloat32Array()
+	var u1 := PackedVector2Array()
+	var u2 := PackedVector2Array()
+	var cs := PackedFloat32Array()
+	var own := PackedFloat32Array() # a number for each piece that can break
+	var ix := PackedInt32Array()
+	var ports := []
+	var ao := ""
+	var low := Vector3.ONE * 1e9
+	var top := -low
+	var mark := "rimcolor".to_utf16_buffer()
+	for i in d.decode_u32(0):
+		var l := d.decode_u16(at)
+		var what := d.slice(at + 2, at + 2 + l * 2).get_string_from_utf16()
+		var r := at + 2 + l * 2
+		var names := []
+		while true: # look for the last of the paint, "rimcolor"
+			r = d.find(114, r)
+			if r < 0 or d.slice(r, r + 16) == mark: break
+			r += 1
+		if r < 0: break
+		var head := d.slice(at + 2 + l * 2, r)
+		var word := ""
+		var q := 0
+		while q < head.size() - 1: # the names of its pictures are two-byte words
+			var c := head[q]
+			if head[q + 1] == 0 and (c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 95):
+				word += char(c)
+				q += 2
+			else:
+				if word.length() > 4: names.append(word)
+				q += 1 if word == "" else 0
+				if word != "": word = ""
+		if word.length() > 4: names.append(word)
+		q = r + 24
+		var nv := d.decode_u32(q)
+		var v := q + 4
+		# the paint ends with sixteen bytes of colour, two numbers and how many corners
+		nv = d.decode_u32(r + 16 + 16 + 8)
+		v = r + 16 + 16 + 12
+		var e := v + nv * 80
+		var ni := d.decode_u32(e + 16)
+		at = e + 20 + ni * 4
+		var tex: String = names.filter(func(x): return x.to_lower().ends_with("diffuse"))[0] if names.any(func(x): return x.to_lower().ends_with("diffuse")) else ""
+		if ao == "": for x in names: if x.to_upper().ends_with("AO"): ao = x.to_lower()
+		if tex.to_upper().begins_with("SHIP_PORTHOLE") and nv == 24 and what == "reflection": # the lid of a gun port
+			var a := Vector3.ONE * 1e9
+			var b := -a
+			for j in nv:
+				var p := Vector3(d.decode_float(v + j * 80), d.decode_float(v + j * 80 + 4), d.decode_float(v + j * 80 + 8))
+				a = a.min(p)
+				b = b.max(p)
+			ports.append((a + b) * 0.5)
+		if what != "display" and what != "damage": continue
+		var mine := 0.0 if what == "display" else fposmod(i * 0.61803, 0.98) + 0.02
+		var lay := layer(tex)
+		var from := vs.size()
+		for j in nv:
+			var o := v + j * 80
+			var p := Vector3(d.decode_float(o), d.decode_float(o + 4), d.decode_float(o + 8))
+			var no := Vector3(d.decode_float(o + 12), d.decode_float(o + 16), d.decode_float(o + 20)).normalized()
+			var t := Vector3(d.decode_float(o + 32), d.decode_float(o + 36), d.decode_float(o + 40)).normalized()
+			var b := Vector3(d.decode_float(o + 44), d.decode_float(o + 48), d.decode_float(o + 52))
+			vs.append(p)
+			ns.append(no)
+			ts.append_array([t.x, t.y, t.z, 1.0 if no.cross(t).dot(b) > 0.0 else -1.0])
+			u1.append(Vector2(d.decode_float(o + 24), d.decode_float(o + 28)))
+			u2.append(Vector2(d.decode_float(o + 72), d.decode_float(o + 76)))
+			cs.append(lay)
+			own.append(mine)
+			low = low.min(p)
+			top = top.max(p)
+		for j in ni: ix.append(from + d.decode_u32(e + 20 + j * 4))
+	print(k, ": ", vs.size(), " corners, ", ix.size() / 3, " triangles, ", ports.size(), " ports, ", low, " ", top, " ", ao)
+	var rig := rigging(grab(n + "logic.xml.rigging").get_string_from_ascii())
+	if ao != "" and where.has(DIR + "textures/" + ao + ".dds"):
+		var im := dds(DIR + "textures/" + ao + ".dds")
+		im.convert(Image.FORMAT_L8)
+		im.resize(512, 512)
+		rig.ao = im.save_webp_to_buffer(true, 0.8)
+	rig.merge({"v": vs, "n": ns, "t": ts, "u": u1, "u2": u2, "l": cs, "own": own, "i": ix, "ports": ports, "low": low, "top": top})
+	var f := FileAccess.open_compressed(OUT + "ship_%s.dat" % k, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	f.store_var(rig)
+
+func rigging(s: String) -> Dictionary:
+	var blocks := {}
+	var b := {}
+	for l in s.replace("\r", "").split("\n"):
+		var w := l.replace("\t", " ").split(" ", false)
+		if w.is_empty(): continue
+		if w[0] in ["mast", "yard", "sail", "net"] and not l.begins_with("\t") and w.size() > 1:
+			b = {"kind": w[0], "name": w[1], "p": {}, "t": {}, "ropes": [], "far": [], "fix": []}
+			blocks[w[1]] = b
+		elif b.is_empty(): continue
+		elif w[0] == "particle":
+			b.p[w[1]] = p3(l)
+			if "t(" in l:
+				var t := l.get_slice("t(", 1).get_slice(")", 0).split(",")
+				b.t[w[1]] = Vector2(float(t[0]), float(t[1]))
+		elif w[0] in ["radius", "mast", "yard", "texture", "size", "state", "model"]: b[w[0]] = w[1] if w.size() > 1 else ""
+		elif w[0] == "flag": b.flag = true
+		elif w[0] == "rope" or w[0] == "net_rope":
+			if w.size() >= 4 and "." in w[3]: b.far.append([w[2], w[3], w])
+			elif w.size() >= 4: b.ropes.append([w[2], w[3], w.size() > 4 and w[4] == "invisible"])
+		elif "anchor" in w[0] and w.size() >= 3 and "p(" in l: b.fix.append([w[2], p3(l)])
+	var masts := []
+	var names := []
+	# a mast stands in two or three lengths, one on the other: the lowest one gives it its number
+	var foot := func(x: String) -> String:
+		for q in 6:
+			if blocks.has(x) and blocks[x].has("mast") and blocks[x].kind == "mast": x = blocks[x].mast
+		return x
+	for x in blocks: if blocks[x].kind == "mast" and not blocks[x].has("mast"): names.append(x)
+	names.sort_custom(func(x, y): return blocks[x].p.bottom.z > blocks[y].p.bottom.z)
+	for x in names: masts.append([blocks[x].p.bottom, blocks[x].p.top])
+	var whose := func(x: Dictionary) -> int: # to which mast a thing belongs, -1 the hull
+		var y := x
+		for q in 3:
+			if y.kind == "mast": return names.find(foot.call(y.name))
+			if y.has("yard") and y.kind == "sail" and blocks.has(y.yard): y = blocks[y.yard]
+			elif y.has("mast") and blocks.has(y.mast): y = blocks[y.mast]
+		return -1
+	var o := {"masts": masts, "poles": [], "sails": [], "ropes": [], "flags": []}
+	for x in blocks.values():
+		var m: int = whose.call(x)
+		if x.kind == "mast": o.poles.append([x.p.bottom, x.p.top, float(x.radius), float(x.radius) * 0.72, m, 0, x.get("model", "") == "" ])
+		elif x.kind == "yard":
+			var mid: Vector3 = (x.p.left + x.p.right) * 0.5
+			var cross_: bool = absf(x.p.left.x - x.p.right.x) > 1.0
+			var thick: float = 0.012 * x.p.left.distance_to(x.p.right) + 0.05
+			o.poles.append([mid, x.p.left, thick, thick * 0.5, m, 1 if cross_ else 0, false])
+			o.poles.append([mid, x.p.right, thick, thick * 0.5, m, 1 if cross_ else 0, false])
+		elif x.kind == "sail" and not "pennant" in x.name:
+			var keys: Array = x.p.keys()
+			if keys.size() < 3: continue
+			var pts := []
+			var uv := []
+			var flat := PackedVector2Array()
+			var square := absf(x.p[keys[0]].x - x.p[keys[1]].x) + absf(x.p[keys[0]].x - x.p[keys[-1]].x) > 0.5
+			for q in keys:
+				pts.append(x.p[q])
+				uv.append(x.t.get(q, Vector2.ZERO))
+				flat.append(Vector2(x.p[q].x if square else x.p[q].z, x.p[q].y))
+			var linked := {}
+			for r in x.ropes:
+				var a := keys.find(r[0])
+				var c := keys.find(r[1])
+				linked[Vector2i(mini(a, c), maxi(a, c))] = true
+			var tri := PackedInt32Array()
+			var span := 0.0
+			for q in flat: span = maxf(span, q.distance_to(flat[0]))
+			var all := Geometry2D.triangulate_delaunay(flat)
+			var good := func(a: int, c: int) -> bool: return linked.has(Vector2i(mini(a, c), maxi(a, c)))
+			for q in range(0, all.size(), 3):
+				var hits := int(good.call(all[q], all[q + 1])) + int(good.call(all[q + 1], all[q + 2])) + int(good.call(all[q + 2], all[q]))
+				var a := flat[all[q]]
+				var c := flat[all[q + 1]]
+				var e := flat[all[q + 2]]
+				if hits >= 1 and maxf(a.distance_to(c), maxf(c.distance_to(e), e.distance_to(a))) < maxf(4.5, span * 0.34): tri.append_array([all[q], all[q + 1], all[q + 2]])
+			o.sails.append({"p": pts, "u": uv, "i": tri, "m": m, "square": square, "tex": x.get("texture", "sailsa"), "flag": x.has("flag") or x.get("texture", "") == "ensign"})
+		elif x.kind == "net": # the shrouds the men climb
+			for r in x.ropes: if not r[2] and x.p.has(r[0]) and x.p.has(r[1]): o.ropes.append([x.p[r[0]], x.p[r[1]], m, 0, m, 0])
+			for r in x.fix: if x.p.has(r[0]): o.ropes.append([x.p[r[0]], r[1], m, 0, -1, 0])
+		for r in x.far:
+			var e: PackedStringArray = r[1].split(".")
+			if not blocks.has(e[0]) or not x.p.has(r[0]): continue
+			var y: Dictionary = blocks[e[0]]
+			if not y.p.has(e[1]): continue
+			o.ropes.append([x.p[r[0]], y.p[e[1]], m, int(x.kind == "yard" or x.kind == "sail" and x.has("yard")), whose.call(y), int(y.kind == "yard")])
+	print("   ", masts.size(), " masts, ", o.poles.size(), " poles, ", o.sails.size(), " sails, ", o.ropes.size(), " ropes")
+	return o

@@ -1,0 +1,740 @@
+class_name Sea
+extends Node3D
+# A battle at sea: wind, sailing, broadsides, falling masts, fire, boarding, and both admirals. helm.gd holds the controls.
+# Everything lies on flat water (Land.spot.z below zero). heading: 0 looks along +z. A ship's port side is +x of her own axes, starboard -x
+# Reloading, spread, damage and nerve are ours: fitted so that a fight of two 74s takes ten to twenty minutes and ends in striking the flag, seldom in sinking
+
+const REACH := {"round": 700.0, "chain": 330.0, "grape": 190.0}
+const NATURE := {"gb": [58.0, 1.0, 1.18], "fr": [76.0, 0.86, 1.0], "es": [92.0, 0.76, 0.92], "dk": [72.0, 0.88, 1.10], "ru": [86.0, 0.80, 1.05], "se": [80.0, 0.82, 0.98], "ba": [78.0, 0.84, 0.98], "pt": [84.0, 0.80, 0.95], "tr": [110.0, 0.62, 0.86], "na": [92.0, 0.75, 0.88], "it": [92.0, 0.75, 0.90]} # seconds between two broadsides, aim, nerve
+enum {SMOKE, WISP, FLASH, CLOUD, JET, BLAZE, EARTH, CLODS, BLOOD, DUST}
+
+var ships: Array = []                # each a Dictionary, see add()
+var now := 0.0
+var wind := Vector2(0.0, 1.0)        # where it blows to
+var blow := 1.0                      # how hard: 0.5 light airs, 1 a fresh breeze, 1.5 nearly a gale
+var rough := 1.0                     # the waves
+var ai := [false, true]
+var over := -1
+var balls: Array = []                # those in the air, for the eye: [from, to, start, seconds, what then]
+var fx_mm: Array[MultiMesh] = []
+var fx_n := [0, 0]
+var fx_m: Array = []
+var ball_mm: MultiMesh
+var sea_: MeshInstance3D
+var eye := Vector3.ZERO
+var said: Array = []                 # what happened: [when, text, side it is good for]
+var hear := func(_k: String, _at: Vector2, _loud: float) -> void: pass
+var plain := false                   # no pictures, for tests
+var rng := RandomNumberGenerator.new()
+var lost := [0, 0]
+
+static var stuff := {}
+static func spots() -> Texture2D:
+	if not stuff.has("spots"):
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX
+		n.frequency = 0.012
+		n.fractal_octaves = 5
+		stuff.spots = ImageTexture.create_from_image(mip(n.get_seamless_image(512, 512)))
+		n.seed = 4
+		var im: Image = n.get_seamless_image(512, 512)
+		im.bump_map_to_normal_map(5.0)
+		stuff.ripple = ImageTexture.create_from_image(mip(im))
+	return stuff.spots
+
+static func mip(im: Image) -> Image:
+	im.convert(Image.FORMAT_RGBA8)
+	im.generate_mipmaps()
+	return im
+
+const W := [[0.047, 0.021, 0.55, 0.71], [0.071, -0.052, 0.32, 0.93], [-0.031, 0.128, 0.22, 1.14], [0.211, 0.09, 0.14, 1.50], [0.17, -0.31, 0.09, 1.86]]
+static func wave(x: float, z: float, t: float, rough_: float) -> float: # must match ocean.gdshader
+	var h := 0.0
+	for w in W: h += w[2] * rough_ * sin(w[0] * x + w[1] * z - w[3] * t)
+	return h
+
+static func water() -> MeshInstance3D: # rings of water round the eye, finer close by
+	spots()
+	var v := PackedVector3Array()
+	var ix := PackedInt32Array()
+	var n := 180
+	var r := 2.0
+	var rings := 0
+	v.append(Vector3.ZERO)
+	while r < 14000.0:
+		for q in n: v.append(Vector3(cos(q * TAU / n) * r, 0, sin(q * TAU / n) * r))
+		rings += 1
+		r *= 1.045 if r < 1500.0 else 1.25
+	for q in n: ix.append_array([0, 1 + q, 1 + (q + 1) % n])
+	for k in rings - 1: for q in n:
+		var a := 1 + k * n + q
+		var b := 1 + k * n + (q + 1) % n
+		ix.append_array([a, a + n, b, b, a + n, b + n])
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_INDEX] = ix
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	var s := ShaderMaterial.new()
+	s.shader = load("res://ocean.gdshader")
+	s.set_shader_parameter("ripple", stuff.ripple)
+	s.set_shader_parameter("spots", stuff.spots)
+	mi.material_override = s
+	mi.custom_aabb = AABB(Vector3(-14000, -20, -14000), Vector3(28000, 40, 28000))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+# ---------- setting out ----------
+
+func _ready() -> void:
+	Land.spot = Vector3(0, 0, -1)
+	RenderingServer.global_shader_parameter_set("field_spot", Land.spot)
+	rng.randomize()
+	if plain: return
+	sea_ = water()
+	add_child(sea_)
+	sea_.material_override.set_shader_parameter("rough", rough)
+	if Fields.has():
+		var m := Fields.smoke(Fields.store.get("sun", Vector3(0.4, 0.6, -0.7)))
+		for i in 2:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.use_colors = true
+			mm.mesh = QuadMesh.new()
+			mm.instance_count = [14000, 6000][i]
+			for q in mm.instance_count: mm.set_instance_custom_data(q, Color(0, -999, 0, 0))
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.material_override = m if i == 0 else m.duplicate()
+			mi.material_override.render_priority = 2 + i
+			mi.custom_aabb = AABB(Vector3(-6000, -50, -6000), Vector3(12000, 400, 12000))
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+			fx_mm.append(mm)
+	var s := SphereMesh.new()
+	s.radius = 0.17
+	s.height = 0.34
+	s.radial_segments = 8
+	s.rings = 4
+	ball_mm = MultiMesh.new()
+	ball_mm.transform_format = MultiMesh.TRANSFORM_3D
+	ball_mm.mesh = s
+	ball_mm.instance_count = 600
+	ball_mm.visible_instance_count = 0
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = ball_mm
+	var bm := StandardMaterial3D.new()
+	bm.albedo_color = Color(0.03, 0.03, 0.03)
+	mi.material_override = bm
+	mi.custom_aabb = AABB(Vector3(-6000, -50, -6000), Vector3(12000, 400, 12000))
+	add_child(mi)
+
+func add(side: int, kind: String, nat: String, name_: String, at: Vector2, yaw: float, state := {}) -> Dictionary:
+	var k: Dictionary = Ship.KIND[kind]
+	var q: Array = NATURE.get(nat, NATURE.fr)
+	var men: int = state.get("men", k.men)
+	var s := {"side": side, "kind": kind, "nat": nat, "n": name_, "k": k, "at": at, "yaw": yaw, "way": 2.0, "set": 1.0, "want_set": 1, "men": men, "men0": men, "hull": k.hull * float(state.get("hull", 1.0)), "hull0": k.hull,
+		"shot": "round", "load": [0.0, 0.0], "guns": [float(k.g) / 2.0, float(k.g) / 2.0], "mast": [1.0, 1.0, 1.0, 1.0], "torn": [0.0, 0.0, 0.0, 0.0], "hurt": [0.0, 0.0], "leak": 0.0, "water": 0.0, "fire": 0.0, "state": "fights", "nerve": 1.0,
+		"steady": q[2] * rng.randf_range(0.9, 1.12), "aim": q[1], "secs": q[0], "to": null, "foe": null, "lead": null, "board": false, "hold": false, "grip": null, "roll": 0.0, "roll_v": 0.0, "course": yaw, "think": rng.randf(), "salvo": [[], []], "near": 120.0, "trail": [], "sink": 0.0, "id": state.get("id", ships.size()), "free": false, "tack": 0.0, "kills": 0, "auto": side == 1}
+	s.half = {"b": 17.0, "s": 29.0, "f": 21.0, "t": 25.0}[kind[0]]
+	s.wide = 6.2
+	s.deck = 7.0
+	if not plain:
+		var n := Ship.new()
+		add_child(n)
+		n.build(kind, nat, name_)
+		s.node = n
+		s.half = n.long * 0.92
+		s.wide = n.beam
+		s.deck = n.tall
+	ships.append(s)
+	return s
+
+static func fleet(side: int, big: int, nat: String) -> Array: # for a single battle: [[kind, name]]
+	var l: Array = NAMES.get(nat, NAMES.fr)
+	var kinds: Array = [["s74"], ["s74", "s74", "f38"], ["s100", "s74", "s74", "s80", "s74", "s64", "f38", "brig"]][big] if nat == "gb" else [["s74"], ["s80", "s74", "f38"], ["s120", "s74", "s80", "s74", "s74", "s74", "f38", "brig"]][big]
+	if nat == "es" and big == 2: kinds = ["s140", "s74", "s80", "s74", "s74", "s74", "f38", "brig"]
+	var o := []
+	for i in kinds.size(): o.append([kinds[i], l[i % l.size()]])
+	return o
+
+const NAMES := {"gb": ["Victory", "Bellerophon", "Mars", "Tonnant", "Colossus", "Africa", "Euryalus", "Pickle", "Royal Sovereign", "Temeraire", "Neptune", "Leviathan", "Conqueror", "Ajax", "Orion", "Agamemnon", "Minotaur", "Spartiate", "Britannia", "Belleisle", "Achille", "Revenge", "Swiftsure", "Defence", "Thunderer", "Defiance", "Prince", "Dreadnought", "Polyphemus", "Naiad", "Phoebe", "Sirius"],
+	"fr": ["Bucentaure", "Redoutable", "Indomptable", "Fougueux", "Pluton", "Algésiras", "Cornélie", "Furet", "Formidable", "Héros", "Neptune", "Intrépide", "Aigle", "Swift-Sure", "Argonaute", "Achille", "Berwick", "Scipion", "Duguay-Trouin", "Mont-Blanc", "Hortense", "Rhin", "Thémis", "Hermione", "Argus"],
+	"es": ["Santísima Trinidad", "San Agustín", "Neptuno", "San Juan Nepomuceno", "Monarca", "Bahama", "Flora", "Infante", "Príncipe de Asturias", "Santa Ana", "Rayo", "San Justo", "San Leandro", "Argonauta", "Montañés", "San Ildefonso", "San Francisco de Asís"],
+	"ru": ["Yaroslav", "Selafail", "Uriil", "Moskva", "Rafail", "Tverdy", "Venus", "Feniks", "Retvizan", "Skory", "Silny"], "tr": ["Mesudiye", "Sedd-ül Bahr", "Anka", "Tavus", "Tevfik", "Besaret", "İskenderiye", "Nesim"],
+	"dk": ["Christian VII", "Norge", "Danmark", "Valdemar", "Kronprins Frederik", "Skjold", "Perlen", "Glommen"], "se": ["Gustav IV Adolf", "Vladislaff", "Dristigheten", "Manligheten", "Äran", "Fäderneslandet", "Bellona", "Delfin"],
+	"ba": ["Kortenaer", "Brutus", "Zoutman", "Doggersbank", "Neptunus", "Schrikverwekker", "Aurora", "Vlieg"], "pt": ["Príncipe Real", "Rainha de Portugal", "Afonso de Albuquerque", "Medusa", "Minerva", "Vasco da Gama", "Urânia", "Voador"], "na": ["Archimede", "Ruggiero", "Minerva", "Sirena"]}
+
+# two lines, the enemy to leeward or to windward as it falls
+func draw_up(a: Array, b: Array, nats: Array) -> void: # a, b: [[kind, name, nation or "", state]]
+	wind = Vector2.from_angle(rng.randf() * TAU)
+	for side in 2:
+		var l: Array = [a, b][side]
+		var gap := 135.0
+		var way := Vector2(1, 0)
+		for i in l.size():
+			var x := (l.size() - 1) * 0.5 * gap - i * gap
+			var nat: String = l[i][2] if l[i].size() > 2 and l[i][2] != "" else nats[side]
+			var s := add(side, l[i][0], nat, l[i][1], Vector2(x, -430.0 if side == 0 else 430.0), PI / 2, l[i][3] if l[i].size() > 3 else {})
+			if i > 0: s.lead = ships[-2]
+	for q in 2: # nobody starts with the wind in his teeth
+		if absf(wrapf(wind.angle_to(Vector2(1, 0)), -PI, PI)) > PI - 1.25: wind = wind.rotated(1.0)
+
+# ---------- sailing ----------
+
+static func dir(yaw: float) -> Vector2: return Vector2(sin(yaw), cos(yaw))
+
+static func drive(off: float) -> float: # how well she sails, by the angle between her head and where the wind comes from
+	off = absf(off)
+	if off < 1.10: return 0.0 # closer than 63 degrees a square rigger does not lie
+	if off < 1.57: return lerpf(0.52, 0.82, (off - 1.10) / 0.47)
+	if off < 2.45: return lerpf(0.82, 1.0, (off - 1.57) / 0.88)
+	return lerpf(1.0, 0.84, (off - 2.45) / 0.69)
+
+func eye_of(yaw: float) -> float: return wrapf(yaw - atan2(-wind.x, -wind.y), -PI, PI)
+
+func masts(s: Dictionary) -> float: # how much of her canvas still pulls
+	var o := 0.0
+	for q in 4: o += [0.10, 0.30, 0.38, 0.22][q] * (0.0 if s.mast[q] <= 0.0 else 1.0 - 0.75 * s.torn[q])
+	return o
+
+func alive(s: Dictionary) -> bool: return s.state == "fights"
+
+func top_speed(s: Dictionary) -> float:
+	return s.k.way * (0.55 + 0.45 * blow) * [0.0, 0.62, 1.0][s.want_set] * masts(s) * (1.0 - 0.5 * s.water)
+
+func steer(s: Dictionary, dt: float) -> void:
+	var off := wrapf(s.course - s.yaw, -PI, PI)
+	var grip: float = s.k.helm * (0.25 + 0.75 * clampf(s.way / 3.0, 0.0, 1.0)) * (0.35 + 0.65 * masts(s)) * (PI / 180.0)
+	var turn := clampf(off, -grip * dt, grip * dt)
+	s.yaw = wrapf(s.yaw + turn, -PI, PI)
+	s.turning = turn / maxf(dt, 0.001)
+	s.set = move_toward(s.set, [0.0, 0.62, 1.0][s.want_set], dt * 0.06)
+	var goal: float = s.k.way * (0.55 + 0.45 * blow) * s.set * masts(s) * drive(eye_of(s.yaw)) * (1.0 - 0.5 * s.water) * (1.0 - 6.0 * absf(s.turning))
+	if s.state != "fights": goal *= 0.0 if s.state != "flees" else 1.0
+	s.way = move_toward(s.way, maxf(goal, 0.0), dt * (0.10 if goal > s.way else 0.16))
+	s.at += dir(s.yaw) * s.way * dt + wind * 0.10 * blow * dt # and she drifts a little
+
+func score(s: Dictionary, yaw: float, goal: Vector2) -> float: # how good a course is
+	var off := eye_of(yaw)
+	var go := dir(yaw)
+	var speed: float = drive(off)
+	var o := 0.0
+	var stay := absf(wrapf(yaw - s.yaw, -PI, PI))
+	o -= stay * 0.10
+	# to turn through the wind costs way, so it is done seldom
+	if signf(off) != signf(eye_of(s.yaw)) and absf(eye_of(s.yaw)) < 1.8: o -= 0.35 if now - s.tack < 60.0 else 0.10
+	var line: Vector2 = goal - s.at
+	var d := line.length()
+	o += speed * go.dot(line / maxf(d, 1.0)) * 1.4
+	if speed <= 0.0: o -= 1.2
+	for u in ships: # nobody is run down by his own friends
+		if u == s or u.state == "gone": continue
+		var r: Vector2 = u.at - s.at
+		var dd := r.length()
+		if dd > 260.0 or s.board and u == s.foe: continue
+		var meet: Vector2 = r + (dir(u.yaw) * u.way - go * maxf(s.way, 2.0)) * 22.0
+		var close := minf(meet.length(), (r + meet).length() * 0.5)
+		var room: float = (s.half + u.half) * 1.15
+		if close < room: o -= (1.0 - close / room) * (2.4 if go.dot(r) > 0.0 else 0.8)
+	return o
+
+func plan(s: Dictionary) -> void: # every second or so the captain chooses a course
+	if s.grip != null or s.state != "fights":
+		if s.state != "flees": s.course = s.yaw
+	var foe = s.foe
+	if foe != null and foe.state != "fights":
+		s.foe = null
+		foe = null
+		s.board = false
+	if foe == null and (ai[s.side] or s.free): foe = pick(s)
+	var goal: Vector2
+	var lay := false
+	if s.state == "flees": goal = s.at + wind * 900.0 + Vector2(0, -400 if s.side == 0 else 400)
+	elif foe != null:
+		s.foe = foe
+		var r: Vector2 = foe.at - s.at
+		var d := r.length()
+		var near: float = 0.0 if s.board else s.near
+		if s.board: goal = foe.at + dir(foe.yaw) * foe.way * clampf(d / 6.0, 0.0, 30.0)
+		elif d > near * 2.2 + 90.0: goal = foe.at + dir(foe.yaw) * foe.way * clampf(d / 7.0, 0.0, 60.0) + r.orthogonal().normalized() * near * (1.0 if r.orthogonal().dot(dir(s.yaw)) > 0.0 else -1.0)
+		else: lay = true
+		if ai[s.side] or s.free:
+			s.want_set = 2 if d > 650.0 else 1
+			s.shot = "grape" if d < 90.0 and rng.randf() < 0.3 else "chain" if d < 300.0 and foe.way > 2.4 and s.nat in ["fr", "es"] and masts(foe) > 0.7 else "round"
+			if not s.board and d < 160.0 and s.men > foe.men * 1.5 and foe.nerve < 0.55 and s.nerve > 0.5: s.board = true
+	elif s.lead != null and s.lead.state == "fights": # follow in her wake
+		var t: Array = s.lead.trail
+		var gap: float = s.half + s.lead.half + 62.0
+		goal = s.lead.at - dir(s.lead.yaw) * gap
+		var run_ := 0.0
+		for q in range(t.size() - 1, 0, -1):
+			run_ += t[q].distance_to(t[q - 1])
+			if run_ >= gap:
+				goal = t[q - 1]
+				break
+		var behind: float = (goal - s.at).dot(dir(s.yaw))
+		goal += dir(s.lead.yaw) * 90.0
+		s.want_set = 2 if behind > 60.0 else 0 if behind < -25.0 else mini(s.lead.want_set, 2) if s.lead.want_set > 0 else 1
+	elif s.to != null:
+		goal = s.to
+		if s.at.distance_to(goal) < 70.0:
+			s.to = null
+			s.want_set = 1
+	else:
+		if absf(eye_of(s.yaw)) < 1.10: s.course = atan2(-wind.x, -wind.y) + (1.2 if eye_of(s.yaw) > 0 else -1.2) # falls off by herself
+		return
+	var best := -1e9
+	for i in 36:
+		var y := i * TAU / 36.0
+		var v := score(s, y, goal)
+		if lay: # broadside on, not too near and not too far
+			v = score(s, y, s.at + dir(y) * 100.0) * 0.55
+			var r: Vector2 = foe.at + dir(foe.yaw) * foe.way * 14.0 - s.at - dir(y) * maxf(s.way, 1.5) * 14.0
+			var to := absf(dir(y).dot(r.normalized()))
+			v += (1.0 - to) * 1.3 - absf(r.length() - s.near) / 120.0
+			v += (1.0 - absf(dir(y).dot((foe.at - s.at).normalized()))) * 0.9
+			if absf(dir(foe.yaw).dot(r.normalized())) > 0.85: v += 0.7 # across her bow or stern, where she cannot answer
+		if drive(eye_of(y)) <= 0.0: v -= 2.0
+		if v > best:
+			best = v
+			s.course = y
+	if signf(eye_of(s.course)) != signf(eye_of(s.yaw)): s.tack = now
+
+func pick(s: Dictionary) -> Variant: # whom to fight: near, already hurt, and not everybody the same
+	var best = null
+	var bd := 1e9
+	for u in ships:
+		if u.side == s.side or u.state != "fights": continue
+		var d: float = s.at.distance_to(u.at) * (0.8 if u == s.foe else 1.0)
+		for f in ships: if f != s and f.side == s.side and f.foe == u and f.state == "fights": d += 130.0 * f.k.g / u.k.g
+		if absf(log(float(u.k.g) / s.k.g)) > 0.9: d += 250.0
+		if d < bd:
+			bd = d
+			best = u
+	return best
+
+# ---------- fire ----------
+
+func bears(s: Dictionary, u: Dictionary, port: int) -> bool: # does this broadside point at her
+	var r: Vector2 = (u.at - s.at).normalized()
+	var out := dir(s.yaw + (PI / 2 if port == 0 else -PI / 2))
+	return out.dot(r) > 0.86
+
+func target(s: Dictionary, port: int) -> Variant:
+	var best = null
+	var bd: float = REACH[s.shot]
+	for u in ships:
+		if u.side == s.side or u.state != "fights" and u.state != "flees": continue
+		var d: float = s.at.distance_to(u.at)
+		if d > bd or not bears(s, u, port): continue
+		if u != s.foe: d *= 1.4
+		if d < bd and clear(s, u):
+			bd = d
+			best = u
+	return best
+
+func clear(s: Dictionary, u: Dictionary) -> bool: # no friend in between
+	for f in ships:
+		if f == s or f == u or f.state == "gone" or f.side != s.side: continue
+		var p := Geometry2D.get_closest_point_to_segment(f.at, s.at, u.at)
+		if p.distance_to(f.at) < f.half * 0.8: return false
+	return true
+
+func ports(s: Dictionary, port: int) -> Array: # where her guns stand: [forward, height, pounds]
+	var key: String = s.kind
+	if not stuff.has("p" + key + str(port)):
+		var l := []
+		var m: Array = s.node.muzzles[port].duplicate() if not plain else []
+		var n := 0
+		m.sort_custom(func(a, b): return a.y < b.y)
+		for dk in s.k.decks: for i in dk[0]:
+			var z: float = lerpf(0.78, -0.78, (i + 0.5) / dk[0]) * s.half
+			var y: float = 2.4 + 1.9 * s.k.decks.find(dk)
+			if n < m.size():
+				z = m[n].z
+				y = m[n].y
+			l.append([z, y, dk[1]])
+			n += 1
+		l.sort_custom(func(a, b): return a[0] > b[0])
+		stuff["p" + key + str(port)] = l
+	return stuff["p" + key + str(port)]
+
+func broadside(s: Dictionary, port: int, u: Dictionary) -> void:
+	var l := ports(s, port)
+	var part: float = s.guns[port] / (s.k.g / 2.0)
+	var d: float = s.at.distance_to(u.at)
+	var roll := 0.35 if d < 80.0 else 2.6 # one great crash close by, otherwise from bow to stern
+	for i in l.size(): if rng.randf() < part: s.salvo[port].append([now + roll * i / l.size() + rng.randf() * 0.25, l[i], u])
+	s.load[port] = 0.0
+
+func shoot(s: Dictionary, port: int, g: Array, u: Dictionary) -> void:
+	var out := dir(s.yaw + (PI / 2 if port == 0 else -PI / 2))
+	var from: Vector2 = s.at + dir(s.yaw) * g[0] + out * s.wide
+	var y0: float = g[1]
+	var r: Vector2 = u.at + dir(u.yaw) * rng.randf_range(-0.55, 0.55) * u.half - from
+	var d := r.length()
+	s.roll_v += 0.0014 * g[2] / 24.0 * (1.0 if port == 0 else -1.0)
+	var loose: float = (1.0 / s.aim) * (0.8 + 0.35 * rough) * (1.0 + 0.4 * (1.0 - s.nerve))
+	var way := r.rotated(rng.randfn(0.0, 0.020 * loose)) / maxf(d, 1.0)
+	var up: float = u.deck * 0.42
+	if s.shot == "chain": up = u.deck + 14.0
+	var height: float = up + rng.randfn(0.0, 0.017 * loose) * d + rng.randfn(0.0, 0.8)
+	if not plain: blaze(from, way, y0, g[2])
+	if s.shot == "grape": # a cone of balls, for the men on deck
+		var hits: float = rng.randf_range(0.2, 1.0) * clampf(1.2 - d / 200.0, 0.1, 1.0) * g[2] / 24.0
+		if absf(height - u.deck) < 8.0: kill(u, hits * 2.6 * (2.0 if rakes(way, u) else 1.0), s)
+		if not plain: for q in 4: balls.append([Vector3(from.x, y0, from.y), Vector3(u.at.x, u.deck, u.at.y) + Vector3(rng.randfn(0, 6), rng.randfn(0, 2), rng.randfn(0, 6)), now, d / 330.0, "splash"])
+		return
+	# where the ball passes her: a box as long and as wide as she is
+	var c := cos(-u.yaw)
+	var sn := sin(-u.yaw)
+	var rel: Vector2 = from - u.at
+	var a := Vector2(rel.x * c + rel.y * sn, -rel.x * sn + rel.y * c)
+	var w := Vector2(way.x * c + way.y * sn, -way.x * sn + way.y * c)
+	var t0 := -1e9
+	var t1 := 1e9
+	for q in 2:
+		var h: float = [u.wide, u.half][q]
+		if absf(w[q]) < 0.0001:
+			if absf(a[q]) > h: t1 = -1e9
+			continue
+		var x := (-h - a[q]) / w[q]
+		var y := (h - a[q]) / w[q]
+		t0 = maxf(t0, minf(x, y))
+		t1 = minf(t1, maxf(x, y))
+	var hit := t0 < t1 and t0 > 0.0
+	var far := t0 if hit else d + rng.randf_range(20.0, 160.0)
+	var what := "splash"
+	var end := Vector3(from.x + way.x * far, height, from.y + way.y * far)
+	if hit and height > -0.8 and height < u.deck:
+		what = "wood"
+		var secs := far / 340.0
+		if plain: struck(u, s, a + w * t0, height, g[2], rakes(way, u))
+		else: balls.append([Vector3(from.x, y0, from.y), end, now, secs, "wood", [u, s, a + w * t0, height, g[2], rakes(way, u)]])
+		return
+	if hit and height >= u.deck and height < 46.0: # through the rigging
+		var m := rng.randi_range(0, 3)
+		if s.shot == "chain":
+			u.torn[m] = minf(1.0, u.torn[m] + 0.022 * g[2] / 24.0)
+			wound(u, m, 0.020 * g[2] / 24.0, s)
+		else:
+			u.torn[m] = minf(1.0, u.torn[m] + 0.006)
+			if rng.randf() < 0.12: wound(u, m, 0.10 * g[2] / 32.0, s)
+		tell(u)
+		end += Vector3(way.x, -0.1, way.y) * 200.0
+		far += 200.0
+	elif height <= 0.0:
+		far *= clampf(1.0 + height / maxf(up, 1.0) * 0.25, 0.4, 1.0)
+		end = Vector3(from.x + way.x * far, 0.0, from.y + way.y * far)
+	else:
+		far = d + rng.randf_range(60.0, 420.0)
+		end = Vector3(from.x + way.x * far, 0.0, from.y + way.y * far)
+	if not plain: balls.append([Vector3(from.x, y0, from.y), end, now, far / 340.0, "splash" if end.y < 1.0 else ""])
+
+func rakes(way: Vector2, u: Dictionary) -> bool: return absf(way.dot(dir(u.yaw))) > 0.86 # along her whole length
+
+func struck(u: Dictionary, s: Dictionary, a: Vector2, y: float, lb: int, rake: bool) -> void:
+	var hard := lb / 32.0
+	u.hull -= hard * (1.0 if not rake else 1.3)
+	var side := 0 if a.x > 0.0 else 1
+	u.hurt[side] = minf(1.0, u.hurt[side] + hard * 1.5 / u.hull0)
+	kill(u, hard * rng.randf_range(0.0, 2.1) * (3.2 if rake else 1.0), s)
+	if rng.randf() < 0.055 * hard: u.guns[side] = maxf(0.0, u.guns[side] - 1.0)
+	if y < 0.9 and rng.randf() < 0.5: u.leak += 0.00011 * hard * 165.0 / u.hull0
+	if rng.randf() < 0.0022: u.fire = maxf(u.fire, 0.12)
+	if rng.randf() < 0.05: wound(u, rng.randi_range(1, 3), 0.10 * hard, s)
+	tell(u)
+
+func kill(u: Dictionary, n: float, _s) -> void:
+	var k := int(n + rng.randf())
+	k = mini(k, u.men)
+	u.men -= k
+	lost[u.side] += k
+
+func wound(u: Dictionary, m: int, much: float, _s) -> void:
+	if u.mast[m] <= 0.0: return
+	u.mast[m] -= much * (165.0 / u.hull0) ** 0.5
+	if u.mast[m] > 0.0: return
+	u.mast[m] = 0.0
+	u.falls = u.get("falls", {})
+	u.falls[m] = [now, 1.0 if rng.randf() < 0.5 else -1.0, rng.randf_range(0.10, 0.34)]
+	u.nerve -= 0.05
+	kill(u, 4.0, null)
+	call_("%s: the %s goes over the side" % [u.n, ["bowsprit", "foremast", "mainmast", "mizzenmast"][m]], 1 - u.side)
+	hear.call("snap", u.at, 1.0)
+	hear.call("mastsea", u.at, 1.0)
+
+func call_(t: String, good: int) -> void:
+	said.push_front([now, t, good])
+	if said.size() > 40: said.pop_back()
+
+func tell(u: Dictionary) -> void: # her pictures
+	if plain or not is_instance_valid(u.node): return
+	var n: Ship = u.node
+	if n.hull_m: n.hull_m.set_shader_parameter("hurt", Vector2(u.hurt[1], u.hurt[0]))
+	n.told("torn", Vector4(u.torn[0], u.torn[1], u.torn[2], u.torn[3]))
+
+# ---------- the end of a ship ----------
+
+func heart(s: Dictionary) -> void: # how much more they can bear, once a second
+	var dead: float = 1.0 - float(s.men) / s.men0
+	var wreck: float = 1.0 - maxf(0.0, s.hull) / s.hull0
+	var bare := 1.0 - masts(s)
+	var alone := 0.0
+	for u in ships: if u.state == "fights" and s.at.distance_to(u.at) < 350.0: alone += u.k.g / 74.0 * (1.0 if u.side != s.side else -1.0)
+	var load_: float = dead * 1.55 + wreck * 0.62 + bare * 0.22 + s.fire * 0.35 + s.water * 0.5 + clampf(alone - 0.2, -0.5, 3.0) * 0.05 * (1.0 if dead + wreck > 0.25 else 0.0)
+	s.nerve = clampf(1.0 - load_ / s.steady, 0.0, 1.0)
+	if s.nerve <= 0.03 or s.men < 12: strike(s)
+	elif s.nerve < 0.22 and s.auto and s.state == "fights" and masts(s) > 0.55 and s.grip == null and rng.randf() < 0.03: 
+		s.state = "flees"
+		s.want_set = 2
+		call_("%s breaks off and makes sail away" % s.n, 1 - s.side)
+
+func strike(s: Dictionary) -> void:
+	if s.state in ["struck", "gone", "sinks"]: return
+	s.state = "struck"
+	s.want_set = 0
+	if s.grip != null: ungrip(s)
+	call_("%s strikes her colours" % s.n, 1 - s.side)
+	hear.call("cheer", s.at, 1.0)
+	if not plain and s.node.flag_: s.node.flag_.visible = false
+	for u in ships: if u.foe == s:
+		u.foe = null
+		u.board = false
+
+func burn(s: Dictionary, dt: float) -> void:
+	if s.fire > 0.0: # it eats on, and men fight it
+		s.fire += dt * (0.010 - 0.017 * clampf(float(s.men) / s.men0, 0.2, 1.0)) * (1.0 if s.fire < 0.5 else -0.4)
+		if rng.randf() < dt * 0.05 * s.fire: s.fire += 0.05
+		if rng.randf() < dt * s.fire * 0.3: kill(s, 1.0, null)
+		s.hull -= dt * s.fire * 0.12
+		s.fire = clampf(s.fire, 0.0, 1.0)
+		if s.fire >= 1.0 and rng.randf() < dt * 0.016: explode(s)
+	s.leak = maxf(0.0, s.leak - dt * 0.0000006 * s.men) # the carpenters
+	s.water = clampf(s.water + (s.leak - 0.0005 * float(s.men) / s.men0) * dt, 0.0, 1.0)
+	if s.hull <= 0.0: s.water = minf(1.0, s.water + dt * 0.004)
+	if s.water >= 1.0 and s.state != "sinks":
+		s.state = "sinks"
+		s.want_set = 0
+		ungrip(s)
+		call_("%s is going down" % s.n, 1 - s.side)
+		hear.call("sink", s.at, 1.0)
+
+func explode(s: Dictionary) -> void:
+	call_("The powder of %s blows up" % s.n, 1 - s.side)
+	s.state = "sinks"
+	s.sink = 6.0
+	ungrip(s)
+	kill(s, s.men * 0.8, null)
+	hear.call("cannon", s.at, 1.5)
+	hear.call("crash", s.at, 1.5)
+	if not plain:
+		for q in 40: fx(BLAZE, s.at + Vector2(rng.randfn(0, 9), rng.randfn(0, 14)), rng.randf_range(2, 26), Vector2.from_angle(rng.randf() * TAU), rng.randf_range(1.5, 4.0), rng.randf() * 0.5)
+		for q in 60: fx(CLOUD, s.at + Vector2(rng.randfn(0, 10), rng.randfn(0, 14)), rng.randf_range(4, 50), Vector2.from_angle(rng.randf() * TAU), rng.randf_range(1.0, 2.2), rng.randf() * 0.8)
+	for u in ships: if u != s and u.at.distance_to(s.at) < 80.0:
+		u.fire = maxf(u.fire, 0.2)
+		kill(u, 12.0, null)
+
+func ungrip(s: Dictionary) -> void:
+	for u in ships: if u.grip == s: u.grip = null
+	s.grip = null
+
+func fight(s: Dictionary, u: Dictionary, dt: float) -> void: # hand to hand across the rails. Once for each pair
+	var a: float = s.men * (0.55 + 0.45 * s.nerve) * s.steady
+	var b: float = u.men * (0.55 + 0.45 * u.nerve) * u.steady * 1.12 # it is easier to hold a deck than to take one
+	kill(u, a * 0.0032 * dt * rng.randf_range(0.5, 1.5), s)
+	kill(s, b * 0.0032 * dt * rng.randf_range(0.5, 1.5), u)
+	var even := a / maxf(b, 1.0)
+	u.tide = clampf(u.get("tide", 0.0) + (even - 1.0) * dt * 0.010, -1.0, 1.0)
+	if not plain and rng.randf() < dt * 14.0:
+		var p: Vector2 = (s.at + u.at) * 0.5 + dir(s.yaw) * rng.randf_range(-0.6, 0.6) * s.half
+		fx(FLASH, p, s.deck + 1.5, Vector2.from_angle(rng.randf() * TAU), 0.8)
+		fx(SMOKE, p, s.deck + 1.5, Vector2.from_angle(rng.randf() * TAU), 1.0)
+		hear.call("musket", p, 1.0)
+		if rng.randf() < 0.25: hear.call("yell", p, 1.0)
+	if u.tide >= 1.0 or u.men < s.men * 0.25: strike(u)
+	elif u.tide <= -1.0 or s.men < u.men * 0.25: strike(s)
+
+func touch(dt: float) -> void: # hulls do not go through each other
+	for i in ships.size(): for j in range(i + 1, ships.size()):
+		var s: Dictionary = ships[i]
+		var u: Dictionary = ships[j]
+		if s.state == "gone" or u.state == "gone" or s.at.distance_to(u.at) > s.half + u.half + 12.0: continue
+		var a: Vector2 = dir(s.yaw) * s.half * 0.9
+		var b: Vector2 = dir(u.yaw) * u.half * 0.9
+		var c := Geometry2D.get_closest_points_between_segments(s.at - a, s.at + a, u.at - b, u.at + b)
+		var gap: float = c[0].distance_to(c[1]) - s.wide - u.wide
+		if gap < 7.0 and s.side != u.side and alive(s) and alive(u) and (s.board and s.foe == u or u.board and u.foe == s) and s.grip == null and u.grip == null:
+			s.grip = u
+			u.grip = s
+			var first := s if s.board else u
+			first.tide = 0.0
+			(u if first == s else s).tide = 0.0
+			call_("%s grapples %s" % [first.n, (u if first == s else s).n], first.side)
+			hear.call("crash", c[0], 1.0)
+			hear.call("yell", c[0], 1.0)
+		if s.grip == u and gap > 1.0: # the ropes draw them together
+			var p: Vector2 = (c[1] - c[0]).normalized() * minf(gap, 1.6 * dt)
+			s.at += p * 0.5
+			u.at -= p * 0.5
+		if s.grip == u:
+			s.way = move_toward(s.way, 0.3, dt)
+			u.way = move_toward(u.way, 0.3, dt)
+			var turn := wrapf(u.yaw - s.yaw, -PI / 2, PI / 2)
+			s.yaw += turn * dt * 0.05
+			u.yaw -= turn * dt * 0.05
+		if gap >= 0.0: continue
+		var out: Vector2 = s.at - u.at if c[0].distance_to(c[1]) < 0.5 else c[0] - c[1]
+		out = out.normalized() * -gap
+		var w: float = u.k.hull / (s.k.hull + u.k.hull)
+		s.at += out * w
+		u.at -= out * (1.0 - w)
+		if now - s.get("bump", -99.0) > 8.0:
+			s.bump = now
+			var hard: float = (dir(s.yaw) * s.way - dir(u.yaw) * u.way).length()
+			if hard > 1.2:
+				hear.call("crash", c[0], 1.0)
+				s.hull -= hard * 0.6
+				u.hull -= hard * 0.6
+		s.way *= 1.0 - dt * 0.8
+		u.way *= 1.0 - dt * 0.8
+
+# ---------- time ----------
+
+func tick(dt: float) -> void:
+	now += dt
+	for s in ships:
+		if s.state == "gone": continue
+		if s.state == "sinks":
+			s.sink += dt * 0.16
+			s.way = move_toward(s.way, 0.0, dt)
+			if s.sink > 24.0:
+				s.state = "gone"
+				if not plain: s.node.queue_free()
+			continue
+		s.think -= dt
+		if s.think <= 0.0:
+			s.think = rng.randf_range(0.9, 1.4)
+			if s.state != "struck": plan(s)
+			if s.state in ["fights", "flees"]: heart(s)
+			if s.trail.is_empty() or s.trail[-1].distance_to(s.at) > 14.0:
+				s.trail.append(s.at)
+				if s.trail.size() > 40: s.trail.pop_front()
+		steer(s, dt)
+		burn(s, dt)
+		if s.state == "flees" and s.at.length() > 1900.0: s.state = "gone" if plain else away(s)
+		if s.state != "fights" and s.state != "flees": continue
+		var crew := clampf(float(s.men) / s.men0 * 1.25, 0.15, 1.0)
+		for port in 2:
+			if s.grip == null or true: s.load[port] = minf(1.0, s.load[port] + dt / s.secs * crew * (0.75 if s.load[0] < 1.0 and s.load[1] < 1.0 else 1.0))
+			if s.load[port] >= 1.0 and not s.hold and s.guns[port] >= 1.0:
+				var u = target(s, port)
+				if u != null and (s.at.distance_to(u.at) < 420.0 or u == s.foe): broadside(s, port, u)
+			var l: Array = s.salvo[port]
+			for q in range(l.size() - 1, -1, -1): if l[q][0] <= now:
+				shoot(s, port, l[q][1], l[q][2])
+				l.remove_at(q)
+		if s.grip != null and ships.find(s) < ships.find(s.grip): fight(s if s.board or not s.grip.board else s.grip, s.grip if s.board or not s.grip.board else s, dt)
+	touch(dt)
+	if not plain: flying()
+	if over < 0:
+		var left := [0, 0]
+		for s in ships: if s.state == "fights": left[s.side] += 1
+		if left[0] == 0 or left[1] == 0: over = 0 if left[0] > 0 else 1
+
+func away(s: Dictionary) -> String:
+	s.node.visible = false
+	s.fled = true
+	return "gone"
+
+func flying() -> void: # the balls one sees, and what they do when they arrive
+	var n := 0
+	for q in range(balls.size() - 1, -1, -1):
+		var b: Array = balls[q]
+		var t: float = (now - b[2]) / maxf(b[3], 0.01)
+		if t >= 1.0:
+			var at := Vector2(b[1].x, b[1].z)
+			if b[4] == "splash":
+				fx(CLODS, at, 0.2, Vector2.ZERO, 1.6)
+				for w in 3: fx(DUST, at, 1.0 + w * 1.6, Vector2.from_angle(rng.randf() * TAU) * 0.2, 0.55 + 0.1 * w)
+				hear.call("splash", at, 0.8)
+			elif b[4] == "wood":
+				var h: Array = b[5]
+				struck(h[0], h[1], h[2], h[3], h[4], h[5])
+				for w in 3: fx(CLODS, at, b[1].y, Vector2.from_angle(rng.randf() * TAU), 0.8)
+				fx(DUST, at, b[1].y, Vector2.ZERO, 0.5)
+				hear.call("timber", at, 0.9)
+			balls.remove_at(q)
+			continue
+		if n < ball_mm.instance_count:
+			var p: Vector3 = b[0].lerp(b[1], t)
+			p.y += sin(t * PI) * b[3] * b[3] * 1.2
+			ball_mm.set_instance_transform(n, Transform3D(Basis(), p))
+			n += 1
+	ball_mm.visible_instance_count = n
+
+func show_(dt: float) -> void: # puts everything where it belongs, every picture
+	RenderingServer.global_shader_parameter_set("game_time", now)
+	sea_.position = Vector3(snappedf(eye.x, 4.0), 0, snappedf(eye.z, 4.0))
+	for s in ships:
+		if s.state == "gone" or not is_instance_valid(s.node): continue
+		var n: Ship = s.node
+		var f := dir(s.yaw)
+		var r := Vector2(f.y, -f.x) # her port side, +x
+		var a := wave(s.at.x + f.x * s.half * 0.6, s.at.y + f.y * s.half * 0.6, now, rough)
+		var b := wave(s.at.x - f.x * s.half * 0.6, s.at.y - f.y * s.half * 0.6, now, rough)
+		var c := wave(s.at.x + r.x * s.wide, s.at.y + r.y * s.wide, now, rough)
+		var e := wave(s.at.x - r.x * s.wide, s.at.y - r.y * s.wide, now, rough)
+		var heel: float = -wind.dot(r) * s.set * masts(s) * blow * 0.075 # the wind leans her over
+		s.roll_v += (-(s.roll - heel - (c - e) / (s.wide * 2.0) * 0.55) * 0.9 - s.roll_v * 0.55) * minf(dt, 0.1)
+		s.roll += s.roll_v * minf(dt, 0.1) * 1.0
+		var down: float = s.sink * 0.9 + s.water * 1.7
+		n.position = Vector3(s.at.x, (a + b + c + e) * 0.2 - down, s.at.y)
+		n.rotation = Vector3((b - a) / (s.half * 1.2) * 0.75 + s.sink * 0.018, s.yaw, s.roll + s.sink * 0.02)
+		var rel := Vector2(wind.dot(r), wind.dot(f))
+		n.told("wind", rel * blow)
+		# yards stand between the keel and the wind
+		var want := clampf(atan2(rel.x, absf(rel.y) + 0.35) * 0.62, -0.75, 0.75)
+		s.brace = move_toward(s.get("brace", want), want, dt * 0.09)
+		n.told("brace", -s.brace)
+		var st: float = s.set
+		n.told("spread", Vector4(clampf((st - 0.7) * 3.4, 0, 1), clampf(st * 1.7, 0, 1), clampf((st - 0.64) * 3.0, 0, 1), clampf(st * 1.5, 0, 1)))
+		if s.has("falls"):
+			for m in s.falls:
+				var q: Array = s.falls[m]
+				var t: float = now - q[0]
+				n.fell[m + 1] = Vector4(q[1], 0.25, minf(0.02 * t * t + 0.05 * t * t * t, 2.6), n.feet[m + 1].y + s.deck * 0.5 + q[2] * n.feet[m + 1].w * 0.5)
+			n.told("fell", n.fell)
+		if n.wake:
+			n.wake.global_transform = Transform3D(Basis(Vector3.UP, s.yaw), Vector3(s.at.x, 0, s.at.y))
+			n.wake_m.set_shader_parameter("speed", s.way)
+			n.wake_m.set_shader_parameter("rough", rough)
+			n.wake.visible = s.sink < 3.0
+		if s.fire > 0.02 and rng.randf() < dt * 26.0 * s.fire:
+			var p: Vector2 = s.at + f * rng.randf_range(-0.7, 0.7) * s.half
+			fx(BLAZE, p, s.deck + rng.randf() * (2.0 + 20.0 * s.fire), Vector2.from_angle(rng.randf() * TAU) * 0.1, rng.randf_range(0.7, 1.6) * (0.5 + s.fire))
+			if rng.randf() < 0.35: fx(CLOUD, p, s.deck + 6.0, wind, 0.8 + s.fire * 0.6)
+		if n.hull_m: n.hull_m.set_shader_parameter("burnt", clampf(s.fire * 0.8, 0.0, 0.8))
+
+func blaze(at: Vector2, way: Vector2, y: float, lb: int) -> void: # a gun goes off
+	var k := 0.7 + lb / 60.0
+	fx(BLAZE, at + way * 1.0, y, way, 0.75 * k)
+	fx(BLAZE, at + way * 2.6, y, way, 0.6 * k)
+	for q in 6: fx(CLOUD, at + way * (0.8 + q * 2.4), y + 0.2 + q * 0.25, (way.rotated(rng.randfn(0.0, 0.16)) + wind * 0.25), rng.randf_range(0.75, 1.3) * k)
+	for q in 2: fx(JET, at + way * 3.0, y, way.rotated(rng.randfn(0.0, 0.08)), 1.0 * k)
+	hear.call("cannon", at, 0.7 + lb / 60.0)
+
+func fx(kind: int, at: Vector2, y: float, way := Vector2.ZERO, size := 1.0, delay := 0.0) -> void:
+	if fx_mm.is_empty(): return
+	var s := 0 if kind in [SMOKE, WISP, CLOUD, JET, DUST] else 1
+	var mm := fx_mm[s]
+	var i: int = fx_n[s] % mm.instance_count
+	fx_n[s] += 1
+	mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * size), Vector3(at.x, y, at.y)))
+	mm.set_instance_color(i, Color(kind / 16.0, 0, 0, 1))
+	mm.set_instance_custom_data(i, Color(randf(), now + delay, way.x, way.y))

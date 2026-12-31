@@ -1,0 +1,155 @@
+class_name Hearth
+extends RefCounted
+# Love and family, small: a lady he meets in a town, letters from the field, visits, a wedding, children.
+# State in Realm.me.hearth: she (key in me.folk), heart (0 to 100), wed (day, -1), letter (day of the last one), seen, child [], due.
+
+const FIRST := {"FR": "Louise Joséphine Adèle Hortense Claire Sophie Julie Victoire", "AT": "Theresia Karoline Anna Leopoldine Franziska Elisabeth", "GB": "Charlotte Harriet Emma Jane Eleanor Frances", "RU": "Natalia Ekaterina Sofia Anna Maria Elizaveta", "PR": "Luise Wilhelmine Friederike Charlotte Amalie Henriette", "ES": "Isabel Carmen Inés Pilar Teresa Dolores", "TR": "Ayşe Fatma Zeynep Emine Hatice Esma", "IT": "Lucia Giulia Teresa Bianca Paolina Chiara", "DE": "Luise Sophie Dorothea Friederike Marianne Henriette"}
+const HOUSE := {"trade": ["a merchant's daughter", "money"], "noble": ["of an old noble house", "a word at court"], "army": ["a general's daughter", "friends in the army"], "books": ["a professor's daughter", "clever advice"]}
+
+static func set_up(r: Realm) -> void:
+	if not r.me.is_empty() and not r.me.has("hearth"): r.me.hearth = {"she": "", "heart": 0.0, "wed": -1.0, "letter": -99.0, "seen": -99.0, "child": [], "due": -1.0}
+
+static func h(r: Realm) -> Dictionary: return r.me.hearth
+
+static func she(r: Realm) -> Dictionary: return r.me.folk.get(h(r).she, {})
+
+static func lady(r: Realm, i: int) -> Dictionary: # in the larger towns there is a house with music
+	if int(r.map.towns[i].w) < 3 or r.small[i] == 1: return {}
+	var key := "l:%d" % i
+	if r.me.folk.has(key): return r.me.folk[key]
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(r.map.towns[i].n + "lady")
+	var o: String = r.born[i]
+	var b: String = {"FR": "FR", "AT": "AT", "GB": "GB", "RU": "RU", "PR": "PR", "ES": "ES", "TR": "TR", "IT": "IT", "LI": "IT", "NA": "IT", "PA": "IT", "SD": "IT", "ET": "IT"}.get(o, "DE")
+	var last := Life.name_of(b, g)
+	last = last.substr(last.find(" ") + 1)
+	var f := String(FIRST[b]).split(" ")
+	var x := People.meet(r, key, "%s %s" % [f[g.randi() % f.size()], last], r.towns[i].o, "lady", r.map.towns[i].n)
+	x.house = HOUSE.keys()[g.randi() % 4]
+	x.town = i
+	x.like = clampf(x.like, -10.0, 15.0)
+	return x
+
+static func about(r: Realm, x: Dictionary) -> String:
+	var k := heart(r, x)
+	return "%s, %s" % [big(HOUSE[x.house][0]), "your wife" if wed(r) and h(r).she == x.key else "does not know you yet" if k < 8 else "smiles when you come in" if k < 30 else "waits for your letters" if k < 60 else "loves you"]
+
+static func big(t: String) -> String: return t.left(1).to_upper() + t.substr(1)
+
+static func heart(r: Realm, x: Dictionary) -> float: return h(r).heart if h(r).she == x.key else 0.0
+
+static func wed(r: Realm) -> bool: return h(r).wed >= 0.0
+
+static func greeting(r: Realm, x: Dictionary) -> Array:
+	var k := heart(r, x)
+	if wed(r) and h(r).she == x.key: return [["You are thin. Sit down.", "You are here. I had stopped counting the days. That is a lie.", "The house is too big without you."][int(r.day / 5.0) % 3] if k > 35 else "So you remember where you live.", 3 if k > 35 else -1]
+	if wed(r): return ["How is your wife, %s?" % Realm.RANKS[r.me.o][r.rank()].to_lower(), 0]
+	if k > 60: return ["I read your last letter so often that it is coming apart.", 3]
+	if k > 25: return ["You again. I had hoped so.", 3]
+	return [["Do you dance as badly as the other officers?", "Is it true that one hears the balls before they come?", "Tell me something that is not about horses."][hash(x.n) % 3], 0]
+
+static func topics(r: Realm, x: Dictionary) -> Array:
+	var l := []
+	var mine: bool = h(r).she == x.key
+	var again: bool = r.day - x.get("met", -99.0) < 4.0
+	if wed(r) and not mine: return [["self", "Tell me about yourself", "", false]]
+	l.append(["l:visit", "Spend the evening with her", "not again so soon" if again else "", again])
+	l.append(["l:gift", "A present", "80 francs", again or r.me.gold < 80])
+	l.append(["self", "Tell me about yourself", "", false])
+	if mine and not wed(r): l.append(["l:ask", "Will you marry me?", "you are not sure of her" if h(r).heart < 60.0 else "", h(r).heart < 45.0])
+	return l
+
+static func say(r: Realm, x: Dictionary, what: String) -> String:
+	var s := h(r)
+	if not wed(r) and s.she != x.key:
+		if s.she != "" and s.heart > 30.0: s.last = s.she
+		s.she = x.key
+		s.heart = 5.0
+	x.met = r.day
+	x.like = maxf(x.like, s.heart * 0.9 + 5.0)
+	s.seen = r.day
+	var fit := 0.0 # do their characters go together?
+	for t in x.life.temper: if t in r.me.life.temper: fit += 1.0
+	match what:
+		"l:visit":
+			s.heart = minf(100.0, s.heart + 9.0 + 3.0 * fit + 0.3 * Staff.level(r, "polit"))
+			if wed(r):
+				Crown.cheer(r.me, 0.03)
+				if s.due < 0.0 and s.child.size() < 5 and randf() < 0.35: s.due = r.day + 270.0
+			return ["You walk along the river until the lamps are lit.", "She plays, badly and with great courage. You applaud.", "You talk until the candles are short.", "It rains. Neither of you notices."][randi() % 4]
+		"l:gift":
+			r.me.gold -= 80.0
+			s.heart = minf(100.0, s.heart + (7.0 if not "honest" in x.life.temper else 3.0))
+			return "\"You should not have.\" She keeps it." if s.heart > 15.0 else "She thanks you, and gives it to her sister."
+		"l:ask":
+			var k: float = (s.heart - 45.0) / 40.0 + (0.1 * r.rank()) + (0.15 if x.house == "trade" and r.me.gold > 3000 or x.house == "army" and r.me.wins > 5 or x.house == "noble" and (Court.title(r) != "" or r.rank() >= 2) or x.house == "books" and Staff.own(r, "polit") > 25 else 0.0)
+			if randf() > k:
+				s.heart -= 8.0
+				return "\"Ask me again,\" she says, \"when my father has stopped shouting.\""
+			return marry(r, x)
+	return ""
+
+static func marry(r: Realm, x: Dictionary) -> String:
+	var s := h(r)
+	s.wed = r.day
+	s.heart = maxf(s.heart, 75.0)
+	x.like = 60.0
+	r.me.renown += 5.0
+	Crown.cheer(r.me, 0.08)
+	r.say("%s marries %s at %s." % [r.me.n, x.n, r.map.towns[x.town].n], true)
+	var gift := ""
+	match x.house:
+		"trade":
+			r.me.gold += 5000.0
+			gift = "Her father counts out 5,000 francs, twice."
+		"noble":
+			Court.favour(r, 18.0)
+			gift = "Half the court is there. They will remember your name now."
+		"army":
+			for g in Court.allies(r): People.warm(r, g, 10.0)
+			gift = "Old generals dance with stiff knees, and drink to you."
+		"books":
+			Staff.learn(r, "polit", 12.0)
+			Staff.learn(r, "supply", 8.0)
+			gift = "Her father gives you forty books, and has read them all."
+	if randf() < 0.3 and r.me.court.rival.is_empty(): r.me.court.whisper = r.day + 5.0 # somebody else had hoped for her hand
+	return "The bells ring in %s, and your officers make an arch of swords. %s" % [r.map.towns[x.town].n, gift]
+
+static func write(r: Realm) -> String: # a letter from the field
+	var s := h(r)
+	var x := she(r)
+	if x.is_empty(): return "There is nobody waiting for a letter."
+	if r.day - s.letter < 6.0: return "The last one is still on the road."
+	s.letter = r.day
+	s.heart = minf(100.0, s.heart + 5.0 + (2.0 if r.war else 0.0))
+	return "You write to %s: about the weather, the mud, and one line that is not about the weather." % x.n
+
+static func answer(_r: Realm, _id: String) -> String: return ""
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	var s := h(r)
+	var x := she(r)
+	if x.is_empty(): return
+	var gone: float = r.day - maxf(s.letter, s.seen)
+	if gone > 25.0: s.heart = maxf(0.0, s.heart - (0.35 if not wed(r) else 0.2))
+	if not wed(r) and s.heart <= 0.0 and gone > 60.0:
+		Staff.file(r, "love", "A short letter from %s" % x.where, "%s has married a notary. She wishes you well." % x.n)
+		s.she = ""
+		return
+	if int(r.day) % 23 == 0 and s.heart > 25.0:
+		Staff.file(r, "love", "A letter from %s" % x.n, ["\"The garden is a ruin and I have learned to shoot. Come home.\"", "\"They say there was a battle. They always say so. Write to me with your own hand.\"", "\"I sent you socks. If a colonel wears them, I will know.\"", "\"Everybody asks about you. I tell them that you are well, and then I go and look at the map.\""][randi() % 4], ["write"])
+		Crown.cheer(r.me, 0.015)
+	if s.due > 0.0 and r.day >= s.due:
+		s.due = -1.0
+		var girl := randf() < 0.5
+		var b: String = r.me.life.get("born", "FR")
+		var g := RandomNumberGenerator.new()
+		g.randomize()
+		var f := String(FIRST.get(r.me.o, FIRST["FR"])).split(" ")
+		var n: String = f[randi() % f.size()] if girl else Life.name_of(b if Life.PLACE.has(b) else "FR", g).get_slice(" ", 0)
+		s.child.append({"n": n, "girl": girl, "born": r.day})
+		s.heart = minf(100.0, s.heart + 10.0)
+		Crown.cheer(r.me, 0.05)
+		r.say("%s has a %s: %s." % [r.me.n, "daughter" if girl else "son", n], true)
+		Staff.file(r, "child", "You have a %s" % ("daughter" if girl else "son"), "%s is well, and so is %s. The regiment drinks your brandy." % [n, x.n], [], true)

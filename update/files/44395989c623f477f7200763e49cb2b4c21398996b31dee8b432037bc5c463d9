@@ -1,0 +1,12 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled, cull_disabled;
+// Windmills of the campaign map: the sails turn in the wind
+global uniform float game_time;
+void vertex() {
+	if (UV.x > 0.5) {
+		float a = game_time * 0.9 + fract(MODEL_MATRIX[3].x * 0.37) * 6.28;
+		vec2 p = VERTEX.xy - vec2(0.0, 1.4);
+		VERTEX.xy = vec2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)) + vec2(0.0, 1.4);
+	}
+}
+void fragment() { ALBEDO = pow(COLOR.rgb, vec3(2.2)); ROUGHNESS = 1.0; }

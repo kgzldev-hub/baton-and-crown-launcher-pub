@@ -1,0 +1,112 @@
+extends "res://tools/ntw/build.gd"
+# Everything NTW's soldiers and sailors say, in ten tongues: orders and answers, talk in the ranks, what each kind of regiment says when it is
+# charged, flanked, shaken or bored, and the ships. One file for each tongue: ntw/snd/t_fr.dat = [size of the list, the list, the recordings].
+#   godot --headless --path . --script tools/ntw/voices.gd -- fr ge uk        (nothing: all ten)
+
+# what the mod calls it, and what we call it. The first that fits counts
+const SAY := [["unit_selection", "pick"], ["double_click_fast", "run"], ["single_click_move", "move"], ["single_click_missile", "shoot"], ["unit_move_into_range", "near"], ["unit_charge_into_range", "near"],
+	["melee_double", "melee"], ["melee_single", "melee"], ["generic_response", "yes"], ["line_formation", "line"], ["column_formation", "column"], ["square_formation", "square"], ["wedge_formation", "wedge"], ["diamond_formation", "diamond"],
+	["loose_formation", "loose"], ["tight_formation", "tight"], ["guard_on", "guard"], ["guard_off", "free"], ["hold_position_on", "halt"], ["fire_at_will_on_grenadier", ""], ["fire_at_will_on", "fire"], ["fire_at_will_off", "hold"], ["fire_atwill_off", "hold"],
+	["inviduals_charge", "charge"], ["inviduals_retreating", "flee"], ["order_rally", "rally"], ["order_retreat", "back"], ["celebration", "cheer"], ["taunting", "taunt"], ["loading_animation", "load"], ["fix_bayonets", "bayonet"], ["remove_bayonets", "sheathe"],
+	["unlimber_cannon", "unlimber"], ["limber_cannon", "limber"], ["select_round_shot", "round"], ["select_canister", "can"], ["select_shell", "shell"], ["battle_won", "won"], ["battle_lost", "lost"], ["completed_orders", "done"], ["engage_at_will", "free"], ["skirmish_on", "skirmish"], ["melee_button_on", "bayonet"]]
+const EVENT := ["charged", "charge", "climb_wall", "closeby", "flanked", "idle", "in_melee", "routing", "wavering", "weather"]
+const LEAVE := ["group_formation", "victory", "constitution", "demi_", "great_cannon", "puckle", "saker", "siege_guns", "marine", "maroon", "maison", "courers", "firelock", "populace", "rabble", "melee_troops", "peasant", "citizenry", "camel", "elephant", "pike", "bowmen", "colonial", "company", "rocket", "steam", "ironclad", "missionary", "gentleman", "rake", "/army_", "/armies", "/fleet_", "settlement", "death_cry", "grunt", "mount", "grappling", "fougasse", "stakes", "chevaux", "entrench", "gabions", "quicklime", "carcass", "percussive", "naval_loading"]
+
+func place(f: String) -> Array: # which shelves a recording belongs on
+	var p := f.split("/")
+	var n := p[-1].get_basename()
+	for w in LEAVE: if w in f: return []
+	if "battle_flavour" in n: # who speaks, and when it fits: idle, under fire, fighting
+		var who := n.get_slice("_", 0)
+		var o := []
+		for k in ["idle", "under_fire", "engaged"]: if "_" + k in n: o.append("talk/%s/%s" % [who, k])
+		return o if not o.is_empty() else ["talk/%s/idle" % who]
+	if n.begins_with("naval_"):
+		var o := []
+		for k in ["idle", "under_fire", "firing", "boarding"]: if "_" + k in n: o.append("sea/%s/%s" % [n.get_slice("_", 1), k])
+		return o if not o.is_empty() else ["sea/%s/idle" % n.get_slice("_", 1)]
+	var bare := n.rstrip("0123456789 _").trim_suffix("_nap")
+	if p[1] in ["actor_2", "actor_8", "actor_10"] and not "naval" in n: # ships and their captains
+		return ["ship/" + bare.trim_prefix("unit_").trim_prefix("ship_").strip_edges().replace(" ", "_").replace("__", "_").get_slice("_(", 0)]
+	if n.begins_with("group_"):
+		var g := bare.trim_prefix("group_")
+		return ["gen/" + g] if g in ["doubleclick_attack", "singleclick_attack", "attacking_stronger_target", "attacking_weaker_target", "order_fast_move", "order_move_to", "order_rally", "order_retreat", "guard_on", "engage_at_will", "fire_at_will_on", "fire_at_will_off", "missile_attack", "select_infantry", "select_cavalry", "select_artillery", "orders_generic", "army_formation_unit_reply", "army_formation_line", "army_formation_infantry_charge"] else []
+	if "type_selection" in n or "specific_selection" in n:
+		return ["name/" + bare.get_slice("_selection_", 1).trim_prefix("short_").trim_prefix("inf_elite_").trim_suffix("_")]
+	if "_nap" in n:
+		for e in EVENT: if n.begins_with("unit_" + e) or n.begins_with("unit_type_" + e): return [e + "/" + (bare.get_slice(e + "_", 1) if e + "_" in bare else "all")]
+		return []
+	var branch := "gen" if p[1] == "actor_1" else "cav" if p[1] == "actor_4" else p[2] if p[2] in ["inf", "cav", "dra", "art"] else ""
+	if branch == "": return []
+	for s in SAY: if s[0] in n: return [branch + "/" + s[1]] if s[1] != "" else []
+	return []
+
+func press(d: PackedByteArray) -> PackedByteArray: # one ear, 22 or 24 thousand a second, no silence at the ends, all equally loud
+	var m := AudioStreamMP3.new()
+	m.data = d
+	var pb := m.instantiate_playback()
+	pb.start()
+	var rate := int(AudioServer.get_mix_rate())
+	var x: PackedVector2Array = pb.mix_audio(1.0, int(rate * m.get_length()))
+	var n := x.size() / 2
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var peak := 0.0
+	for i in n:
+		var v := (x[i * 2].x + x[i * 2].y + x[i * 2 + 1].x + x[i * 2 + 1].y) * 0.25
+		s[i] = v
+		peak = maxf(peak, absf(v))
+	if peak < 0.02: return PackedByteArray()
+	var a := 0
+	var b := n - 1
+	while a < b and absf(s[a]) < peak * 0.03: a += 1
+	while b > a and absf(s[b]) < peak * 0.03: b -= 1
+	a = maxi(0, a - rate / 100)
+	b = mini(n - 1, b + rate / 20)
+	var sum := 0.0
+	var loud := 1
+	for i in range(a, b):
+		if absf(s[i]) > peak * 0.08:
+			sum += s[i] * s[i]
+			loud += 1
+	var gain := minf(0.19 / sqrt(sum / loud), 1.4 / peak)
+	var o := PackedByteArray()
+	o.resize(44 + (b - a) * 2)
+	for q in [[0, "RIFF"], [8, "WAVE"], [12, "fmt "], [36, "data"]]: for i in 4: o[q[0] + i] = q[1].unicode_at(i)
+	o.encode_u32(4, o.size() - 8); o.encode_u32(16, 16); o.encode_u16(20, 1); o.encode_u16(22, 1); o.encode_u32(24, rate / 2); o.encode_u32(28, rate); o.encode_u16(32, 2); o.encode_u16(34, 16); o.encode_u32(40, (b - a) * 2)
+	for i in b - a: o.encode_s16(44 + i * 2, int(tanh(s[a + i] * gain) * 32000.0))
+	return AudioStreamWAV.load_from_buffer(o, {"compress/mode": 2, "force/mono": true}).data
+
+func _init() -> void:
+	where = {}
+	for p in ["(A)_ERAS_Napoleon_Sound_EpicHistory", "(N)_LME4_Music_Project", "sound"]: index(p)
+	var names: Array = where.keys().filter(func(f): return "/actor" in f and f.ends_with(".mp3") and not "/alt/" in f)
+	names.sort()
+	var want := OS.get_cmdline_user_args()
+	for l in TONGUE:
+		if not want.is_empty() and not l in want: continue
+		var list := {}
+		var body := PackedByteArray()
+		var bad := 0
+		for f in names:
+			if not f.begins_with(l + "/"): continue
+			var on: Array = place(f).filter(func(k): return not list.has(k) or list[k].size() < (90 if k.begins_with("talk") or k.begins_with("sea/") else 5))
+			if on.is_empty(): continue
+			var d := press(grab(f))
+			if d.is_empty():
+				bad += 1
+				continue
+			for k in on:
+				if not list.has(k): list[k] = []
+				list[k].append([body.size(), d.size()])
+			body.append_array(d)
+		var n := 0
+		for k in list: n += list[k].size()
+		var o := FileAccess.open(OUT + "snd/t_%s.dat" % l, FileAccess.WRITE)
+		var head := var_to_bytes({"rate": int(AudioServer.get_mix_rate()) / 2, "list": list})
+		o.store_32(head.size())
+		o.store_buffer(head)
+		o.store_buffer(body)
+		print("%s: %d kinds of saying, %d places, %.1f MB, %d empty" % [l, list.size(), n, body.size() / 1048576.0, bad])
+		if OS.get_environment("SHOW"): for k in list: print("   ", k, " ", list[k].size())
+	quit()

@@ -1,0 +1,435 @@
+class_name Wall
+extends RefCounted
+# The walls of a town that is stormed in a real battle. The front looks at the attackers.
+# kind 1: a palisade on a bank of earth. 2: an old town wall with round towers. 3: bastions, a low thick rampart behind a deep ditch. 4: a great fortress: more of everything, and a glacis.
+# The rampart and the ditch are part of the ground (Land.h, and land() in ground.gdshaderinc: up() below must match rampart() there), so men, balls and guns obey them by themselves.
+# Nobody crosses the wall but through a breach, through the gate once it is burst, or over a ladder. March threads only read what is here.
+
+static var on := false
+static var kind := 2
+static var mid := 0.0               # x of the middle of the front
+static var front := 30.0            # z of the outer face of the straight pieces
+static var half := 200.0
+static var depth := 235.0
+static var high := 5.0
+static var ditch := 0.0
+static var glacis := 0.0
+static var flank := 0.0             # a bastion: how far its sides stand out, how much further its point, half its width
+static var tip := 0.0
+static var broad := 20.0
+static var at_a := 9999.0           # the bastions stand this far left and right of the middle
+static var at_b := 9999.0
+static var side := 1                # who holds the town
+static var gaps := PackedFloat32Array([9999, 9999, 9999, 9999]) # x of the openings: the gate first, then breaches
+static var gate := 0.0
+static var strong := 30.0           # hits a piece of wall takes
+static var hits := {}               # piece of wall -> hits
+static var gate_hits := 0.0
+const PIECE := 12.0
+const GATE := 3.0                   # half its width
+const HOLE := 5.6
+const NAMES := ["no walls", "a palisade", "an old town wall", "bastions and a ditch", "a great fortress"]
+
+static func bump(x: float) -> float: # how far the front stands out here
+	var a := absf(x - mid)
+	var dx := minf(absf(a - at_a), absf(a - at_b))
+	return flank + tip * (1.0 - dx / broad) if dx < broad else 0.0
+
+static func ditch_edge() -> float: return front - flank - tip - (10.0 if kind > 2 else 7.0)
+
+static func inner(x: float, z: float) -> float: return minf(half - absf(x - mid), minf(z - front, front + depth - z))
+
+static func deep(x: float, z: float) -> float: # metres inside the outer face, below zero is outside
+	var e := minf(half - absf(x - mid), minf(z - front, front + depth - z))
+	if flank > 0.0 and z < front + 30.0:
+		var a := absf(x - mid)
+		var dx := minf(absf(a - at_a), absf(a - at_b))
+		if dx < broad: return maxf(e, minf((z - front + flank + tip * (1.0 - dx / broad)) * broad / sqrt(broad * broad + tip * tip), broad - dx))
+	return e
+
+static func up(x: float, z: float) -> float: # must match rampart() in ground.gdshaderinc
+	var e := minf(half - absf(x - mid), minf(z - front, front + depth - z))
+	if e >= 17.0 or e < -90.0: return 0.0
+	var m := minf(half + 10.0 - absf(x - mid), minf(z - ditch_edge(), front + depth + 10.0 - z)) # above zero: inside the outer edge of the ditch
+	if m < -35.0: return 0.0
+	var way := smoothstep(GATE, GATE + 1.6, absf(x - gate)) if z < front + 8.0 else 1.0 # a bank of earth leads to the gate
+	var low := lerpf(glacis, -ditch, minf(1.0, m / 3.0)) * way if m > 0.0 else glacis * (1.0 + m / 35.0) * way
+	var d := deep(x, z)
+	var fade := 1.0 - smoothstep(6.0, 17.0, e)
+	var h := lerpf(low, high * fade, clampf((d + 1.4) / 1.4, 0.0, 1.0))
+	if z < front + 24.0:
+		for i in 4:
+			var w := GATE if i == 0 else HOLE
+			var off := absf(x - gaps[i])
+			if off > w + 1.6: continue
+			h = lerpf((0.0 if i == 0 else lerpf(low if d < 0.0 else -ditch, high * 0.5, smoothstep(-9.0, 5.0, z - front)) * fade), h, smoothstep(w, w + 1.6, off))
+	return h
+
+static func box() -> Vector4: # the ground that is drawn finely: middle, half its size
+	var z0 := ditch_edge() - 45.0
+	var z1 := front + depth + 50.0
+	return Vector4(mid, (z0 + z1) * 0.5, half + 55.0, (z1 - z0) * 0.5)
+
+static func tell() -> void: # the graphics card
+	RenderingServer.global_shader_parameter_set("field_fort", Vector4(mid, front, half, depth))
+	RenderingServer.global_shader_parameter_set("field_gaps", Vector4(gaps[0], gaps[1], gaps[2], gaps[3]))
+	RenderingServer.global_shader_parameter_set("field_ditch", Vector4(ditch, glacis, ditch_edge(), gate))
+	RenderingServer.global_shader_parameter_set("field_bastion", Vector4(flank, tip, broad, at_a))
+	RenderingServer.global_shader_parameter_set("field_patch", box())
+	RenderingServer.global_shader_parameter_set("field_wall", Vector4(high if on else 0.0, at_b, 0, 0))
+
+static func off() -> void:
+	on = false
+	tell()
+
+static func build(kind_: int, wide: float, hole: float) -> void: # hole: how much the siege has done before the storm, 0 to 1
+	on = true
+	kind = clampi(kind_, 1, 4)
+	half = roundf(clampf(wide, 120.0, 330.0) / PIECE) * PIECE
+	mid = 0.0
+	front = 30.0
+	high = [0, 2.0, 6.0, 4.4, 5.0][kind]
+	ditch = [0, 1.2, 1.5, 4.2, 5.6][kind]
+	glacis = 1.4 if kind == 4 else 0.0
+	flank = [0, 0, 0, 13.0, 16.0][kind]
+	tip = [0, 0, 0, 14.0, 18.0][kind]
+	broad = [20, 20, 20, 23.0, 27.0][kind]
+	at_a = half - broad if kind > 2 else 9999.0
+	at_b = roundf(half * 0.36 / PIECE) * PIECE if kind > 2 and half * 0.64 > broad * 3.0 + 18.0 and half * 0.36 > broad + 18.0 else 9999.0
+	strong = [0, 6.0, 16.0, 34.0, 46.0][kind]
+	hits = {}
+	gate_hits = 0.0
+	gaps = PackedFloat32Array([9999, 9999, 9999, 9999])
+	gate = centre_of(piece(mid + 0.5))
+	for k in int(roundf(half * 2.0 / PIECE)): # what the bombardment of the past weeks has left
+		var x := centre_of(k)
+		if hole > 0.03 and bump(x) == 0.0 and absf(x - mid) < 150.0: hits[k] = strong * minf(0.95, hole * randf_range(0.35, 1.0))
+	for i in 0 if hole < 0.6 else 1 if hole < 1.0 else 2: open_piece(piece(curtain(gate + [-32.0, 44.0][i])))
+	tell()
+
+static func piece(x: float) -> int: return int(floor((x - mid + half) / PIECE))
+static func centre_of(k: int) -> float: return mid - half + (k + 0.5) * PIECE
+static func broken() -> int: return int(gaps[1] < 9000.0) + int(gaps[2] < 9000.0) + int(gaps[3] < 9000.0)
+static func open() -> bool: return gaps[0] < 9000.0 or broken() > 0
+static func gate_open() -> bool: return gaps[0] < 9000.0
+static func straight(x: float) -> bool: return bump(x - 6.0) == 0.0 and bump(x + 6.0) == 0.0 and absf(x - mid) < half - 12.0
+static func bare(k: int) -> bool: return hits.get(k, 0.0) > strong * 0.4 # its parapet is shot away
+static func face(x: float) -> float: return front - bump(x)
+static func on_top(x: float, z: float) -> bool: return inner(x, z) < 8.5
+
+static func curtain(x: float) -> float: # the nearest piece that can be breached
+	var best := x
+	var bd := 1e9
+	for k in int(roundf(half * 2.0 / PIECE)):
+		var c := centre_of(k)
+		if absf(c - gate) < 9.0 or not straight(c) or in_gap(c): continue
+		if absf(c - x) < bd:
+			bd = absf(c - x)
+			best = c
+	return best
+
+static func open_piece(k: int) -> bool:
+	if not straight(centre_of(k)): return false
+	for i in range(1, 4):
+		if absf(gaps[i] - centre_of(k)) < 1.0: return false
+	for i in range(1, 4):
+		if gaps[i] > 9000.0:
+			gaps[i] = centre_of(k)
+			tell()
+			return true
+	return false
+
+static func splits(ax: float, az: float, bx: float, bz: float) -> bool: return (deep(ax, az) > 0.0) != (deep(bx, bz) > 0.0)
+
+static func in_gap(x: float) -> bool:
+	for i in 4: if absf(x - gaps[i]) < (GATE if i == 0 else HOLE): return true
+	return false
+
+static func hides(a: Vector2, b: Vector2) -> bool: # can they not see each other because of the wall?
+	var da := deep(a.x, a.y)
+	var db := deep(b.x, b.y)
+	if (da > 0.0) == (db > 0.0): return false
+	if on_top(a.x, a.y) if da > 0.0 else on_top(b.x, b.y): return false # up on the rampart
+	if absf(b.y - a.y) < 0.1: return true
+	var k := (front - a.y) / (b.y - a.y)
+	return not (k > 0.0 and k < 1.0 and in_gap(a.x + (b.x - a.x) * k))
+
+static func bars(x0: float, z0: float, x1: float, z1: float, lad: float) -> bool: # may he not take this step? lad: x of his ladder, or 9999
+	if (deep(x0, z0) > 0.0) == (deep(x1, z1) > 0.0): return false
+	if z0 < front + 6.0 and absf(x1 - mid) < half - 2.0:
+		if in_gap(x1): return false
+		if absf(x1 - lad) < 1.0: return false
+	return true
+
+static func via(x: float, z: float, tx: float, tz: float, door: int, lad: float, seed_: float) -> Vector2: # the next spot on his way through the wall
+	var ox := lad
+	if door >= 0: ox = gaps[door] + (seed_ * 2.0 - 1.0) * ((GATE if door == 0 else HOLE) - 0.7)
+	if ox > 9000.0: return Vector2(tx, tz)
+	var there := absf(x - ox) < (0.5 if door < 0 else 1.6)
+	if deep(x, z) <= 0.0:
+		if z > front - 1.0 and absf(x - mid) > half - 1.0: return Vector2(mid + signf(x - mid) * (half + 7.0), front - 7.0)
+		var clear := front - flank - tip - 5.0 # round the points of the bastions, not through them
+		if flank > 0.0 and absf(x - ox) > 9.0 + maxf(0.0, clear - z) * 0.6: return Vector2(ox, clear) if z < clear + 2.0 else Vector2(x + signf(ox - x) * 3.0, clear - 3.0)
+		return Vector2(ox, front + 10.0) if there else Vector2(ox, front - 2.4 - seed_ * (5.0 if door < 0 else 3.0))
+	return Vector2(ox, front - 7.0) if there else Vector2(ox, front + 3.0)
+
+static func choose(u: Battalion) -> void: # which way in, or out, this regiment takes. Once in a while, on the main thread
+	var m := u.men_mid()
+	var best := -1
+	var bd := 1e9
+	for i in 4:
+		if gaps[i] > 9000.0: continue
+		var c := absf(gaps[i] - m.x) + (12.0 if i == 0 else 0.0)
+		if c < bd:
+			bd = c
+			best = i
+	var climb: bool = u.d.k == "inf" and u.side != side and deep(m.x, m.y) < 0.0 # they carry ladders
+	if climb and bd > (95.0 if kind < 3 else 170.0) and m.y < front + 5.0: best = -1
+	u.door = best
+	if not climb and u.lads.is_empty(): return
+	if u.lads.is_empty() and m.y > front - 75.0 and best < 0:
+		var l := PackedFloat32Array()
+		for q in 6:
+			var x := clampf(m.x + (q - 2.5) * maxf(7.0, u.hx * 0.32), mid - half + 9.0, mid + half - 9.0)
+			if absf(x - gate) > 10.0 and not in_gap(x) and straight(x): l.append(x)
+		u.lads = l
+
+# ---------- what it looks like ----------
+
+static func stone(tint := Color(0.66, 0.60, 0.50)) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://stone.gdshader")
+	m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+	return m
+
+static func slab(into: Node3D, m: Material, at: Vector3, size: Vector3) -> MeshInstance3D:
+	var b := MeshInstance3D.new()
+	var x := BoxMesh.new()
+	x.size = size
+	b.mesh = x
+	b.position = at
+	b.material_override = m
+	into.add_child(b)
+	return b
+
+static func show(into: Node3D) -> Dictionary: # all of it. Returns the pieces of the front, so that they can fall
+	var m := stone()
+	var pale := stone(Color(0.76, 0.70, 0.59))
+	var turf := stone(Color(0.36, 0.40, 0.22))
+	turf.set_shader_parameter("wood", 2.0)
+	var logs := stone(Color(0.42, 0.31, 0.19))
+	logs.set_shader_parameter("wood", 1.0)
+	var parts := {}
+	var n := int(roundf(half * 2.0 / PIECE))
+	var foot := 9.0 + ditch # the ground below is not even
+	var wall := func(a: Vector2, b: Vector2, out: Vector2) -> Node3D: # one piece of the outer face from a to b
+		var o := Node3D.new()
+		into.add_child(o)
+		var c := (a + b) * 0.5
+		var long := a.distance_to(b) + 0.04
+		var y := Land.ground(c.x, c.y)
+		o.position = Vector3(c.x, y, c.y)
+		o.rotation.y = atan2(-out.x, -out.y) # its own z looks inward
+		if kind == 1: # stakes on a bank
+			var stake := CylinderMesh.new()
+			stake.top_radius = 0.10
+			stake.bottom_radius = 0.20
+			stake.height = 3.9
+			stake.radial_segments = 7
+			stake.rings = 0
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = stake
+			mm.instance_count = int(long / 0.36)
+			for q in mm.instance_count: mm.set_instance_transform(q, Transform3D(Basis.from_euler(Vector3(0.02 * sin(q * 3.1), q, 0.03 * sin(q * 1.7))), Vector3(-long * 0.5 + 0.18 + q * 0.36, 1.35 + 0.14 * sin(q * 2.3), 0.3)))
+			var s := MultiMeshInstance3D.new()
+			s.multimesh = mm
+			s.material_override = logs
+			o.add_child(s)
+			slab(o, logs, Vector3(0, 2.35, 0.55), Vector3(long, 0.16, 0.12))
+			return o
+		var thick := 3.4 if kind == 2 else 6.0
+		slab(o, m, Vector3(0, (high - foot) * 0.5, thick * 0.5), Vector3(long, high + foot, thick)).name = "body"
+		slab(o, pale, Vector3(0, high - 0.15, 0.36), Vector3(long, 0.26, 0.96)).name = "cord"
+		var top := Node3D.new()
+		top.name = "top"
+		o.add_child(top)
+		if kind == 2: # merlons
+			slab(top, m, Vector3(0, high + 0.35, 0.3), Vector3(long, 0.7, 0.6))
+			for q in int(long / 2.4): slab(top, m, Vector3(-long * 0.5 + 1.2 + q * 2.4, high + 1.15, 0.3), Vector3(1.35, 1.0, 0.6))
+		else: # earth, which swallows round shot
+			slab(top, m, Vector3(0, high + 0.25, 0.8), Vector3(long, 0.5, 1.6))
+			slab(top, turf, Vector3(0, high + 0.70, 1.0), Vector3(long, 0.5, 1.7))
+		return o
+	for k in n:
+		var x := centre_of(k)
+		if absf(x - gate) < 1.0 or bump(x) > 0.0 and bump(x - 6.0) > 0.0 and bump(x + 6.0) > 0.0: continue
+		var a := x - 6.0
+		var b := x + 6.0
+		for s in [at_a, at_b]: for t in [-1.0, 1.0]: # cut where a bastion begins
+			var c: float = mid + t * s
+			if a < c + broad and b > c + broad: a = c + broad
+			elif a < c - broad and b > c - broad: b = c - broad
+		if b - a < 0.2: continue
+		parts[k] = wall.call(Vector2(a, front), Vector2(b, front), Vector2(0, -1))
+		wear(into, parts, k)
+	if kind > 2: # the bastions: two sides, two faces that meet in a point
+		for s in [at_a, at_b]:
+			if s > 9000.0: continue
+			for t in [-1.0, 1.0]:
+				var c: float = mid + t * s
+				var l := [Vector2(c - broad, front + 5.0), Vector2(c - broad, front - flank), Vector2(c, front - flank - tip), Vector2(c + broad, front - flank), Vector2(c + broad, front + 5.0)]
+				for q in 4:
+					var way: Vector2 = (l[q + 1] - l[q]).normalized()
+					var cuts := ceili(l[q].distance_to(l[q + 1]) / 12.0)
+					for w in cuts: wall.call(l[q].lerp(l[q + 1], float(w) / cuts), l[q].lerp(l[q + 1], float(w + 1) / cuts), Vector2(way.y, -way.x))
+	for q in int(depth / PIECE):
+		for s in [-1.0, 1.0]: wall.call(Vector2(mid + s * half, front + q * PIECE), Vector2(mid + s * half, front + (q + 1) * PIECE), Vector2(s, 0))
+	for k in n: wall.call(Vector2(centre_of(k) - 6.0, front + depth), Vector2(centre_of(k) + 6.0, front + depth), Vector2(0, 1))
+	if kind == 2:
+		var xs := [mid - half + 1.0, mid + half - 1.0]
+		for k in n: if k % 6 == 3 and absf(centre_of(k) - gate) > 20.0: xs.append(centre_of(k) + 6.0)
+		for x in xs: tower(into, m, pale, x, front + 0.5, 4.6)
+		for x in xs.slice(0, 2): tower(into, m, pale, x, front + depth - 1.0, 4.6)
+	# the gate
+	var y := Land.ground(gate, front - 3.0)
+	var door := stone(Color(0.26, 0.17, 0.10))
+	door.set_shader_parameter("wood", 1.0)
+	if kind == 1:
+		for s in [-1.0, 1.0]: slab(into, logs, Vector3(gate + s * 4.0, y + 1.8, front + 0.4), Vector3(1.6, 5.0, 1.2))
+		slab(into, logs, Vector3(gate, y + 4.2, front + 0.4), Vector3(10.0, 0.4, 1.4))
+		parts["gate"] = slab(into, door, Vector3(gate, y + 1.6, front + 0.3), Vector3(6.4, 4.6, 0.3))
+	else:
+		var tall := maxf(high, 5.6)
+		for s in [-1.0, 1.0]:
+			if kind == 2: tower(into, m, pale, gate + s * 6.0, front + 1.5, 3.2)
+			slab(into, m, Vector3(gate + s * 4.6, y + tall * 0.5 - 1.0, front + 2.8), Vector3(3.4, tall + 6.0, 7.4))
+		slab(into, m, Vector3(gate, y + tall + 0.2, front + 2.8), Vector3(12.6, 1.8, 7.4))
+		slab(into, pale, Vector3(gate, y + tall + 1.2, front + 2.7), Vector3(13.2, 0.4, 7.9))
+		parts["gate"] = slab(into, door, Vector3(gate, y + tall * 0.5 - 0.7, front + 1.6), Vector3(6.2, tall + 0.6, 0.5))
+	for i in range(1, 4):
+		if gaps[i] < 9000.0: fall(into, parts, piece(gaps[i]))
+	return parts
+
+static func tower(into: Node3D, m: Material, pale: Material, x: float, z: float, r: float) -> void:
+	var y := Land.ground(x, z)
+	for q in [[r, high + 14.0, high - 4.8, m], [r + 0.35, 0.9, high + 2.4, pale]]:
+		var t := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = q[0]
+		c.bottom_radius = q[0] * (1.12 if q[1] > 2.0 else 1.0)
+		c.height = q[1]
+		c.radial_segments = 28
+		t.mesh = c
+		t.material_override = q[3]
+		t.position = Vector3(x, y + q[2], z)
+		into.add_child(t)
+
+static func wear(into: Node3D, parts: Dictionary, k: int) -> void: # what the shot has done to this piece so far
+	if kind == 1 or not parts.has(k): return
+	var part: float = clampf(hits.get(k, 0.0) / strong, 0.0, 1.0)
+	var o: Node3D = parts[k]
+	for q in ["body", "cord"]: if o.has_node(q): (o.get_node(q) as MeshInstance3D).set_instance_shader_parameter("hurt", part)
+	if bare(k) and o.has_node("top"):
+		o.get_node("top").free()
+		o.get_node("cord").free()
+		rubble(into, k, 60, 2.2, 0.0)
+
+static func ground_patch(paint_: Material) -> MeshInstance3D: # fine enough for a ditch
+	var b := box()
+	var g := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(b.z, b.w) * 2.0
+	pm.subdivide_width = int(b.z * 2.0 / 1.6)
+	pm.subdivide_depth = int(b.w * 2.0 / 1.6)
+	g.mesh = pm
+	g.position = Vector3(b.x, 0, b.y)
+	var m: ShaderMaterial = paint_.duplicate()
+	m.set_shader_parameter("fine_patch", 1.0)
+	g.material_override = m
+	g.custom_aabb = AABB(Vector3(-b.z, -40, -b.w), Vector3(b.z * 2.0, 90, b.w * 2.0))
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return g
+
+static func fall(into: Node3D, parts: Dictionary, k: int) -> void: # a piece comes down
+	if parts.has(k):
+		parts[k].queue_free()
+		parts.erase(k)
+	if kind == 1:
+		rubble(into, k, 70, 4.0, 0.0, true)
+		return
+	rubble(into, k, 460, 0.0, 1.0)
+	var m := stone(Color(0.62, 0.56, 0.47))
+	for s in [-1.0, 1.0]: # the torn ends
+		var b := slab(into, m, Vector3(centre_of(k) + s * (PIECE * 0.5 + 0.1), Land.ground(centre_of(k), front) + high * 0.32 - ditch * 0.5, front + 2.4), Vector3(1.4, high * 0.9 + ditch, 4.4))
+		b.rotation = Vector3(0.05, 0.0, s * 0.24)
+
+static func rubble(into: Node3D, k: int, many: int, foot: float, lie: float, wood := false) -> void:
+	var m := stone(Color(0.62, 0.56, 0.47) if not wood else Color(0.42, 0.31, 0.19))
+	if wood: m.set_shader_parameter("wood", 1.0)
+	var rock := BoxMesh.new()
+	rock.size = Vector3(0.95, 0.7, 0.8) if not wood else Vector3(0.24, 0.24, 2.6)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = rock
+	mm.instance_count = many
+	var r := RandomNumberGenerator.new()
+	r.seed = k
+	for i in many:
+		var x := centre_of(k) + r.randfn(0.0, 3.4)
+		var z := front - absf(r.randfn(0.0, foot)) - 0.5 if foot > 0.0 else front + r.randf_range(-9.0, 9.0)
+		var s := r.randf_range(0.35, 1.5) if lie > 0.0 else r.randf_range(0.3, 0.9)
+		mm.set_instance_transform(i, Transform3D(Basis.from_euler(Vector3(r.randf(), r.randf() * 6.0, r.randf())).scaled(Vector3.ONE * s), Vector3(x, (Land.h(x, z) if absf(z - front) > 1.6 or lie > 0.0 else Land.h(x, front - 1.6)) + r.randf_range(-0.1, 0.25), z)))
+	var o := MultiMeshInstance3D.new()
+	o.multimesh = mm
+	o.material_override = m
+	into.add_child(o)
+
+static func ladder(
+into: Node3D, x: float) -> void:
+	var m := stone(Color(0.34, 0.24, 0.14))
+	m.set_shader_parameter("wood", 1.0)
+	var o := Node3D.new()
+	var tall := high + ditch + 1.9
+	for s in [-1.0, 1.0]: slab(o, m, Vector3(s * 0.27, tall * 0.5, 0), Vector3(0.08, tall, 0.09))
+	for q in int(tall / 0.34): slab(o, m, Vector3(0, 0.2 + q * 0.34, 0), Vector3(0.52, 0.05, 0.05))
+	into.add_child(o)
+	o.position = Vector3(x, Land.h(x, front - 1.7), front - 1.55)
+	o.rotation.x = atan2(1.45, high + ditch)
+
+static func houses(into: Node3D, mesh: Mesh, tower: Mesh) -> void: # behind the open ground inside the wall
+	var brick := ShaderMaterial.new()
+	brick.shader = load("res://house.gdshader")
+	var r := RandomNumberGenerator.new()
+	r.seed = 9
+	var list := []
+	var z := front + 86.0
+	while z < front + depth - 18.0:
+		var x := mid - half + 24.0
+		while x < mid + half - 20.0:
+			var w := r.randf_range(9.0, 12.0)
+			if absf(x - gate) > 11.0 and r.randf() < 0.93:
+				var s := Vector3(w, r.randf_range(8.5, 13.5), r.randf_range(8.0, 10.5))
+				list.append([Transform3D(Basis(Vector3.UP, PI * 0.5 * float(r.randf() < 0.35) + r.randf_range(-0.05, 0.05)).scaled(s), Vector3(x, Land.ground(x, z) - 0.6, z + r.randf_range(-2, 2))), Color(0.80, 0.74, 0.62).lerp(Color(0.64, 0.56, 0.47), r.randf())])
+			x += w * 1.12
+		z += 21.0
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = list.size()
+	for i in list.size():
+		mm.set_instance_transform(i, list[i][0])
+		mm.set_instance_color(i, list[i][1])
+	var o := MultiMeshInstance3D.new()
+	o.multimesh = mm
+	o.material_override = brick
+	into.add_child(o)
+	for q in [[-0.35, 150.0, 13.0], [0.30, 178.0, 10.0]]: # the churches
+		var c := MeshInstance3D.new()
+		c.mesh = tower
+		c.material_override = brick
+		var x: float = mid + half * q[0]
+		var zz: float = front + q[1]
+		c.transform = Transform3D(Basis().scaled(Vector3(q[2], q[2] * 0.95, q[2])), Vector3(x, Land.ground(x, zz) - 0.5, zz))
+		into.add_child(c)

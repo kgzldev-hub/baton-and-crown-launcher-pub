@@ -1,0 +1,441 @@
+class_name SoundBox
+extends Node3D
+# Plays the battle. Far sounds are quieter, duller and arrive late, as they do in life.
+
+var lib := {}
+var pool: Array[AudioStreamPlayer3D] = []
+var waiting: Array = []        # [time left, name, place, db, pitch, reach]
+var loops: Array = []          # moving beds of sound: hooves, boots, fighting
+var beds := {}
+var cam: Camera3D
+var last_thud := 0.0
+var clock := 0.0
+var muskets_now := 0
+# the sounds, voices and marches out of NTW, when they are there
+const SND := "res://ntw/snd/"
+const TONGUE := {"fr": "fr", "at": "ge", "pr": "ge", "bv": "ge", "wu": "ge", "bd": "ge", "sa": "ge", "im": "ge", "ch": "ge", "gb": "uk", "ru": "ru", "es": "sp", "pt": "po", "tr": "tu",
+	"it": "it", "na": "it", "pa": "it", "sd": "it", "ba": "du", "dk": "sw", "se": "sw"} # Danes speak Swedish for now: there are no Danish voices
+var real := false
+var tunes := {}
+var speech: Speech              # who says what
+var officer: AudioStreamPlayer # the officer who answers an order
+var said_at := -9.0
+var men_was := {}
+var talk_in := 1.0
+var hurt_in := 0.0
+var shots := {}                # muskets fired since the last breath, by place: [how many, where]
+var shots_in := 0.0
+
+func fill() -> void:
+	real = not Ntw.off and FileAccess.file_exists(SND + "f_fr.dat")
+	if not real: return
+	for f in DirAccess.get_files_at(SND):
+		if not f.ends_with(".res"): continue
+		var k := f.get_basename().rstrip("0123456789")
+		if not lib.has(k) or not lib[k][0].resource_path.begins_with(SND): lib[k] = []
+		lib[k].append(load(SND + f))
+	var g = JSON.parse_string(FileAccess.get_file_as_string(SND + "bands.json")) if FileAccess.file_exists(SND + "bands.json") else {}
+	if g is Dictionary: gains = g
+	if lib.has("horn") and not lib["horn"].is_empty(): lib["bugle"] = lib["horn"]
+	lib["cheer"] = lib["chargeyell"]
+	Battle.each_shot = lib.has("crack")
+
+# Which marches belong to whom. Titles come from the files: l02 is a Grenadiermarsch, l04 The British Grenadiers, l06 the Spanish Toque de Retreta of 1761.
+# The others carry no title, so who has them is our choice; no two of the great powers share one.
+const MARCHES := {"fr": ["l01", "b01", "p1"], "gb": ["l04", "l05"], "pr": ["l02", "b05"], "at": ["b02", "p2"], "ru": ["b06", "p3"], "es": ["l06"], "tr": ["turk1", "turk2", "turk3", "turk4", "turk5"],
+	"it": ["b07"], "na": ["b07"], "sd": ["b07"], "pa": ["b07"], "ch": ["b07"], "ba": ["p4"], "dk": ["p4"], "se": ["p4"], "pt": ["p4"]} # everybody else: b05, with the Germans
+const PIPES := ["pipes1", "pipes2", "pipes3", "pipes4"] # Highlanders only
+var gains := {}                # by march: [how much louder it must be, its length, where it begins]
+
+func march_of(u: Battalion) -> String: # a regiment keeps its march
+	var l: Array = PIPES if u.key == "gb_high" else MARCHES.get(u.key.left(2), ["b05"])
+	return l[absi(hash(u.title if u.title != "" else str(u.num))) % l.size()]
+
+func tune(u: Battalion) -> AudioStream:
+	var k := march_of(u)
+	if not tunes.has(k):
+		var m := AudioStreamMP3.new()
+		m.data = FileAccess.get_file_as_bytes(SND + "m_%s.dat" % k)
+		m.loop = true
+		m.loop_offset = gains.get(k, [0, 0, 0.0])[2]
+		tunes[k] = m
+	return tunes[k]
+
+# the drums and cornets give the orders, as they did
+const CALL := {"move": "march", "run": "run", "halt": "halt", "shoot": "fire", "fire": "fireatwill", "hold": "holdfire", "guard": "guard", "square": "guard", "line": "roll", "column": "roll", "loose": "roll", "bayonet": "charge", "melee": "charge", "rally": "rally", "flee": "retreat", "charge": "charge"}
+var called := {}               # when each regiment's drummer last beat a signal
+var call_at := -9.0
+func call_out(u: Battalion, what: String, apart := 5.0) -> void:
+	if not real or u == null or u.d.k == "art" or u.key.begins_with("xx") or not CALL.has(what): return
+	if clock - call_at < 0.6 or clock - called.get(u, -99.0) < apart: return
+	var foot: bool = u.d.k == "inf"
+	if foot and not u.band.is_empty() and not u.band.any(func(q): return q.what == "d" and q.man >= 0): return # the drummers have fallen
+	var k: String = ("sn_" if foot else "co_") + CALL[what]
+	if not lib.has(k): k = ("sn_" if foot else "co_") + "march"
+	if not lib.has(k): return
+	var c := u.centre()
+	var place := Vector3(c.x, Land.h(c.x, c.y) + 1.4, c.y)
+	var off := cam.global_position.distance_to(place)
+	if off > 420.0: return
+	called[u] = clock
+	call_at = clock
+	waiting.append([off / 343.0 + 0.25, k, place, -3.0 if foot else -5.0, 1.0, 34.0, "Bands"])
+
+func plays(u: Battalion) -> bool: # does its band play the march: on the way, and at ease before the fight and long after it
+	if u.d.k != "inf" or u.state != "ready" or u.key.begins_with("xx") or u.d.get("light", false): return false
+	if not u.band.is_empty() and not u.band.any(func(q): return q.what in ["d", "f"] and q.man >= 0): return false
+	if not u.fighting.is_empty() or u.aiming > 0.0 or clock - called.get(u, -99.0) < 3.5: return false
+	if u.speed > 0.6: return u.speed < 2.6
+	return field != null and field.gunfire < 0.5 and not field.started
+
+func voice(u: Battalion, what: String) -> AudioStream:
+	var l: String = TONGUE.get(u.key.left(2), "")
+	if not real or l == "": return null
+	return speech.answer(u, what) if speech else null
+
+func say(u: Battalion, what: String) -> void: # the officer answers in his own tongue, and the drummer or trumpeter passes it on
+	call_out(u, what, 1.5)
+	if u == null or clock - said_at < 0.35 or (what == "pick" and officer.playing): return
+	var s := voice(u, what)
+	if s == null: return
+	said_at = clock
+	officer.stream = s
+	officer.play()
+
+func shout(u: Battalion, what: String, db := -4.0) -> void: # one man in the ranks
+	var s := voice(u, what)
+	if s == null: return
+	var c := u.centre() + Vector2(randf_range(-20, 20), 0).rotated(-u.rotation.y)
+	waiting.append([randf() * 0.5, s, Vector3(c.x, Land.h(c.x, c.y) + 1.6, c.y), db, randf_range(0.94, 1.06), 11.0])
+
+# every man who cries out is heard from where he stands: the one who falls, the one who strikes, the blades of two who fence
+var throats := {}              # by tongue: cries, grunts, war cries, each [recording, how much louder it must be]
+var lately := {}               # when somebody last cried out in each few metres of ground
+var busy := PackedFloat32Array() # when each voice now heard will be done
+var said_last := {}
+var voices_heard := 0
+var field: Battle
+
+func roar(at: Vector2) -> void: # a regiment shouts: many men, each from his own place, over a distant crowd
+	var u: Battalion = null
+	for o in field.units if field else []:
+		if o.men > 0 and o.state != "gone" and (u == null or o.centre().distance_squared_to(at) < u.centre().distance_squared_to(at)): u = o
+	if u == null or u.centre().distance_to(at) > 30.0: return
+	var ear := Vector2(cam.global_position.x, cam.global_position.z)
+	for q in 16:
+		var i := -1
+		for t in 6: # rather those near the ear
+			var m := randi() % u.n0
+			if u.mf[m] >= 0 and (i < 0 or Vector2(u.px[m], u.pz[m]).distance_to(ear) < Vector2(u.px[i], u.pz[i]).distance_to(ear)) and (i < 0 or t < 3): i = m
+		if i < 0: continue
+		var w := Vector2(u.px[i], u.pz[i])
+		var place := Vector3(w.x, Land.h(w.x, w.y) + 1.6, w.y)
+		var far := cam.global_position.distance_to(place)
+		var s := one(u, "yell")
+		if far > 200.0 or s.is_empty(): continue
+		waiting.append([far / 343.0 + randf() * 3.2, s[0], place, s[1] - 1.0, randf_range(0.93, 1.07), 15.0])
+
+func one(u: Battalion, what: String) -> Array:
+	var l: String = TONGUE.get(u.key.left(2), "fr" if u.side == 0 else "ge")
+	if not throats.has(l):
+		var f := FileAccess.open(SND + "f_%s.dat" % l, FileAccess.READ)
+		throats[l] = f.get_var() if f else {}
+	var a: Array = throats[l].get(what, [])
+	if a.is_empty(): return []
+	var i := randi() % a.size()
+	if said_last.get(l + what, -1) == i: i = (i + 1) % a.size() # not the same man twice running
+	said_last[l + what] = i
+	if a[i][0] is PackedByteArray:
+		var m := AudioStreamMP3.new()
+		m.data = a[i][0]
+		a[i][0] = m
+	voices_heard += 1
+	return a[i]
+
+func throat(u: Battalion, what: String, at: Vector2, late: float) -> void:
+	if not real: return
+	var place := Vector3(at.x, Land.h(at.x, at.y) + 1.6, at.y)
+	var far := cam.global_position.distance_to(place)
+	if far > 170.0: return
+	late += far / 343.0
+	var steel := "" # the blow itself
+	match what:
+		"killed": steel = ["stab", "stab", "body"].pick_random()
+		"shot": steel = "hit"
+		"blow": steel = ["sabre", "sabre", "body"].pick_random() if randf() < 0.5 else ""
+	if steel != "" and far < 90.0: waiting.append([late, steel, place, -3.0, randf_range(0.9, 1.12), 8.0])
+	var kind := "cry"
+	if what == "blow":
+		var x := randf()
+		if x > 0.34: return
+		kind = "yell" if x < 0.09 else "grunt"
+	elif what == "moan": # the wounded
+		if far > 60.0: return
+		kind = "grunt" if randf() < 0.75 else "cry"
+	elif what == "hurt": 
+		if randf() > 0.5: return
+		kind = "grunt"
+	elif what == "shot":
+		if randf() > 0.7: return
+		late += randf() * 0.35
+	# clear voices, not a blur: one at a time in each few metres, and never more at once than an ear can follow
+	var spot := Vector3i(int(floorf(at.x / 5.0)), int(floorf(at.y / 5.0)), 0 if kind == "cry" else 1)
+	if clock - lately.get(spot, -9.0) < (0.35 if kind == "cry" else 0.9): return
+	for i in range(busy.size() - 1, -1, -1): if busy[i] < clock: busy.remove_at(i)
+	if busy.size() > (15 if kind == "cry" else 9): return
+	var s := one(u, kind)
+	if s.is_empty(): return
+	lately[spot] = clock
+	if lately.size() > 400: lately.clear()
+	busy.append(clock + late + s[0].get_length())
+	waiting.append([late, s[0], place, s[1] + {"cry": 0.0, "grunt": -4.0, "yell": -2.0}[kind] - (8.0 if what == "moan" else 0.0), randf_range(0.93, 1.07) * (0.86 if what == "moan" else 1.0), 15.0 if what != "moan" else 7.0])
+
+func crowd(dt: float, battle: Battle) -> void: # what one hears standing near a regiment: balls striking, blades, cries, horses, talk
+	hurt_in -= dt
+	talk_in -= dt
+	if hurt_in <= 0.0:
+		hurt_in = 0.25
+		for u in battle.units:
+			var lost: int = men_was.get(u, u.men) - u.men
+			men_was[u] = u.men
+			if lost <= 0 or u.state == "gone": continue
+			var c := u.centre()
+			var far := cam.global_position.distance_to(Vector3(c.x, Land.h(c.x, c.y), c.y))
+			if far > 170.0: continue
+			for i in 0 if FileAccess.file_exists(SND + "f_fr.dat") else mini(lost, 3):
+				var w := c + Vector2(randf_range(-0.5, 0.5) * u.files * 0.7, randf_range(-3, 1)).rotated(-u.rotation.y)
+				var at := Vector3(w.x, Land.h(w.x, w.y) + 1.2, w.y)
+				var close: bool = not u.fighting.is_empty()
+				waiting.append([far / 343.0 + randf() * 0.25, ["stab", "sabre", "body"].pick_random() if close else "hit", at, -2.0, randf_range(0.9, 1.1), 9.0])
+			if u.is_cav() and randf() < 0.5: waiting.append([randf() * 0.3, "neigh", Vector3(c.x, Land.h(c.x, c.y) + 1.5, c.y), -4.0, randf_range(0.9, 1.05), 14.0])
+	if talk_in <= 0.0:
+		talk_in = randf_range(0.7, 2.2)
+		var near_ := battle.units.filter(func(u): return u.state != "gone" and u.men > 0 and cam.global_position.distance_to(u.position) < 95.0)
+		if near_.is_empty(): return
+		var u: Battalion = near_.pick_random()
+		if u.is_cav() and u.state != "rout" and randf() < 0.3: waiting.append([0.0, "snort", u.position + Vector3.UP * 1.5, -8.0, randf_range(0.9, 1.1), 8.0])
+
+func _ready() -> void:
+	for f in ["musket", "volley", "cannon", "thud", "cheer"]:
+		lib[f] = []
+		for i in {"musket": 6, "volley": 4, "cannon": 4, "thud": 3, "cheer": 2}[f]: lib[f].append(load("res://sound/%s%d.wav" % [f, i]))
+	for f in ["whizz", "bugle", "hooves", "march", "drums", "melee", "wind", "birds", "distant"]: lib[f] = [load("res://sound/%s.wav" % f)]
+	fill()
+	for b in ["Music", "Bands", "Voices", "Fight"]:
+		if AudioServer.get_bus_index(b) >= 0: continue
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, b)
+	if AudioServer.get_bus_effect_count(0) == 0: # many guns at once must not crackle
+		var lim := AudioEffectHardLimiter.new()
+		lim.ceiling_db = -1.0
+		lim.pre_gain_db = -2.0
+		AudioServer.add_bus_effect(0, lim)
+	officer = AudioStreamPlayer.new()
+	officer.volume_db = -5.0
+	officer.bus = "Voices"
+	add_child(officer)
+	if real and Speech.there() and OS.get_environment("MUTE") == "": speech = Speech.new(self)
+	for i in 190 if real else 44:
+		var p := AudioStreamPlayer3D.new()
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p.max_db = 3.0
+		p.bus = "Fight"
+		add_child(p)
+		pool.append(p)
+	for k in ["hooves", "hooves", "march", "march", "drums", "drums", "melee", "melee"]:
+		var p := AudioStreamPlayer3D.new()
+		p.stream = looped(k)
+		p.unit_size = {"hooves": 26.0, "march": 13.0, "drums": 24.0, "melee": 20.0}[k]
+		p.attenuation_filter_cutoff_hz = 6000
+		p.volume_db = -60
+		p.bus = "Bands" if k == "drums" else "Fight"
+		add_child(p)
+		loops.append({"k": k, "p": p, "u": null, "v": 0.0})
+	for k in ["wind", "birds", "distant"]:
+		var p := AudioStreamPlayer.new()
+		p.bus = "Fight"
+		p.stream = looped(k)
+		p.volume_db = -60
+		add_child(p)
+		p.play()
+		beds[k] = p
+
+func looped(k: String) -> AudioStream:
+	var s = lib[k][0].duplicate()
+	if s is AudioStreamWAV:
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		s.loop_begin = 0
+		s.loop_end = int(s.get_length() * s.mix_rate) - 1
+	return s
+
+var sea := {}                  # the noise of wind and water while ships fight
+func at_sea(yes: bool, dt := 0.0, way := 0.0) -> void:
+	if not real or not lib.has("lap"): return
+	if yes and sea.is_empty(): for k in ["lap", "wake"]:
+		var p := AudioStreamPlayer.new()
+		p.bus = "Fight"
+		p.stream = looped(k)
+		p.volume_db = -60
+		add_child(p)
+		p.play()
+		sea[k] = p
+	if not yes:
+		for k in sea: sea[k].queue_free()
+		sea = {}
+		return
+	var close := clampf(1.0 - cam.global_position.y / 120.0, 0.0, 1.0)
+	fade(sea.lap, -20.0 + 6.0 * close, dt)
+	fade(sea.wake, -40.0 + 24.0 * close * clampf(way / 4.0, 0.0, 1.0), dt)
+	if randf() < dt * 0.25 * close: play_flat("creak" if randf() < 0.6 else "gust", -22.0 + randf() * 6.0)
+
+func rattle() -> void: # every musket that went off is heard: single ones by themselves, a volley as crackles rolling along the line
+	for k in shots:
+		var q: Array = shots[k]
+		var at := Vector3(q[1].x, Land.h(q[1].x, q[1].y) + 1.4, q[1].y)
+		var far := cam.global_position.distance_to(at)
+		var late := far / 343.0
+		var n: int = q[0]
+		if far > 260.0:
+			for i in ceili(n / 20.0): waiting.append([late + randf() * 0.12, "crackfar", at + Vector3(randf_range(-8, 8), 0, randf_range(-3, 3)), -1.0 + minf(0.0, linear_to_db(n / 12.0)), randf_range(0.9, 1.1), 85.0])
+			continue
+		for i in n / 6: waiting.append([late + randf() * 0.08, "crack", at + Vector3(randf_range(-9, 9), 0, randf_range(-3, 3)), -2.0 + randf_range(-2, 1), randf_range(0.88, 1.12), 58.0])
+		for i in mini(4, n if n < 6 else 1 + n / 8): waiting.append([late + randf() * 0.1, "musket", at + Vector3(randf_range(-7, 7), 0, randf_range(-3, 3)), -3.0 + randf_range(-4, 1), randf_range(0.88, 1.12), 46.0])
+	shots.clear()
+
+func hear(kind: String, at: Vector2, loud: float, count: int) -> void:
+	if kind == "shots":
+		var key := Vector2i(int(at.x / 22.0), int(at.y / 22.0))
+		if shots.has(key): shots[key][0] += count
+		else: shots[key] = [count, at]
+		return
+	if kind == "bugle" and not lib.has("horn"): kind = "cheer" # our own bugle he does not like: without NTW's cornet only the men are heard
+	elif kind == "bugle": roar(at) # and the men scream with it
+	var name_ := {"melee_hit": "thud"}.get(kind, kind) as String
+	if not lib.has(name_): return
+	if real and kind == "cheer":
+		roar(at)
+		loud *= 0.3
+	if real and kind == "volley": # no recording of a volley: many muskets, one after the other
+		var at_ := Vector3(at.x, Land.h(at.x, at.y) + 1.4, at.y)
+		var off := cam.global_position.distance_to(at_)
+		var n := int(lerpf(13.0, 5.0, clampf(off / 500.0, 0.0, 1.0)) * clampf(loud, 0.4, 1.2))
+		for i in n: waiting.append([off / 343.0 + randf() * 0.75, "musket", at_ + Vector3(randf_range(-22, 22), 0, randf_range(-6, 6)), -5.0 + randf_range(-3, 1), randf_range(0.88, 1.10), 46.0])
+		return
+	if kind == "musket":
+		if muskets_now > 5: return
+		muskets_now += 1
+	if kind == "thud" and clock - last_thud < 0.12: return
+	if kind == "thud": last_thud = clock
+	var place := Vector3(at.x, Land.h(at.x, at.y) + 1.4, at.y)
+	var far := cam.global_position.distance_to(place)
+	var size: float = {"musket": 34.0, "volley": 75.0, "cannon": 130.0, "thud": 26.0, "cheer": 34.0, "bugle": 60.0, "melee_hit": 40.0, "splash": 24.0, "timber": 40.0, "snap": 90.0, "mastsea": 90.0, "crash": 80.0, "sink": 90.0, "furl": 40.0, "unfurl": 40.0}.get(kind, 30.0)
+	var db: float = {"musket": -6.0, "volley": 0.0, "cannon": 2.0, "thud": -3.0, "cheer": -4.0, "bugle": -8.0, "melee_hit": 0.0}.get(kind, 0.0) + linear_to_db(clampf(loud, 0.1, 1.5))
+	if real and kind == "cannon" and far > 320.0: name_ = "cannonfar"
+	if real and kind == "melee_hit": name_ = "body"
+	for i in mini(count, 3): waiting.append([far / 343.0 + i * randf_range(0.02, 0.09), name_, place, db, randf_range(0.92, 1.08) * (0.72 if kind == "melee_hit" else 1.0), size])
+
+func play_flat(k: String, db := -8.0, on := "Fight") -> void:
+	var p := AudioStreamPlayer.new()
+	p.bus = on
+	p.stream = lib[k].pick_random()
+	p.volume_db = db
+	add_child(p)
+	p.play()
+	p.finished.connect(p.queue_free)
+
+func run(dt: float, battle: Battle, paused: bool) -> void:
+	clock += dt
+	field = battle
+	muskets_now = 0
+	if real and battle and not paused:
+		crowd(dt, battle)
+		if speech: speech.run(dt, battle)
+	shots_in -= dt
+	if shots_in <= 0.0 and not paused:
+		shots_in = 0.07
+		if not shots.is_empty(): rattle()
+	if not paused:
+		for i in range(waiting.size() - 1, -1, -1):
+			var w: Array = waiting[i]
+			w[0] -= dt
+			if w[0] > 0.0: continue
+			waiting.remove_at(i)
+			for p in pool:
+				if p.playing: continue
+				p.stream = lib[w[1]].pick_random() if w[1] is String else w[1]
+				p.bus = w[6] if w.size() > 6 else "Fight" if w[1] is String else "Voices"
+				p.global_position = w[2]
+				p.unit_size = w[5]
+				p.panning_strength = 1.7 if w[5] < 16.0 else 1.0 # one hears where a man stands
+				p.volume_db = w[3]
+				p.pitch_scale = w[4]
+				p.attenuation_filter_cutoff_hz = clampf(20500.0 - maxf(0.0, cam.global_position.distance_to(w[2]) - 25.0) * 45.0, 1500.0, 20500.0)
+				p.play()
+				if OS.get_environment("HEAR"): print("%.2f %s %.0f dB at %.0f m" % [clock, w[1] if w[1] is String else "voice", w[3] + minf(3.0, linear_to_db(w[5] / maxf(0.1, cam.global_position.distance_to(w[2])))), cam.global_position.distance_to(w[2])])
+				break
+		if waiting.size() > 320: waiting = waiting.slice(-260)
+	# quiet field: wind and birds. As the guns open up the birds stop and the rumble grows
+	var noise_ := clampf(battle.gunfire / 14.0, 0.0, 1.0) if battle else 0.0
+	var height := clampf(cam.global_position.y / 160.0, 0.0, 1.0)
+	fade(beds.wind, -17.0 + 6.0 * height, dt)
+	if not sea.is_empty(): noise_ = 1.0
+	fade(beds.birds, lerpf(-15.0, -60.0, clampf(noise_ * 4.0, 0.0, 1.0)), dt * (0.5 if noise_ > 0.05 else 0.05))
+	fade(beds.distant, -34.0 + 22.0 * noise_ if noise_ > 0.02 else -60.0, dt)
+	if battle == null: return
+	for l in loops: # each bed of sound follows the nearest unit that is making it
+		var best: Battalion = null
+		var bd := 420.0
+		for u in battle.units:
+			if u.state == "gone" or u.men <= 0: continue
+			var ok := false
+			match l.k:
+				"hooves": ok = u.is_cav() and u.speed > 2.0
+				"march": ok = u.d.k == "inf" and u.speed > 0.6 and u.state == "ready"
+				"drums": ok = plays(u)
+				"melee": ok = not u.fighting.is_empty()
+			if not ok: continue
+			var taken := false
+			for o in loops:
+				if o != l and o.k == l.k and (o.u == u or l.k == "drums" and o.u != null and is_instance_valid(o.u) and o.v > 0.05 and o.u.position.distance_to(u.position) < 130.0): taken = true # two bands side by side are only noise
+			if taken: continue
+			var g := cam.global_position.distance_to(u.position)
+			if g < bd:
+				bd = g
+				best = u
+		if best != l.u and l.v > 0.02 and l.u != null: l.v = move_toward(l.v, 0.0, dt * 2.5)
+		else:
+			if real and l.k == "drums" and best != null and best != l.u: p_tune(l.p, best)
+			l.u = best
+			l.v = move_toward(l.v, 1.0 if best != null and not paused else 0.0, dt * 1.8)
+		var p: AudioStreamPlayer3D = l.p
+		if l.v > 0.01 and l.u != null and is_instance_valid(l.u):
+			var c: Vector2 = l.u.centre() if l.k != "melee" else thick(l)
+			p.global_position = Vector3(c.x, Land.h(c.x, c.y) + 1.0, c.y)
+			p.volume_db = linear_to_db(l.v) + {"hooves": 0.0, "march": -5.0, "drums": gains.get(march_of(l.u), [0.0])[0] - 1.0 if real else -9.0, "melee": lerpf(-15.0, -4.0, smoothstep(40.0, 160.0, cam.global_position.distance_to(p.global_position))) if real else -2.0}[l.k] # close by the single men are heard, far off the din
+			if l.k == "hooves": p.pitch_scale = clampf(0.72 + l.u.speed / 38.0, 0.75, 1.12)
+			if not p.playing: p.play(randf() * 3.0 if l.k != "drums" else float(gains.get(march_of(l.u), [0, 0, 0.0])[2]) if real else 0.0)
+		elif p.playing: p.stop()
+
+func thick(l: Dictionary) -> Vector2: # where the fight is thickest near the ear
+	var u: Battalion = l.u
+	if clock < l.get("till", 0.0): return l.at
+	var sum := Vector2.ZERO
+	var n := 0.0
+	var ear := Vector2(cam.global_position.x, cam.global_position.z)
+	for i in range(0, u.n0, 3):
+		if u.mf[i] < 0 or u.ac[i] != 3 and u.ac[i] < 16: continue
+		var w := Vector2(u.px[i], u.pz[i])
+		var k := 1.0 / (10.0 + w.distance_to(ear))
+		sum += w * k
+		n += k
+	var to: Vector2 = sum / n if n > 0.0 else u.centre()
+	l.at = to if not l.has("at") or l.at.distance_to(to) > 60.0 else l.at.lerp(to, 0.4)
+	l.till = clock + 0.3
+	return l.at
+
+func p_tune(p: AudioStreamPlayer3D, u: Battalion) -> void:
+	var t := tune(u)
+	if p.stream != t: p.stream = t
+
+func fade(p: AudioStreamPlayer, to: float, dt: float) -> void:
+	p.volume_db = move_toward(p.volume_db, to, dt * 26.0)

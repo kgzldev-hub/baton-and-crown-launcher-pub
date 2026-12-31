@@ -1,0 +1,38 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled, cull_disabled;
+// Houses, towers and ramparts of the campaign map: plaster with windows, tiled roofs
+varying vec3 at;
+varying vec3 nn;
+varying vec3 w;
+varying float who;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+void vertex() {
+	at = VERTEX;
+	nn = NORMAL;
+	who = hash(floor(MODEL_MATRIX[3].xz * 7.0));
+	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec3 col = COLOR.rgb;
+	float side = abs(nn.x) > abs(nn.z) ? at.z : at.x;
+	float px = max(fwidth(side), fwidth(at.y));
+	float close = 1.0 - smoothstep(0.03, 0.10, px);
+	if (abs(nn.y) < 0.3) {
+		col *= 0.90 + 0.16 * noise(vec2(side * 5.0, at.y * 5.0) + w.xz);
+		col *= mix(0.72, 1.0, smoothstep(0.0, 0.16, at.y)); // damp at the foot
+		vec2 g = vec2(side * 4.6 + 0.5, at.y * 3.4 + 0.1);
+		vec2 f = abs(fract(g) - 0.5);
+		float win = step(f.x, 0.17) * step(f.y, 0.27) * step(0.25, g.y);
+		col = mix(col, vec3(0.16, 0.14, 0.13), win * 0.85 * close);
+		float frame = step(f.x, 0.23) * step(f.y, 0.33) * step(0.25, g.y) * (1.0 - win);
+		col = mix(col, col * 1.18, frame * close);
+	} else {
+		col *= mix(vec3(0.80, 0.82, 0.86), vec3(1.10, 1.0, 0.92), who);
+		col *= 0.86 + 0.24 * noise(w.xz * 3.0 + at.y * 4.0);
+		float tile = abs(fract(at.y * 13.0) - 0.5) * 2.0;
+		col *= mix(1.0, 0.80 + 0.28 * tile, close);
+	}
+	ALBEDO = pow(col, vec3(2.2));
+	ROUGHNESS = 1.0;
+}

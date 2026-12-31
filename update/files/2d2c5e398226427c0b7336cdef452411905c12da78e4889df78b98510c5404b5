@@ -1,0 +1,137 @@
+class_name Figure
+extends RefCounted
+# One man seen close: the NTW officer of a nation with his own height, build and face.
+# look: {face 0-15, tall (cm), wide -1..1, fat -1..1, nose, nosew, jaw, cheek, brow, chin: -1..1}
+
+const SLIDE := {"nose": "Nose", "nosew": "Width of the nose", "jaw": "Jaw", "chin": "Chin", "cheek": "Cheekbones", "brow": "Brow"}
+const MID := 172.0                   # centimetres of a soldier as NTW drew him, by our count
+static var sh: Shader
+static var img: Image
+static var row := 0
+
+static func ready_() -> bool:
+	if sh: return true
+	if not Ntw.has("fr_line") or Ntw.crew("fr_line", "o") == "": return false
+	sh = Shader.new()
+	var t: String = load("res://ntw.gdshader").code
+	t = t.replace("uniform float picked", "uniform float tall = 1.0;\nuniform float wide = 1.0;\nuniform float fat = 0.0;\nuniform int mine_ = 0;\nuniform float picked")
+	t = t.replace("p *= 0.97 + 0.06 * fract(r * 7.3);", "int bb = int(CUSTOM1.x); if (bb > 3 && bb != 19 && bb < 22) { p.x *= wide; float leg = p.y < 1.0 ? 0.7 : 1.0; p += normalize(n * vec3(1.0, 0.0, 1.0) + vec3(0.0001)) * fat * leg; } else if (bb == 0 || bb == 2 || bb > 24) p.x *= wide; p *= tall;")
+	t = t.replace("int own = int(fract(r * 191.37) * 15.99);", "int own = mine_; row = clip[STAND].x; other = row; w = 0.0; ow = 0.0;")
+	sh.code = t
+	var s: ShaderMaterial = Ntw.paint("fr_line", Color.BLUE, Color.RED)
+	img = s.get_shader_parameter("bones").get_image()
+	row = int(s.get_shader_parameter("clip")[0].x)
+	return true
+
+static func plain() -> Dictionary:
+	return {"face": 6, "tall": 175.0, "wide": 0.0, "fat": 0.0, "nose": 0.0, "nosew": 0.0, "jaw": 0.0, "chin": 0.0, "cheek": 0.0, "brow": 0.0}
+
+static func roll(seed_: int, much := 0.75) -> Dictionary: # some face or other, always the same for the same number
+	var g := RandomNumberGenerator.new()
+	g.seed = seed_
+	var f := plain()
+	f.face = g.randi() % 16
+	f.tall = roundf(g.randfn(172.0, 6.0))
+	f.tall = clampf(f.tall, 156.0, 194.0)
+	for k in ["wide", "fat"] + SLIDE.keys(): f[k] = snappedf(g.randf_range(-much, much), 0.05)
+	return f
+
+static func bell(x: float, c: float, w: float) -> float: return exp(-pow((x - c) / w, 2.0))
+
+static func push(p: Vector3, f: Dictionary) -> Vector3: # where a point of the face goes. z is forward, y up
+	var o := Vector3.ZERO
+	var front := smoothstep(0.04, 0.10, p.z)
+	var ns := bell(p.y, 1.782, 0.030) * smoothstep(0.085, 0.130, p.z) * bell(p.x, 0.0, 0.024)
+	o.z += ns * f.nose * 0.011
+	o.y -= ns * f.nose * 0.004
+	o.x += p.x * ns * f.nosew * 0.8
+	var jaw := (1.0 - smoothstep(1.71, 1.775, p.y)) * smoothstep(1.665, 1.70, p.y) * smoothstep(-0.01, 0.045, p.z)
+	o.x += p.x * jaw * f.jaw * 0.28
+	var chin := (1.0 - smoothstep(1.700, 1.735, p.y)) * smoothstep(0.05, 0.10, p.z)
+	o.z += chin * f.chin * 0.014
+	o.y -= chin * f.chin * 0.012
+	var ch := bell(p.y, 1.775, 0.024) * smoothstep(0.025, 0.055, absf(p.x)) * front
+	o.x += signf(p.x) * ch * f.cheek * 0.012
+	o.z += ch * f.cheek * 0.007
+	o.z += bell(p.y, 1.832, 0.012) * smoothstep(0.07, 0.10, p.z) * f.brow * 0.010
+	return o
+
+static func shape(src: ArrayMesh, f: Dictionary) -> ArrayMesh:
+	var a: Array = src.surface_get_arrays(0)
+	var vv: PackedVector3Array = a[0]
+	var c0: PackedFloat32Array = a[Mesh.ARRAY_CUSTOM0]
+	var c1: PackedFloat32Array = a[Mesh.ARRAY_CUSTOM1]
+	for i in vv.size():
+		if c0[i * 4 + 3] < 0.9 or c1[i * 4 + 3] > 8.5 or not int(c1[i * 4]) in [16, 19, 22, 23, 24]: continue
+		var q := []
+		var at := []
+		for z in 2:
+			var b := int(c1[i * 4 + z])
+			var u := img.get_pixel(b * 2, row)
+			var w := img.get_pixel(b * 2 + 1, row)
+			at.append(Vector3(u.r, u.g, u.b))
+			q.append(Quaternion(w.r, w.g, w.b, w.a).normalized())
+		var d := push(at[0] + q[0] * vv[i], f)
+		vv[i] += q[0].inverse() * d
+		var e: Vector3 = q[1].inverse() * d
+		c0[i * 4] += e.x
+		c0[i * 4 + 1] += e.y
+		c0[i * 4 + 2] += e.z
+	a[0] = vv
+	a[Mesh.ARRAY_CUSTOM0] = c0
+	a[Mesh.ARRAY_TANGENT] = null
+	var o := ArrayMesh.new()
+	var k := Mesh.ARRAY_CUSTOM_RGBA_FLOAT
+	o.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, (k << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (k << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) | (k << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT))
+	return o
+
+static func man(key: String, f: Dictionary, straight := false, big := true) -> MultiMeshInstance3D: # straight: he holds his head as a soldier does, for portraits
+	if not ready_(): return null
+	var id: String = Ntw.crew(key, "o")
+	if id == "": return null
+	var paint: ShaderMaterial = Ntw.crew_paint(id, Data.coat(key), Data.face(key), null).duplicate()
+	Ntw.dress(paint, key)
+	paint.shader = sh
+	paint.set_shader_parameter("on_map", 1.0)
+	paint.set_shader_parameter("tall", f.tall / MID if big else 1.0)
+	paint.set_shader_parameter("wide", 1.0 + 0.11 * f.wide)
+	paint.set_shader_parameter("fat", 0.040 * f.fat if f.fat > 0 else 0.013 * f.fat)
+	paint.set_shader_parameter("mine_", int(f.face))
+	if straight:
+		var s: ShaderMaterial = Ntw.paint("fr_line", Color.BLUE, Color.RED)
+		paint.set_shader_parameter("bones", s.get_shader_parameter("bones"))
+		paint.set_shader_parameter("clip", s.get_shader_parameter("clip"))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = shape(Ntw.models(id)[0], f)
+	mm.instance_count = 1
+	mm.set_instance_transform(0, Transform3D())
+	mm.set_instance_custom_data(0, Color(0.5, 0, 0, 0))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = paint
+	mi.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 5, 6))
+	return mi
+
+static func room(size: Vector2i, back := Color(0.42, 0.46, 0.50)) -> SubViewport: # a little studio with a lamp and an eye
+	var sv := SubViewport.new()
+	sv.size = size
+	sv.own_world_3d = true
+	sv.msaa_3d = Viewport.MSAA_4X
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = back
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.80, 0.80, 0.84)
+	e.ambient_light_energy = 0.7
+	var eye := Camera3D.new()
+	eye.name = "eye"
+	eye.environment = e
+	sv.add_child(eye)
+	var lamp := DirectionalLight3D.new()
+	lamp.rotation_degrees = Vector3(-35, 40, 0)
+	lamp.light_energy = 1.3
+	lamp.light_color = Color(1.0, 0.93, 0.82)
+	sv.add_child(lamp)
+	return sv

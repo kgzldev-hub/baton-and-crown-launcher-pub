@@ -1,0 +1,677 @@
+extends Control
+# The launcher: Play, updates, and the look of Napoleon: Total War built from the player's own copy of that game.
+# Folder: Baton and Crown.exe + .pck (this launcher) | game/ (the game) | engine/ (a copy of the exe that runs it) | update.cfg (where new versions come from)
+# Nothing of NTW is ever downloaded: game/ntw is made on this computer and never touched by an update.
+
+var home := ""
+var game := ""
+var engine := ""
+var mine := {}                      # what is installed: {version, notes, files: {path: [sha256, bytes]}}
+var cfg := ConfigFile.new()
+var busy := ""                      # "", "update", "build"
+var jobs: Array = []                # the parts of NTW still to build
+var running := {}                   # process number -> [step, log file, tries]
+var total := 0
+var ready_ := 0
+var stop_ := false
+var fails: Array = []
+var began := 0.0
+
+var title_l: Label
+var news: RichTextLabel
+var line: Label
+var bar: ProgressBar
+var play: Button
+var look_l: Label
+var look_b: Button
+var find_b: Button
+var check_b: Button
+var icon_b: Button
+var rep_b: Button
+var sheet: Panel                    # the window in which he writes what happened
+var words_: TextEdit
+var why := ""                       # how the last game ended
+var dialog: FileDialog
+
+const GOLD := Color(0.86, 0.71, 0.42)
+const PALE := Color(0.90, 0.88, 0.82)
+const DIM := Color(0.62, 0.64, 0.68)
+
+func _ready() -> void:
+	set_anchors_preset(PRESET_FULL_RECT)
+	game = home + "/game"
+	engine = home + "/engine/Baton.exe"
+	cfg.load("user://launcher.cfg")
+	mine = read(game + "/installed.json")
+	paint()
+	if FileAccess.get_file_as_string(game + "/launcher/launcher.gd") == get_script().source_code: DirAccess.copy_absolute(game + "/launcher/launcher.gd", home + "/launcher.good")
+	get_window().title = "Baton & Crown"
+	if ntw_home() == "": 
+		var f := search()
+		if f != "": keep("ntw", f)
+	refresh()
+	var ic := Image.new()
+	if ic.load_svg_from_string(FileAccess.get_file_as_string(game + "/launcher/crown.svg"), 1.0) == OK: DisplayServer.set_icon(ic)
+	OS.low_processor_usage_mode = true
+	print("launcher, version ", mine.get("version", "?"), ", ", Time.get_datetime_string_from_system())
+	var auto := OS.get_environment("BC_DO") # for tests: update, build, all
+	if auto in ["build", "all"]:
+		if auto == "all": await update()
+		build()
+	elif auto == "icon":
+		desktop()
+		get_tree().quit()
+	elif auto == "play": on_play()
+	else:
+		update()
+		var l := games() # the computer went down with the game, or the launcher was closed meanwhile
+		if not l.is_empty() and str(cfg.get_value("a", "seen", "")) != l[0]:
+			keep("seen", l[0])
+			if not "the game ended" in tail(l[0]): ask("The last game did not end normally.")
+	if OS.get_environment("BC_SHOT") != "": # a picture of the window, for tests
+		await get_tree().create_timer(2.0).timeout
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("BC_SHOT"))
+		if auto == "": get_tree().quit()
+
+func read(p: String) -> Dictionary:
+	var v = JSON.parse_string(FileAccess.get_file_as_string(p)) if FileAccess.file_exists(p) else null
+	return v if v is Dictionary else {}
+
+func keep(k: String, v) -> void:
+	cfg.set_value("a", k, v)
+	cfg.save("user://launcher.cfg")
+
+# ---------- the window ----------
+
+func words(size_: int, col: Color, heavy := false) -> LabelSettings:
+	var s := LabelSettings.new()
+	var f := SystemFont.new()
+	f.font_names = ["Palatino Linotype", "Georgia", "serif"]
+	if heavy: f.font_weight = 700
+	s.font = f
+	s.font_size = size_
+	s.font_color = col
+	return s
+
+func box(fill: Color, edge: Color, w := 1) -> StyleBoxFlat:
+	var b := StyleBoxFlat.new()
+	b.bg_color = fill
+	b.border_color = edge
+	b.set_border_width_all(w)
+	b.set_corner_radius_all(3)
+	b.set_content_margin_all(12)
+	return b
+
+func label(t: String, at_: Rect2, size_: int, col: Color, heavy := false) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.label_settings = words(size_, col, heavy)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if at_.size.y > size_ * 2 else TextServer.AUTOWRAP_OFF
+	l.position = at_.position
+	l.size = at_.size
+	add_child(l)
+	return l
+
+func button(t: String, at_: Rect2, size_: int, does: Callable, main_ := false) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.position = at_.position
+	b.size = at_.size
+	var w := words(size_, PALE, main_)
+	b.add_theme_font_override("font", w.font)
+	b.add_theme_font_size_override("font_size", size_)
+	b.add_theme_color_override("font_color", Color(0.09, 0.08, 0.06) if main_ else PALE)
+	b.add_theme_color_override("font_hover_color", Color(0.09, 0.08, 0.06) if main_ else GOLD)
+	b.add_theme_color_override("font_pressed_color", Color(0.09, 0.08, 0.06) if main_ else GOLD)
+	b.add_theme_color_override("font_disabled_color", Color(0.5, 0.5, 0.5))
+	b.add_theme_stylebox_override("normal", box(GOLD if main_ else Color(0.10, 0.14, 0.21, 0.9), Color(1.0, 0.88, 0.62) if main_ else Color(GOLD, 0.45)))
+	b.add_theme_stylebox_override("hover", box(GOLD.lightened(0.18) if main_ else Color(0.15, 0.20, 0.30, 0.95), Color(1.0, 0.92, 0.7) if main_ else GOLD))
+	b.add_theme_stylebox_override("pressed", box(GOLD.darkened(0.15) if main_ else Color(0.08, 0.11, 0.17), GOLD))
+	b.add_theme_stylebox_override("disabled", box(Color(0.13, 0.15, 0.19, 0.9), Color(0.3, 0.32, 0.36)))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.pressed.connect(does)
+	add_child(b)
+	return b
+
+func paint() -> void:
+	var under := ColorRect.new()
+	under.color = Color(0.05, 0.07, 0.11)
+	under.size = Vector2(1120, 680)
+	add_child(under)
+	var im := Image.load_from_file(game + "/map/relief.png") if FileAccess.file_exists(game + "/map/relief.png") else null
+	if im: # the land of the campaign map, dimmed
+		var w := im.get_width()
+		var h := im.get_height()
+		im = im.get_region(Rect2i(int(w * 0.10), int(h * 0.16), int(w * 0.80), int(w * 0.80 * 680.0 / 1120.0)))
+		im.convert(Image.FORMAT_L8)
+		im.resize(1120, 680, Image.INTERPOLATE_LANCZOS)
+		var t := TextureRect.new()
+		t.texture = ImageTexture.create_from_image(im)
+		t.modulate = Color(0.30, 0.40, 0.58, 0.40)
+		add_child(t)
+	title_l = label("Baton & Crown", Rect2(48, 34, 700, 70), 56, PALE, true)
+	label("The Napoleonic wars, from 1805", Rect2(52, 108, 600, 30), 19, GOLD)
+	var rule := ColorRect.new()
+	rule.color = Color(GOLD, 0.5)
+	rule.position = Vector2(48, 146)
+	rule.size = Vector2(1024, 1)
+	add_child(rule)
+	var p := Panel.new()
+	p.position = Vector2(48, 168)
+	p.size = Vector2(620, 344)
+	p.add_theme_stylebox_override("panel", box(Color(0.05, 0.07, 0.11, 0.78), Color(GOLD, 0.3)))
+	add_child(p)
+	news = RichTextLabel.new()
+	news.position = Vector2(66, 182)
+	news.size = Vector2(586, 316)
+	news.bbcode_enabled = true
+	news.add_theme_font_override("normal_font", words(17, PALE).font)
+	news.add_theme_font_override("bold_font", words(17, PALE, true).font)
+	news.add_theme_font_size_override("normal_font_size", 17)
+	news.add_theme_font_size_override("bold_font_size", 20)
+	news.add_theme_color_override("default_color", PALE)
+	add_child(news)
+	var q := Panel.new()
+	q.position = Vector2(692, 168)
+	q.size = Vector2(380, 344)
+	q.add_theme_stylebox_override("panel", box(Color(0.05, 0.07, 0.11, 0.78), Color(GOLD, 0.3)))
+	add_child(q)
+	label("Soldiers, ships and voices", Rect2(712, 182, 340, 28), 20, GOLD, true)
+	look_l = label("", Rect2(712, 216, 342, 180), 16, PALE)
+	look_b = button("", Rect2(712, 404, 342, 42), 17, on_build)
+	find_b = button("Choose the folder of Napoleon: Total War", Rect2(712, 454, 342, 42), 15, func(): dialog.popup_centered(Vector2i(900, 600)))
+	line = label("", Rect2(48, 530, 1024, 26), 16, DIM)
+	bar = ProgressBar.new()
+	bar.position = Vector2(48, 560)
+	bar.size = Vector2(1024, 8)
+	bar.show_percentage = false
+	bar.add_theme_stylebox_override("background", box(Color(0.12, 0.15, 0.2), Color(0, 0, 0, 0), 0))
+	bar.add_theme_stylebox_override("fill", box(GOLD, Color(0, 0, 0, 0), 0))
+	for k in ["background", "fill"]: bar.get_theme_stylebox(k).set_content_margin_all(0)
+	add_child(bar)
+	play = button("Play", Rect2(812, 588, 260, 64), 28, on_play, true)
+	check_b = button("Look for updates", Rect2(48, 602, 190, 42), 16, func(): update())
+	icon_b = button("Put an icon on the desktop", Rect2(250, 602, 240, 42), 16, desktop)
+	rep_b = button("Make a report", Rect2(502, 602, 170, 42), 16, func(): ask("What went wrong?"))
+	dialog = FileDialog.new()
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.use_native_dialog = true
+	dialog.title = "Choose the folder of Napoleon: Total War"
+	dialog.dir_selected.connect(chosen)
+	add_child(dialog)
+
+func pretty(t: String) -> String: # a line that begins with # is a heading
+	var o := []
+	for l in t.replace("[", "(").replace("]", ")").split("\n"): o.append("[color=#dbb56b]" + l.trim_prefix("# ") + "[/color]" if l.begins_with("# ") else l)
+	return "\n".join(o)
+
+func refresh() -> void:
+	title_l.text = "Baton & Crown"
+	news.text = "[b]Version %s[/b]\n\n%s" % [mine.get("version", "?"), pretty(str(mine.get("notes", "")))]
+	var left := todo().size()
+	var n: int = steps().size()
+	var have := ntw_home() != ""
+	var gone: Array = lacking() if have else []
+	look_b.visible = true
+	look_b.disabled = false
+	if busy == "build":
+		look_l.text = "Building from your copy of Napoleon: Total War. This happens once. You can leave the launcher open and do something else.\n\nIf you close it, it goes on from here the next time."
+		look_b.text = "Stop"
+	elif left == 0:
+		look_l.text = "Ready. The game shows the soldiers, ships, sounds and voices of your own copy of Napoleon: Total War and its mod."
+		look_b.visible = false
+	elif not have:
+		look_l.text = "Napoleon: Total War was not found on this computer.\n\nWith that game and the mod the launcher can build its soldiers, ships and voices for you. Without it you play with our own plain figures, and there are no sea battles."
+		look_b.text = "Search again"
+	elif not gone.is_empty():
+		look_l.text = "Napoleon: Total War is here, but the mod is not complete. Missing: %s%s" % [", ".join(gone.slice(0, 4)), " and %d more" % (gone.size() - 4) if gone.size() > 4 else ""]
+		look_b.text = "Search again"
+	else:
+		look_l.text = ("Napoleon: Total War and the mod were found.\n\nThe launcher can now build the soldiers, ships, sounds and voices from them. It only reads there and changes nothing. It needs about 1 GB of space." if left == n else "%d of %d parts are ready. The rest still has to be built." % [n - left, n])
+		look_b.text = "Build them now" if left == n else "Go on building"
+	find_b.visible = left > 0 and busy != "build"
+	play.disabled = busy != "" or mine.is_empty()
+	check_b.disabled = busy != ""
+	rep_b.disabled = busy != ""
+
+var said := ""
+func tell(t: String, k := -1.0) -> void:
+	line.text = t
+	bar.visible = k >= 0.0
+	bar.value = k * 100.0
+	if t != said: print("LINE ", t)
+	said = t
+
+# ---------- playing ----------
+
+func same_exe() -> bool: # the engine is a copy of this program that has no launcher beside it
+	if FileAccess.file_exists(engine):
+		var a := FileAccess.open(engine, FileAccess.READ)
+		var b := FileAccess.open(OS.get_executable_path(), FileAccess.READ)
+		if a and b and a.get_length() == b.get_length(): return true
+	DirAccess.make_dir_recursive_absolute(engine.get_base_dir())
+	return DirAccess.copy_absolute(OS.get_executable_path(), engine) == OK
+
+func on_play() -> void:
+	if busy != "": return
+	if not same_exe():
+		tell("The game could not be prepared. Is the disk full?")
+		return
+	if not todo().is_empty() and ntw_home() != "" and lacking().is_empty(): # the first time, or a new version needs some parts built anew: first that, then the game
+		await build()
+		if stop_: return
+	var plain := todo().any(func(s): return not s.get("soft", false)) # without its music the game is still whole. Old parts with a new game: men, generals and flags would be missing
+	if plain and not done().is_empty(): print("parts are out of date and could not be built: plain figures")
+	for k in ["OLD_MEN", "OLD_WORLD", "OLD_LOOK"]: # half a set of soldiers would look broken: all or nothing
+		if plain: OS.set_environment(k, "1")
+		else: OS.unset_environment(k)
+	OS.unset_environment("BC_DO")
+	DirAccess.make_dir_recursive_absolute(home + "/logs")
+	tidy()
+	var log_ := home + "/logs/game_" + Time.get_datetime_string_from_system().replace(":", "").replace("T", "_") + ".txt"
+	OS.set_environment("BC_LOGS", home + "/logs")
+	var pid := OS.create_process(engine, ["--path", game, "--log-file", log_])
+	if pid <= 0:
+		tell("The game did not start.")
+		return
+	busy = "play"
+	refresh()
+	tell("The game is running ...")
+	await get_tree().create_timer(4.0).timeout
+	get_window().mode = Window.MODE_MINIMIZED
+	var quiet := 0.0
+	while OS.is_process_running(pid):
+		await get_tree().create_timer(1.0).timeout
+		var sign_ := life()
+		if sign_ > 30.0 and quiet < 30.0: print("no sign of life from the game")
+		quiet = sign_
+	var code := OS.get_process_exit_code(pid)
+	busy = ""
+	var end := tail(log_)
+	why = "exit code %d, last sign of life %d s before the end, %s" % [code, int(quiet), "ended normally" if "the game ended" in end else "DID NOT END NORMALLY"]
+	print("game over: ", why)
+	keep("seen", log_)
+	refresh()
+	var bad := code != 0 or not "the game ended" in end
+	var faults := "== FAULT" in FileAccess.get_file_as_string(log_)
+	if not bad and not faults and not "MARKED BY THE PLAYER" in FileAccess.get_file_as_string(log_):
+		get_tree().quit()
+		return
+	get_window().mode = Window.MODE_WINDOWED
+	get_window().grab_focus()
+	tell("Version %s." % mine.get("version", "?"))
+	ask("The game stopped answering and was closed." if bad and quiet > 30.0 else "The game crashed." if bad else "There were faults in this game." if faults else "You marked something in this game.")
+	if OS.get_environment("BC_SHOT") != "":
+		await get_tree().create_timer(1.0).timeout
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("BC_SHOT"))
+		print("report ", report("a test"))
+		get_tree().quit()
+
+
+func desktop() -> void: # an ordinary Windows shortcut
+	var q := func(s: String) -> String: return "'" + s.replace("/", "\\").replace("'", "''") + "'"
+	var c: String = "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut($d+'\\Baton and Crown.lnk'); $s.TargetPath=%s; $s.WorkingDirectory=%s; $s.IconLocation=%s; $s.Save()" % [q.call(OS.get_executable_path()), q.call(home), q.call(home + "/crown.ico")]
+	var ok := OS.execute("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", c]) == 0
+	tell("There is now an icon on your desktop." if ok else "Windows did not allow the icon.")
+
+# ---------- reports ----------
+# Everything stays on this computer until the player sends the file himself.
+
+func games() -> Array: # the logs of past games, the newest first
+	var l := []
+	for f in DirAccess.get_files_at(home + "/logs"): if f.begins_with("game_") and f.ends_with(".txt"): l.append(home + "/logs/" + f)
+	l.sort()
+	l.reverse()
+	return l
+
+func tidy() -> void: # keep the last ten games and twenty pictures
+	for f in games().slice(9): DirAccess.remove_absolute(f)
+	var p := Array(DirAccess.get_files_at(home + "/logs")).filter(func(f): return f.begins_with("mark_"))
+	p.sort()
+	for f in p.slice(0, maxi(0, p.size() - 20)): DirAccess.remove_absolute(home + "/logs/" + f)
+	DirAccess.remove_absolute(home + "/logs/alive.txt")
+
+func life() -> float: # seconds since the game last said that it is alive; loading counts as alive
+	var f := home + "/logs/alive.txt"
+	return Time.get_unix_time_from_system() - float(FileAccess.get_file_as_string(f)) if FileAccess.file_exists(f) else 0.0
+
+func tail(p: String, many := 4000) -> String:
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null: return ""
+	f.seek(maxi(0, f.get_length() - many))
+	return f.get_buffer(many).get_string_from_utf8()
+
+func short(p: String) -> String: # a log that ran full: its beginning and its end
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null: return ""
+	var n := f.get_length()
+	if n < 3000000: return f.get_buffer(n).get_string_from_utf8()
+	var a := f.get_buffer(1000000).get_string_from_utf8()
+	return a + "\n\n[... %d MB left out ...]\n\n" % (n / 1048576) + tail(p, 2000000)
+
+func nameless(t: String) -> String: # the name of the Windows account is nobody's business
+	var who := OS.get_environment("USERNAME")
+	if who != "": for s in ["/", "\\", "\\\\"]: t = t.replacen("Users" + s + who, "Users" + s + "(player)")
+	return t
+
+func faults_in(t: String) -> String: # each fault once, with how often it happened
+	var n := {}
+	var l := t.split("\n")
+	for i in l.size(): if l[i].begins_with("SCRIPT ERROR") or l[i].begins_with("ERROR:") or l[i].begins_with("USER ERROR"):
+		var k := l[i].strip_edges() + ("  " + l[i + 1].strip_edges() if i + 1 < l.size() else "")
+		n[k] = n.get(k, 0) + 1
+	var ks := n.keys()
+	ks.sort_custom(func(p, q): return n[p] > n[q])
+	return "\n".join(ks.slice(0, 60).map(func(k): return "%d x  %s" % [n[k], k])) if not ks.is_empty() else "none"
+
+func ask(head: String) -> void:
+	if sheet: sheet.queue_free()
+	sheet = Panel.new()
+	sheet.size = Vector2(1120, 680)
+	sheet.add_theme_stylebox_override("panel", box(Color(0.03, 0.04, 0.07, 0.985), Color(0, 0, 0, 0), 0))
+	add_child(sheet)
+	var from := get_child_count()
+	label(head, Rect2(230, 110, 660, 44), 30, GOLD, true)
+	label("Tell in a few words what you were doing, if you like. The report is saved as one file on your desktop. Nothing is sent by itself: you give that file to whoever makes the game.", Rect2(230, 160, 660, 76), 17, PALE)
+	words_ = TextEdit.new()
+	words_.position = Vector2(230, 248)
+	words_.size = Vector2(660, 190)
+	words_.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	words_.add_theme_font_size_override("font_size", 17)
+	words_.add_theme_color_override("font_color", PALE)
+	for k in ["normal", "focus"]: words_.add_theme_stylebox_override(k, box(Color(0.09, 0.12, 0.18), Color(GOLD, 0.5)))
+	add_child(words_)
+	label("In it: the logs of the last games, pictures you took with F11, what kind of computer this is, and your saved campaign. Your Windows name is taken out of the logs.", Rect2(230, 450, 660, 50), 15, DIM)
+	button("Save the report", Rect2(230, 516, 320, 54), 21, func():
+		var p := report(words_.text)
+		shut()
+		tell("The report lies on your desktop: %s" % p.get_file() if p != "" else "The report could not be saved."), true)
+	button("Not now", Rect2(570, 516, 320, 54), 19, shut)
+	for i in range(from, get_child_count()): get_child(from).reparent(sheet, false)
+
+func shut() -> void:
+	if sheet: sheet.queue_free()
+	sheet = null
+
+func report(what: String) -> String:
+	var to := OS.get_environment("BC_REPORT") if OS.get_environment("BC_REPORT") != "" else OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP)
+	to += "/Baton and Crown report " + Time.get_datetime_string_from_system().replace("T", " ").replace(":", "").left(17) + ".zip"
+	var z := ZIPPacker.new()
+	if z.open(to) != OK: return ""
+	var put := func(n: String, b: PackedByteArray) -> void:
+		z.start_file(n)
+		z.write_file(b)
+		z.close_file()
+	var l := games().slice(0, 3)
+	var newest: String = short(l[0]) if not l.is_empty() else ""
+	var mem := OS.get_memory_info()
+	var o := "Baton & Crown report, %s\nversion %s\nend of the last game: %s\n\nWHAT HAPPENED\n%s\n\nCOMPUTER\n%s %s\n%s, %d threads, %.0f GB, %.1f GB free\n%s (%s)\nscreen %s, %d dpi\nNTW: %d of %d parts built, mod complete: %s\n\nFAULTS IN THE LAST GAME\n%s\n" % [Time.get_datetime_string_from_system(), mine.get("version", "?"), why if why != "" else "unknown to this launcher" if newest == "" or "the game ended" in tail(l[0]) else "DID NOT END NORMALLY", what if what.strip_edges() != "" else "(nothing written)",
+		OS.get_name(), OS.get_version(), OS.get_processor_name(), OS.get_processor_count(), mem.get("physical", 0) / 1073741824.0, mem.get("free", 0) / 1073741824.0, RenderingServer.get_video_adapter_name(), ", ".join(OS.get_video_adapter_driver_info()), DisplayServer.screen_get_size(), DisplayServer.screen_get_dpi(),
+		steps().size() - todo().size(), steps().size(), "yes" if ntw_home() != "" and lacking().is_empty() else "no", faults_in(newest)]
+	put.call("summary.txt", nameless(o).to_utf8_buffer())
+	for f in l: put.call(f.get_file(), nameless(short(f)).to_utf8_buffer())
+	for f in DirAccess.get_files_at(home + "/logs"):
+		if f.begins_with("mark_"): put.call(f, FileAccess.get_file_as_bytes(home + "/logs/" + f))
+		elif f.ends_with(".txt") and not f.begins_with("game_") and f != "alive.txt" and not fails.is_empty(): put.call("building/" + f, nameless(short(home + "/logs/" + f)).to_utf8_buffer())
+	for f in DirAccess.get_files_at("user://logs"): put.call("launcher/" + f, nameless(short("user://logs/" + f)).to_utf8_buffer())
+	var save := OS.get_user_data_dir().get_base_dir() + "/Baton & Crown/campaign.sav"
+	if FileAccess.file_exists(save) and FileAccess.get_file_as_bytes(save).size() < 20000000: put.call("campaign.sav", FileAccess.get_file_as_bytes(save))
+	z.close()
+	if OS.get_environment("BC_REPORT") == "": OS.shell_show_in_file_manager(to)
+	return to
+
+# ---------- updates ----------
+
+
+func source() -> String:
+	if OS.get_environment("BC_FROM") != "": return OS.get_environment("BC_FROM")
+	var c := ConfigFile.new()
+	c.load(home + "/update.cfg")
+	return str(c.get_value("update", "from", "")).trim_suffix("/")
+
+func fetch(p: String, big := false) -> PackedByteArray: # from the web, or from a folder on this computer
+	var s := source()
+	if not s.begins_with("https://"):
+		return FileAccess.get_file_as_bytes(s + "/" + p) if FileAccess.file_exists(s + "/" + p) else PackedByteArray()
+	var r := HTTPRequest.new()
+	r.timeout = 600.0 if big else 15.0
+	add_child(r)
+	var back := PackedByteArray()
+	if r.request(s + "/" + p) == OK:
+		var a: Array = await r.request_completed
+		if a[0] == HTTPRequest.RESULT_SUCCESS and a[1] == 200: back = a[3]
+	r.queue_free()
+	return back
+
+func hash_of(b: PackedByteArray) -> String:
+	var h := HashingContext.new()
+	h.start(HashingContext.HASH_SHA256)
+	if not b.is_empty(): h.update(b)
+	return h.finish().hex_encode()
+
+func proper(p: String) -> bool: # an update may only write inside the game folder, and never to what was built from NTW
+	return p != "" and not p.is_absolute_path() and not ".." in p and not ":" in p and not "\\" in p and p != "ntw" and not p.begins_with("ntw/")
+
+func update() -> void:
+	if busy != "": return
+	if source() == "":
+		tell("Version %s. This copy has no place to look for updates yet." % mine.get("version", "?"))
+		return
+	busy = "update"
+	refresh()
+	tell("Looking for a new version ...", 0.0)
+	var raw: PackedByteArray = await fetch("latest.json")
+	var v = JSON.parse_string(raw.get_string_from_utf8()) if not raw.is_empty() else null
+	if not v is Dictionary or not v.get("files") is Dictionary:
+		busy = ""
+		refresh()
+		tell("No connection to the updates. You can play the version you have.")
+		return
+	var old: Dictionary = mine.get("files", {})
+	var want := []
+	var bytes := 0
+	for p in v.files:
+		if not proper(p):
+			busy = ""
+			refresh()
+			tell("The update looks wrong and was not used.")
+			return
+		if old.get(p, ["", 0])[0] != v.files[p][0] or not FileAccess.file_exists(game + "/" + p):
+			want.append(p)
+			bytes += int(v.files[p][1])
+	var gone := old.keys().filter(func(p): return not v.files.has(p) and proper(p))
+	if want.is_empty() and gone.is_empty() and mine.get("version", "") == v.version:
+		busy = ""
+		refresh()
+		tell("Version %s. You have the newest one." % v.version)
+		return
+	# everything is fetched and checked first; only then is anything changed
+	var hold := home + "/update"
+	DirAccess.make_dir_recursive_absolute(hold)
+	var got := 0
+	for p in want:
+		tell("Getting version %s: %.1f of %.1f MB" % [v.version, got / 1048576.0, bytes / 1048576.0], float(got) / maxf(1.0, bytes))
+		await get_tree().process_frame
+		var sum: String = v.files[p][0]
+		if not (FileAccess.file_exists(hold + "/" + sum) and hash_of(FileAccess.get_file_as_bytes(hold + "/" + sum)) == sum):
+			var b: PackedByteArray = await fetch("files/" + sum, true)
+			var good := hash_of(b) == sum
+			if good:
+				var f := FileAccess.open(hold + "/" + sum, FileAccess.WRITE)
+				good = f != null and f.store_buffer(b)
+				if f: f.close()
+			if not good:
+				busy = ""
+				refresh()
+				tell("The update broke off. Nothing was changed; try again later.")
+				return
+		got += int(v.files[p][1])
+	tell("Putting version %s in place ..." % v.version, 1.0)
+	await get_tree().process_frame
+	for p in want:
+		var to: String = game + "/" + p
+		DirAccess.make_dir_recursive_absolute(to.get_base_dir())
+		if DirAccess.copy_absolute(hold + "/" + v.files[p][0], to) != OK:
+			busy = ""
+			refresh()
+			tell("%s could not be written. Close the game and try again." % p)
+			return
+	for p in gone: DirAccess.remove_absolute(game + "/" + p)
+	for f in DirAccess.get_files_at(hold): DirAccess.remove_absolute(hold + "/" + f)
+	DirAccess.remove_absolute(hold)
+	mine = v
+	var o := FileAccess.open(game + "/installed.json", FileAccess.WRITE)
+	o.store_string(JSON.stringify(v))
+	o.close()
+	busy = ""
+	refresh()
+	tell("Version %s is ready." % v.version)
+	if "launcher/launcher.gd" in want and not old.is_empty() and OS.get_environment("BC_DO") == "": # the launcher itself is new
+		OS.create_process(OS.get_executable_path(), [])
+		get_tree().quit()
+
+# ---------- Napoleon: Total War ----------
+
+func ntw_home() -> String:
+	var p: String = OS.get_environment("BC_NTW") if OS.get_environment("BC_NTW") != "" else str(cfg.get_value("a", "ntw", ""))
+	return p if p != "" and FileAccess.file_exists(p + "/data/data.pack") else ""
+
+func search() -> String: # where Steam keeps its games
+	var roots := []
+	for key in ["HKCU\\Software\\Valve\\Steam", "HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam"]:
+		var o := []
+		OS.execute("reg", ["query", key, "/v", "SteamPath" if key.begins_with("HKCU") else "InstallPath"], o)
+		for l in str(o[0] if not o.is_empty() else "").split("\n"):
+			if "REG_SZ" in l: roots.append(l.get_slice("REG_SZ", 1).strip_edges().replace("\\", "/"))
+	for r in roots.duplicate():
+		var r_ := RegEx.create_from_string("\"path\"\\s+\"([^\"]+)\"")
+		for m in r_.search_all(FileAccess.get_file_as_string(r + "/steamapps/libraryfolders.vdf") if FileAccess.file_exists(r + "/steamapps/libraryfolders.vdf") else ""): roots.append(m.get_string(1).replace("\\\\", "/"))
+	for d in "CDEFGH": for s in [":/Steam", ":/SteamLibrary", ":/Games/Steam", ":/Program Files (x86)/Steam"]: roots.append(d + s)
+	for r in roots:
+		var p: String = r + "/steamapps/common/Napoleon Total War"
+		if FileAccess.file_exists(p + "/data/data.pack"): return p
+	return ""
+
+func chosen(p: String) -> void:
+	p = p.replace("\\", "/").trim_suffix("/").trim_suffix("/data")
+	if FileAccess.file_exists(p + "/data/data.pack"):
+		keep("ntw", p)
+		tell("Found it.")
+	else: tell("That folder does not hold Napoleon: Total War. It should contain a folder called data.")
+	refresh()
+
+func plan() -> Dictionary: return read(game + "/tools/ntw/steps.json")
+func steps() -> Array: return plan().get("steps", [])
+func lacking() -> Array: return plan().get("packs", []).filter(func(p): return not FileAccess.file_exists(ntw_home() + "/data/" + p + ".pack"))
+func done() -> Dictionary: return read(game + "/ntw/built.json")
+
+func todo() -> Array: # parts that were never built, or whose recipe has changed since
+	var d := done()
+	return steps().filter(func(s): return int(d.get(s.n, 0)) != int(s.v))
+
+func whole() -> bool: # every part has been built at least once
+	var d := done()
+	return not steps().is_empty() and steps().all(func(s): return d.has(s.n))
+
+func on_build() -> void:
+	if busy == "build":
+		stop_ = true
+		for pid in running: OS.kill(pid)
+		return
+	if ntw_home() == "" or not lacking().is_empty():
+		var f := search()
+		if f != "": keep("ntw", f)
+		refresh()
+		if ntw_home() == "" : tell("Still not found. Choose its folder with the button below.")
+		return
+	build()
+
+func build() -> void:
+	if busy != "" or ntw_home() == "" or not lacking().is_empty(): return
+	if not same_exe():
+		tell("The builder could not be prepared. Is the disk full?")
+		return
+	busy = "build"
+	stop_ = false
+	fails = []
+	began = Time.get_unix_time_from_system()
+	DirAccess.make_dir_recursive_absolute(game + "/ntw/snd")
+	DirAccess.make_dir_recursive_absolute(home + "/logs")
+	var need := todo()
+	if need.any(func(s): return int(s.stage) == 2 or s.n == "faces"): # new soldiers: their faces and cards again as well
+		need = steps().filter(func(s): return s in need or int(s.stage) > 2)
+	jobs = need.map(func(s): return [s, 0])
+	total = steps().size()
+	ready_ = total - jobs.size()
+	refresh()
+	# as many at once as this computer carries: a third of its cores, two and a half GB of free memory for each
+	var room := maxi(1, int(OS.get_memory_info().get("free", 4294967296) / 2684354560.0))
+	var most := clampi(mini(OS.get_processor_count() / 3, room), 1, 8)
+	print("building ", jobs.size(), " parts, ", most, " at once")
+	while (not jobs.is_empty() or not running.is_empty()) and not stop_:
+		for pid in running.keys():
+			var r: Array = running[pid]
+			if OS.is_process_running(pid):
+				if Time.get_unix_time_from_system() - r[3] > 1500.0: OS.kill(pid) # stuck
+				continue
+			running.erase(pid)
+			finish(r)
+		var stage := 99
+		if not fails.is_empty(): jobs = jobs.filter(func(j): return int(j[0].stage) < 3) # no cards of soldiers who are not there
+		for j in jobs: stage = mini(stage, int(j[0].stage))
+		for r in running.values(): stage = mini(stage, int(r[0].stage))
+		for j in jobs.duplicate():
+			if running.size() >= most or int(j[0].stage) != stage: continue
+			jobs.erase(j)
+			start(j)
+		var names := running.values().map(func(r): return r[0].n)
+		tell("Building: %s" % ", ".join(names), float(ready_) / total)
+		await get_tree().create_timer(0.4).timeout
+	for pid in running: OS.kill(pid)
+	running = {}
+	busy = ""
+	refresh()
+	print("took ", int(Time.get_unix_time_from_system() - began), " s, failed ", fails)
+	if stop_: tell("Stopped. It goes on from here when you like.")
+	elif not fails.is_empty(): tell("These parts did not work: %s. The folder logs tells why." % ", ".join(fails))
+	else: tell("Everything is ready. Press Play.")
+	if OS.get_environment("BC_DO") not in ["", "play"]: get_tree().quit()
+
+func start(j: Array) -> void:
+	var s: Dictionary = j[0]
+	var log_: String = home + "/logs/" + str(s.n).replace(" ", "_").replace(",", "") + ".txt"
+	OS.set_environment("NTW_HOME", ntw_home() + "/data/")
+	OS.unset_environment("NTW_OUT")
+	var a := []
+	if s.run[0] == "cards": # the game itself takes these pictures, in a small window
+		OS.set_environment("KIND", "mock")
+		OS.set_environment("MOCK", "res://tools/ntw/cards.gd")
+		a = ["--path", game, "--log-file", log_, "--audio-driver", "Dummy", "--windowed", "--resolution", "480x270", "--", "--shot=" + home + "/logs/"]
+	else: a = ["--headless", "--path", game, "--log-file", log_, "--script", "tools/ntw/" + s.run[0], "--"] + s.run.slice(1)
+	var pid := OS.create_process(engine, a)
+	OS.unset_environment("KIND")
+	OS.unset_environment("MOCK")
+	if pid > 0: running[pid] = [s, log_, j[1], Time.get_unix_time_from_system()]
+	else: fails.append(s.n)
+
+func finish(r: Array) -> void:
+	var s: Dictionary = r[0]
+	var log_ := FileAccess.get_file_as_string(r[1])
+	var good: bool = log_ != "" and not "SCRIPT ERROR" in log_ and ("\nfinished" in log_ or s.run[0] == "cards")
+	for f in s.gives: good = good and FileAccess.file_exists(game + "/ntw/" + f)
+	if good:
+		var d := done()
+		d[s.n] = int(s.v)
+		var o := FileAccess.open(game + "/ntw/built.json", FileAccess.WRITE)
+		o.store_string(JSON.stringify(d))
+		o.close()
+		ready_ += 1
+		print("done ", s.n, " at ", int(Time.get_unix_time_from_system() - began), " s")
+	elif r[2] == 0: jobs.append([s, 1]) # once more
+	else: fails.append(s.n)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		print("the window was closed")
+		for pid in running: OS.kill(pid)

@@ -1,0 +1,338 @@
+class_name Helm
+extends Control
+# The admiral's side of a sea battle: choosing ships, orders, cards, wind, clock. sea.gd is the battle
+
+var main
+var sea: Sea
+var chosen: Array = []
+var cards := {}                      # where each card was drawn
+var btn := {}
+var row: HBoxContainer
+var top: HBoxContainer
+var speed_was := 1.0
+var note := ""
+var tips := {}
+const CARD := Vector2(104, 132)
+const BUTTONS := [["round", "shot_normal", "Round (1)", "Round shot for the hull"], ["chain", "shot_chain", "Chain (2)", "Chain shot for masts and sails, at up to 330 m"], ["grape", "shot_grape", "Grape (3)", "Grape for the men on deck, at up to 190 m"], [],
+	["furl", "manouever_sail_state_furled", "Furl (4)", "Take in all sail and stop"], ["half", "manouever_sail_state_battle", "Battle (5)", "Topsails only, as ships fought"], ["full", "manouever_sail_state_full", "Full (6)", "Every sail she has"], [],
+	["hold", "fire_at_will", "Fire (F)", "Fire when the guns bear, or hold fire for a closer broadside"], ["near", "broadside", "Close in (C)", "Fight at pistol shot instead of 120 metres"], ["board", "board", "Board (B)", "Lay her alongside the enemy she fights and board"], ["line", "group_forms_naval", "In line (L)", "The chosen ships follow the first one in her wake"], ["free", "inspire_unit", "Captain (G)", "The captain chooses his own enemy and course"], ["quit", "withdraw", "Retire (X)", "Break off and make sail away from the enemy"]]
+
+func _init(m, s: Sea) -> void:
+	main = m
+	sea = s
+	set_anchors_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	add_child(row)
+	for q in BUTTONS:
+		if q.is_empty():
+			var c := Control.new()
+			c.custom_minimum_size.x = 14
+			row.add_child(c)
+			continue
+		var b := Button.new()
+		b.focus_mode = FOCUS_NONE
+		b.text = q[2]
+		b.tooltip_text = q[3]
+		if Gilt.has() and Gilt.part(q[1], "u_sea"):
+			Gilt.round_button(b, q[1])
+			b.set_meta("sheet", "u_sea")
+			Gilt.dress(b, false)
+			b.custom_minimum_size = Vector2(70, 70)
+		b.pressed.connect(func(): command(q[0]))
+		btn[q[0]] = b
+		row.add_child(b)
+	top = HBoxContainer.new()
+	add_child(top)
+	for q in [["-", "slow"], ["Pause (P)", "pause"], ["+", "fast"], ["Menu", "menu"]]:
+		var b: Button = main.button(q[0], func(): command(q[1]))
+		btn[q[1]] = b
+		top.add_child(b)
+
+func mine() -> Array: return sea.ships.filter(func(s): return s.side == 0 and s.state != "gone")
+func live() -> Array: return chosen.filter(func(s): return s.state == "fights")
+
+func command(k: String) -> void:
+	var l := live()
+	if main.sounds.speech and not l.is_empty() and Speech.SEA.has(k): main.sounds.speech.captain(l[0], k)
+	match k:
+		"pause": main.speed = 0.0 if main.speed > 0.0 else speed_was
+		"fast", "slow":
+			var st := [0.5, 1.0, 2.0, 4.0, 8.0]
+			var i := clampi(st.find(speed_was) + (1 if k == "fast" else -1), 0, 4)
+			speed_was = st[i]
+			if main.speed > 0.0: main.speed = speed_was
+		"menu": main.sea_menu()
+		"round", "chain", "grape": for s in l:
+			if s.shot != k: s.load = [s.load[0] * 0.6, s.load[1] * 0.6] # the charge must be drawn
+			s.shot = k
+		"furl", "half", "full":
+			for s in l: s.want_set = {"furl": 0, "half": 1, "full": 2}[k]
+			if not l.is_empty(): sea.hear.call("furl" if k != "full" else "unfurl", l[0].at, 1.0)
+		"hold":
+			var on: bool = not l.is_empty() and not l[0].hold
+			for s in l: s.hold = on
+		"near":
+			var close: bool = not l.is_empty() and l[0].near > 60.0
+			for s in l: s.near = 38.0 if close else 120.0
+		"board":
+			var on: bool = l.any(func(s): return not s.board)
+			for s in l:
+				s.board = on
+				if on and s.foe == null: s.foe = sea.pick(s)
+				s.lead = null
+		"line":
+			l.sort_custom(func(a, b): return a.at.dot(Sea.dir(l[0].yaw)) > b.at.dot(Sea.dir(l[0].yaw)))
+			for i in l.size():
+				l[i].lead = l[i - 1] if i > 0 else null
+				if i > 0:
+					l[i].to = null
+					l[i].foe = null
+					l[i].free = false
+		"free":
+			var on: bool = l.any(func(s): return not s.free)
+			for s in l:
+				s.free = on
+				if on: s.lead = null
+		"quit": for s in l:
+			s.state = "flees"
+			s.want_set = 2
+			s.board = false
+	fresh()
+
+func fresh() -> void:
+	var l := live()
+	var s = l[0] if not l.is_empty() else null
+	for k in btn:
+		var b: Button = btn[k]
+		if k in ["pause", "fast", "slow", "menu"]: continue
+		b.disabled = s == null
+		if s == null or not b.has_meta("pic"): 
+			if b.has_meta("pic"): dress(b, false)
+			continue
+		dress(b, {"round": s.shot == "round", "chain": s.shot == "chain", "grape": s.shot == "grape", "furl": s.want_set == 0, "half": s.want_set == 1, "full": s.want_set == 2, "hold": not s.hold, "near": s.near < 60.0, "board": s.board, "line": s.lead != null, "free": s.free, "quit": false}[k])
+
+func dress(b: Button, on: bool) -> void: Gilt.dress(b, on)
+
+func at_px(px: Vector2) -> Variant: # which ship lies under the pointer
+	var best = null
+	var bd := 1e9
+	for s in sea.ships:
+		if s.state == "gone": continue
+		var c: Vector3 = Vector3(s.at.x, 14.0, s.at.y)
+		if main.cam.is_position_behind(c): continue
+		var p: Vector2 = main.cam.unproject_position(c)
+		var q: Vector2 = main.cam.unproject_position(c + main.cam.global_basis.x * s.half)
+		var r := maxf(34.0, p.distance_to(q))
+		var d := px.distance_to(p)
+		if d < r and d < bd:
+			bd = d
+			best = s
+	return best
+
+func on_water(px: Vector2) -> Variant:
+	var o: Vector3 = main.cam.project_ray_origin(px)
+	var d: Vector3 = main.cam.project_ray_normal(px)
+	if d.y > -0.01: return null
+	var p := o - d * (o.y / d.y)
+	return Vector2(p.x, p.z).limit_length(2400.0)
+
+func input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.physical_keycode:
+			KEY_1: command("round")
+			KEY_2: command("chain")
+			KEY_3: command("grape")
+			KEY_4: command("furl")
+			KEY_5: command("half")
+			KEY_6: command("full")
+			KEY_F: command("hold")
+			KEY_C: command("near")
+			KEY_B: command("board")
+			KEY_L: command("line")
+			KEY_G: command("free")
+			KEY_X: command("quit")
+			KEY_P, KEY_SPACE: command("pause")
+			KEY_EQUAL, KEY_KP_ADD: command("fast")
+			KEY_MINUS, KEY_KP_SUBTRACT: command("slow")
+			KEY_A: if e.ctrl_pressed: chosen = mine()
+		fresh()
+	elif e is InputEventMouseButton and e.pressed:
+		match e.button_index:
+			MOUSE_BUTTON_WHEEL_UP: main.zoom(0.88, e.position)
+			MOUSE_BUTTON_WHEEL_DOWN: main.zoom(1.14, e.position)
+			MOUSE_BUTTON_LEFT:
+				var s = null
+				for q in cards: if cards[q].has_point(e.position): s = sea.ships[q]
+				var from_card: bool = s != null
+				if s == null: s = at_px(e.position)
+				if s != null and s.side == 0:
+					if main.sounds.speech: main.sounds.speech.captain(s, "pick")
+					if e.shift_pressed or e.ctrl_pressed:
+						if s in chosen: chosen.erase(s)
+						else: chosen.append(s)
+					else: chosen = [s]
+					if from_card and e.double_click: main.look = s.at
+				elif s == null and not e.shift_pressed: chosen = []
+				fresh()
+			MOUSE_BUTTON_RIGHT:
+				var s = at_px(e.position)
+				var p = on_water(e.position)
+				var l := live()
+				if main.sounds.speech and not l.is_empty() and (p != null or s != null and s.side == 1): main.sounds.speech.captain(l[0], "foe" if s != null and s.side == 1 else "move")
+				if s != null and s.side == 1:
+					for q in l:
+						q.foe = s
+						q.to = null
+						q.lead = null
+						q.free = false
+						if q.want_set == 0: q.want_set = 1
+				elif p != null:
+					var lead = l[0] if not l.is_empty() else null
+					for i in l.size():
+						if l[i].lead != null and l[i].lead in l: continue # follows anyway
+						l[i].to = p + (l[i].at - lead.at).limit_length(300.0)
+						l[i].foe = null
+						l[i].lead = null
+						l[i].free = false
+						l[i].board = false
+						if l[i].want_set == 0: l[i].want_set = 2
+				fresh()
+	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+		main.yaw -= e.relative.x * 0.005
+		main.pitch = clampf(main.pitch - e.relative.y * 0.004, -1.4, 0.12)
+
+func words(t: String, at: Vector2, size_: int, col: Color, mid := false) -> void:
+	var f := Paper.serif()
+	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_).x
+	if mid: at.x -= w * 0.5
+	draw_string_outline(f, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_, 5, Color(0, 0, 0, 0.75))
+	draw_string(f, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_, col)
+
+func gauge(r: Rect2, k: float, col: Color) -> void:
+	draw_rect(r.grow(1), Color(0, 0, 0, 0.75))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(k, 0, 1), r.size.y)), col)
+
+const HULL := Color(0.78, 0.60, 0.36)
+const CLOTH := Color(0.88, 0.86, 0.78)
+const MEN := Color(0.78, 0.28, 0.24)
+const GUNS := Color(0.45, 0.62, 0.80)
+
+func _draw() -> void:
+	var S := size
+	# orders on the water
+	for s in live():
+		var a := px(s.at)
+		var to = s.to if s.to != null else s.foe.at if s.foe != null else null
+		if to != null and a != Vector2.INF:
+			var b := px(to)
+			if b != Vector2.INF:
+				draw_dashed_line(a, b, Color(0.95, 0.35, 0.28, 0.75) if s.foe != null else Color(0.75, 0.88, 1.0, 0.75), 2.0, 9.0)
+				draw_circle(b, 5.0, Color(0.95, 0.35, 0.28) if s.foe != null else Color(0.75, 0.88, 1.0))
+		if live().size() == 1: for port in 2: # where her guns reach
+			var pts := PackedVector2Array()
+			var far: float = minf(Sea.REACH[s.shot], 420.0)
+			var ok := true
+			for q in 9:
+				var w: float = s.yaw + (PI / 2 if port == 0 else -PI / 2) + deg_to_rad(-30.0 + q * 7.5)
+				var p := px(s.at + Sea.dir(w) * far)
+				ok = ok and p != Vector2.INF
+				pts.append(p)
+			for q in [0.8, -0.8]:
+				var p := px(s.at + Sea.dir(s.yaw) * s.half * (q if port == 1 else -q))
+				ok = ok and p != Vector2.INF
+				pts.append(p)
+			if ok and not Geometry2D.triangulate_polygon(pts).is_empty(): draw_colored_polygon(pts, Color(1.0, 0.86, 0.5, 0.05 + 0.09 * s.load[port]))
+	# names over the ships
+	for s in sea.ships:
+		if s.state == "gone": continue
+		var c := Vector3(s.at.x, s.deck * 1.0 + 46.0 - s.sink, s.at.y)
+		if main.cam.is_position_behind(c): continue
+		var p: Vector2 = main.cam.unproject_position(c)
+		var near_: float = main.cam.global_position.distance_to(c)
+		if near_ > 1700.0 and not s in chosen: continue
+		var col := Color(0.80, 0.90, 1.0) if s.side == 0 else Color(1.0, 0.80, 0.74)
+		if s in chosen: col = Color(1.0, 0.88, 0.45)
+		words(s.n + {"struck": ", struck", "flees": ", retiring", "sinks": ", sinking"}.get(s.state, ""), p, 15, col if s.state == "fights" else Color(0.75, 0.75, 0.72), true)
+		if s.state == "fights":
+			gauge(Rect2(p.x - 32, p.y + 6, 64, 4), s.hull / s.hull0, HULL)
+			gauge(Rect2(p.x - 32, p.y + 12, 64, 3), float(s.men) / s.men0, MEN)
+	# the panel along the bottom
+	var l := mine()
+	var y := S.y - CARD.y - 14.0
+	var w := minf(CARD.x + 6.0, (S.x - 40.0) / maxf(1.0, l.size()))
+	var x := (S.x - w * l.size()) * 0.5
+	var floor_ := Rect2(x - 12, y - 10, w * l.size() + 18, CARD.y + 18)
+	draw_rect(floor_, Paper.GLASS)
+	draw_rect(floor_, Color(Paper.GOLD, 0.85), false, 1.0)
+	cards = {}
+	for s in l:
+		var r := Rect2(x, y, w - 6.0, CARD.y)
+		cards[sea.ships.find(s)] = r
+		var on: bool = s in chosen
+		draw_rect(r, Color(0.24, 0.08, 0.07, 0.95) if on else Data.NATION[s.nat].side.darkened(0.80))
+		draw_rect(r, Gilt.GOLD.lightened(0.35) if on else Color(Gilt.GOLD, 0.45), false, 2.0 if on else 1.0)
+		var pic := Gilt.part("%s_%s" % [s.nat, s.kind], "u_sea") if Gilt.has() else null
+		if pic: draw_texture_rect(pic, Rect2(r.position + Vector2(5, 5), Vector2(46, 62)), false, Color.WHITE if s.state == "fights" else Color(0.4, 0.4, 0.4))
+		var g := r.position + Vector2(57, 10)
+		var gw := r.size.x - 64.0
+		if gw > 16.0:
+			gauge(Rect2(g, Vector2(gw, 6)), s.hull / s.hull0, HULL)
+			gauge(Rect2(g + Vector2(0, 13), Vector2(gw, 6)), sea.masts(s), CLOTH)
+			gauge(Rect2(g + Vector2(0, 26), Vector2(gw, 6)), float(s.men) / s.men0, MEN)
+			for port in 2: gauge(Rect2(g + Vector2(port * (gw * 0.5 + 1), 41), Vector2(gw * 0.5 - 2, 5)), s.load[port], GUNS if s.load[port] < 1.0 else Color(0.6, 0.9, 0.6))
+			words(str(s.men), g + Vector2(0, 62), 12, Gilt.DIM)
+		var name_: String = s.n
+		while name_.length() > 3 and Paper.serif().get_string_size(name_, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > r.size.x - 8: name_ = name_.left(-1)
+		words(name_, r.position + Vector2(r.size.x * 0.5, 84), 13, Gilt.TEXT, true)
+		var st := "" 
+		if s.state != "fights": st = {"struck": "Struck", "flees": "Retiring", "sinks": "Sinking"}.get(s.state, "")
+		elif s.fire > 0.1: st = "On fire!"
+		elif s.grip != null: st = "Boarding"
+		elif s.nerve < 0.35: st = "Wavering"
+		elif s.foe != null: st = "Engaging"
+		elif s.lead != null: st = "In line"
+		else: st = "%d guns" % s.k.g
+		words(st, r.position + Vector2(r.size.x * 0.5, 102), 12, Color(0.95, 0.5, 0.35) if st in ["On fire!", "Wavering", "Struck", "Sinking"] else Gilt.DIM, true)
+		words("%.0f kn" % (s.way * 1.944), r.position + Vector2(r.size.x * 0.5, 120), 12, Gilt.DIM, true)
+		x += w
+	row.position = Vector2((S.x - row.size.x) * 0.5, y - 92.0)
+	row.visible = not live().is_empty()
+	# wind rose and clock
+	var m := Vector2(S.x - 92, 100)
+	draw_circle(m, 62, Paper.GLASS)
+	draw_arc(m, 62, 0, TAU, 48, Gilt.GOLD, 2.0, true)
+	var turn := func(v: Vector2) -> Vector2: # as the camera looks
+		var f := Sea.dir(main.yaw)
+		return Vector2(-v.dot(Vector2(f.y, -f.x)), -v.dot(f))
+	for q in [["N", Vector2(0, 1)], ["E", Vector2(-1, 0)], ["S", Vector2(0, -1)], ["W", Vector2(1, 0)]]: words(q[0], m + turn.call(q[1]) * 50.0 + Vector2(0, 5), 13, Gilt.DIM, true)
+	var b: Vector2 = turn.call(sea.wind)
+	draw_line(m - b * 34.0, m + b * 30.0, Color(0.85, 0.93, 1.0), 4.0, true)
+	draw_colored_polygon(PackedVector2Array([m + b * 42.0, m + b * 24.0 + b.orthogonal() * 10.0, m + b * 24.0 - b.orthogonal() * 10.0]), Color(0.85, 0.93, 1.0))
+	words("Wind: " + ("light airs" if sea.blow < 0.7 else "fresh breeze" if sea.blow < 1.2 else "half a gale"), Vector2(m.x, 182), 14, Gilt.TEXT, true)
+	words("%02d:%02d   %s" % [int(sea.now) / 60, int(sea.now) % 60, "paused" if main.speed == 0.0 else "x%s" % str(main.speed)], Vector2(m.x, 202), 14, Gilt.TEXT, true)
+	top.position = Vector2(S.x - top.size.x - 14, 212)
+	# what happened
+	var n := 0
+	for q in sea.said:
+		if sea.now - q[0] > 45.0 or n > 7: break
+		words(q[1], Vector2(20, 40 + n * 24), 17, Color(0.70, 0.92, 0.66, clampf((45.0 - sea.now + q[0]) / 8.0, 0, 1)) if q[2] == 0 else Color(1.0, 0.62, 0.52, clampf((45.0 - sea.now + q[0]) / 8.0, 0, 1)))
+		n += 1
+	# both fleets weighed
+	var sum := [0.0, 0.0]
+	var cnt := [0, 0]
+	for s in sea.ships: if s.state == "fights":
+		sum[s.side] += s.k.g * (0.3 + 0.7 * s.nerve)
+		cnt[s.side] += 1
+	var share: float = sum[0] / maxf(1.0, sum[0] + sum[1])
+	var br := Rect2(S.x * 0.5 - 170, 18, 340, 10)
+	draw_rect(br.grow(3), Color(0.03, 0.05, 0.08, 0.8))
+	draw_rect(br, Color(0.70, 0.25, 0.22))
+	draw_rect(Rect2(br.position, Vector2(br.size.x * share, br.size.y)), Color(0.30, 0.48, 0.75))
+	words("%d ship%s" % [cnt[0], "" if cnt[0] == 1 else "s"], Vector2(br.position.x - 74, 28), 15, Color(0.8, 0.9, 1.0))
+	words("%d ship%s" % [cnt[1], "" if cnt[1] == 1 else "s"], Vector2(br.end.x + 14, 28), 15, Color(1.0, 0.8, 0.74))
+
+func px(p: Vector2) -> Vector2:
+	var c := Vector3(p.x, 0.5, p.y)
+	return Vector2.INF if main.cam.is_position_behind(c) else main.cam.unproject_position(c)

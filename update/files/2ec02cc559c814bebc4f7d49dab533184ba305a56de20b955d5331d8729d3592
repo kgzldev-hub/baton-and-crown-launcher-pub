@@ -1,0 +1,19 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled, cull_disabled;
+global uniform float game_time;
+uniform float pace = 0.0;
+uniform sampler2D cloth : source_color, filter_linear_mipmap;
+varying float is_cloth;
+varying vec2 at;
+varying vec3 tint;
+void vertex() {
+	if (UV.x > 4.5) {
+		float k = -VERTEX.x / 1.35;
+		VERTEX.z += sin(game_time * 5.0 - k * 6.0 + MODEL_MATRIX[3].x) * 0.16 * k;
+		VERTEX.y -= k * k * 0.18 + sin(game_time * 3.1 + k * 4.0) * 0.04 * k;
+		NORMAL = normalize(vec3(cos(game_time * 5.0 - k * 6.0) * 0.6, 0.2, 1.0));
+	}
+	is_cloth = UV.x > 4.5 ? 1.0 : 0.0; at = vec2(UV.x - 5.0, 1.0 - UV.y);
+	tint = pow(COLOR.rgb, vec3(2.0));
+}
+void fragment() { ALBEDO = is_cloth > 0.5 ? pow(texture(cloth, at).rgb, vec3(1.15)) * 0.62 * (0.9 + 0.1 * sin(at.y * 40.0 + at.x * 9.0)) : tint; ROUGHNESS = 1.0; }

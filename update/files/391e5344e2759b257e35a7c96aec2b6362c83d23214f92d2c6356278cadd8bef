@@ -1,0 +1,25 @@
+extends RefCounted
+# The generals of the battlefield and the officers who ride with them (since v0.049). Read by build.gd ("suites").
+# The mod has a staff for nearly every nation, and men of their own for the best known generals
+
+const STAFF := { # nation -> the mod's recipe. The rider who leads it ("officer") is the general of whom we have no likeness
+	"fr": "france_1799_1807_gen_staff_090_0_0124", "at": "austriacav_gen_generals_staff", "gb": "britain2_gen_generals_staff", "ru": "russia_gen_generals_staff",
+	"pr": "prussia_gen_generals_staff", "es": "spain_gen_generals_staff", "tr": "ottomans_gen_generals_bodyguard", "it": "kingdom_italy_gen_generals_staff",
+	"na": "naples_gen_generals_staff", "ch": "swiss_gen_generals_staff", "pa": "papal_states_gen_generals_staff", "sd": "sardinia_gen_generals_staff",
+	"pt": "portugal_gen_generals_staff", "sa": "saxony_gen_generals_staff", "ba": "nederlandcav18061811_gen_generals_staff", "bv": "bavariagen_gen_general_staff",
+	"wu": "wurtembergcav_2_gen_general_staff", "dk": "denmark_gen_generals_staff", "se": "sweden_gen_generals_staff"}
+
+const MEN := { # his name in the game (without accents) -> recipe
+	"davout": "francegeneral18051815_gen_marechal_davout", "ney": "francegeneral18051815_gen_marechal_ney", "soult": "francegeneral18051815_gen_marechal_soult",
+	"lannes": "france_1799_1807_gen_staff_094_7_0128", "massena": "france_1799_1807_gen_staff_091_3_0125", "marmont": "france_1799_1807_gen_staff_098_3_0133",
+	"murat": "france_gen_staff_097_4_0132", "napoleon": "francegeneral18051815_gen_late_napoleon",
+	"charles": "austriacav_gen_archduke_charles", "kienmayer": "austriacav_gen_jozsef_alvinczi", "mack": "austrian_alliance_gen_johann_beaulieu", "schwarzenberg": "austriacav_gen_karl_schwarzenberg",
+	"kutuzov": "russia_gen_mikhail_kutuzov_cdda5998", "bennigsen": "russia_gen_count_von_bennigsen_cf97f50a", "blucher": "prussia_gen_gerhard_blucher_c0437268",
+	"moore": "britain2_gen_sir_john_moore_c48facc4", "wellesley": "britain2_gen_duke_of_wellington_c7bde3a2", "castanos": "spain_gen_castanos_c7e004e7"}
+
+static func table(units: Dictionary, saddles: Dictionary) -> void:
+	for n in STAFF:
+		units[n + "_aide"] = [STAFF[n], "euro_cavalrysabre"]
+		units["gen_" + n] = [STAFF[n] + ".officer", "euro_cavalrysabre"]
+	for n in MEN: units["gen_" + n] = [MEN[n] + ".officer", "euro_cavalrysabre"]
+	for k in units: if k.ends_with("_aide") or k.begins_with("gen_"): saddles[k] = "covered"

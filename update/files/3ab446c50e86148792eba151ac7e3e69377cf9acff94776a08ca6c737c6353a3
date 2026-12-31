@@ -1,0 +1,139 @@
+class_name Grove
+extends Node3D
+# The trees of the campaign map. They are grown square by square where the player looks, on worker threads,
+# near the camera as real trees, further off as flat pictures of the same trees in the same places.
+
+const S := 120.0                    # one square of land
+static var NEAR := 200.0                 # up to here they are real
+const FAR := 780.0
+const KINDS := 4
+
+var c                               # the Campaign
+var roads := {}                     # kilometres a road runs through: nothing grows there
+var plots := {}                     # square -> [Node3D]
+var jobs := {}                      # square -> [task, result]
+var near_mesh := []
+var far_mesh := []
+var near_mat: Material
+var far_mat := []
+
+func _init(camp) -> void:
+	c = camp
+	near_mat = Fields.paint("tree", ["leaves", "bark"])
+	var o: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://ntw/w_trees.json"))
+	for k in KINDS:
+		near_mesh.append(Fields.tree(k, 5, 18))
+		var q := QuadMesh.new()
+		var tall: float = Fields.SHAPE[k][0] * 1.08
+		var cells: Array = o[Fields.KINDS[k]].Billboards
+		q.size = Vector2(tall * cells[0][2] / cells[0][3], tall)
+		q.center_offset = Vector3(0, tall * 0.47, 0)
+		far_mesh.append(q)
+		var m := Fields.paint("far_tree", ["far"])
+		var list := PackedVector4Array()
+		for x in cells: list.append(Vector4(x[0], x[1], x[2], x[3]))
+		m.set_shader_parameter("cells", list)
+		far_mat.append(m)
+
+func show_at(at: Vector2, dist: float, wait := false) -> void: # called every picture
+	visible = dist < 620.0
+	if not visible: return
+	for q in jobs.keys():
+		if wait: WorkerThreadPool.wait_for_task_completion(jobs[q][0])
+		elif not WorkerThreadPool.is_task_completed(jobs[q][0]): continue
+		else: WorkerThreadPool.wait_for_task_completion(jobs[q][0])
+		stand(q, jobs[q][1])
+		jobs.erase(q)
+		if not wait: break # one square a picture, so nothing stutters
+	var reach := minf(FAR, dist * 1.9 + 130.0)
+	var mid := Vector2i(at / S)
+	var n := ceili(reach / S)
+	var want := []
+	for y in range(-n, n + 1):
+		for x in range(-n, n + 1):
+			var q := mid + Vector2i(x, y)
+			if q.x < 0 or q.y < 0 or plots.has(q) or jobs.has(q) or q.x * S > c.realm.W or q.y * S > c.realm.H: continue
+			var d := ((Vector2(q) + Vector2(0.5, 0.5)) * S).distance_to(at)
+			if d < reach + S * 0.5: want.append([d, q])
+	want.sort_custom(func(a, b): return a[0] < b[0])
+	for w in want:
+		if jobs.size() >= 4 and not wait: break
+		var out := []
+		var near_towns := []
+		var m: Vector2 = (Vector2(w[1]) + Vector2(0.5, 0.5)) * S
+		for i in c.realm.pos.size():
+			if absf(c.realm.pos[i].x - m.x) < S and absf(c.realm.pos[i].y - m.y) < S: near_towns.append([c.realm.town_pos(i), 3.2 if c.realm.has(i, "v") else 5.2 + float(c.realm.map.towns[i].w) * 0.55])
+		jobs[w[1]] = [WorkerThreadPool.add_task(grow.bind(w[1], near_towns, out)), out]
+	if wait and not jobs.is_empty(): show_at(at, dist, true)
+	if plots.size() > 420: # forget what is far behind
+		for q in plots.keys():
+			if ((Vector2(q) + Vector2(0.5, 0.5)) * S).distance_to(at) > FAR + 500.0:
+				plots[q].queue_free()
+				plots.erase(q)
+
+func grow(q: Vector2i, near_towns: Array, out: Array) -> void: # on a worker thread: only reads the land
+	var r := RandomNumberGenerator.new()
+	r.seed = q.x * 7919 + q.y * 104729 + 3
+	var realm: Realm = c.realm
+	var bufs := []
+	for k in KINDS: bufs.append(PackedFloat32Array())
+	var cells := int(S / 10.0)
+	var mid := (Vector2(q) + Vector2(0.5, 0.5)) * S
+	for y in cells:
+		for x in cells:
+			var gx := q.x * cells + x
+			var gy := q.y * cells + y
+			if gx >= realm.gw or gy >= realm.gh: continue
+			var kind: int = realm.kind[gy * realm.gw + gx]
+			var lone := r.randf()
+			var n := 30 if kind == 2 else 9 if kind == 3 else 3 if lone < 0.12 else 1 if lone < 0.6 else 0
+			var clump := Vector2(gx + r.randf(), gy + r.randf()) * 10.0
+			for t in n:
+				var p := Vector2(gx + r.randf(), gy + r.randf()) * 10.0 if kind >= 2 or n == 1 else clump + Vector2(r.randfn(0, 1.4), r.randfn(0, 1.4))
+				var px := realm.relief.get_pixel(clampi(int(p.x), 0, int(realm.W) - 1), clampi(int(p.y), 0, int(realm.H) - 1))
+				if px.b < 0.6 or px.r > 0.36 + 0.16 * (p.x * 0.31 - floorf(p.x * 0.31)) or px.a > 0.18 or kind == 2 and px.g < 0.25: continue
+				if roads.has(Vector2i(p)): continue
+				var free := true
+				for o in near_towns: if o[0].distance_squared_to(p) < o[1] * o[1]:
+					free = false
+					break
+				if not free: continue
+				var k := 3 if kind == 3 or px.r > 0.12 or r.randf() < 0.14 else r.randi() % 3
+				var s := r.randf_range(0.10, 0.16)
+				var b := Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(s, s * r.randf_range(0.9, 1.2), s))
+				bufs[k].append_array([b.x.x, b.y.x, b.z.x, p.x - mid.x, b.x.y, b.y.y, b.z.y, c.h(p) - 0.04, b.x.z, b.y.z, b.z.z, p.y - mid.y, r.randf(), r.randf(), 0.0, 0.0])
+	out.append_array(bufs)
+
+func stand(q: Vector2i, bufs: Array) -> void:
+	var plot := Node3D.new()
+	var mid := (Vector2(q) + Vector2(0.5, 0.5)) * S
+	plot.position = Vector3(mid.x, 0, mid.y)
+	add_child(plot)
+	plots[q] = plot
+	for k in KINDS:
+		if bufs.size() <= k or bufs[k].is_empty(): continue
+		for near in [true, false]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = near_mesh[k] if near else far_mesh[k]
+			mm.instance_count = bufs[k].size() / 16
+			mm.buffer = bufs[k]
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.material_override = near_mat if near else far_mat[k]
+			mi.custom_aabb = AABB(Vector3(-S * 0.5, -3, -S * 0.5), Vector3(S, 34, S))
+			if near: mi.visibility_range_end = NEAR
+			else:
+				mi.visibility_range_begin = NEAR
+				mi.visibility_range_end = FAR
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			plot.add_child(mi)
+
+func clear() -> void: # they grow again with the new setting
+	for q in plots: plots[q].queue_free()
+	plots.clear()
+
+func _exit_tree() -> void:
+	for q in jobs: WorkerThreadPool.wait_for_task_completion(jobs[q][0])
+	jobs.clear()

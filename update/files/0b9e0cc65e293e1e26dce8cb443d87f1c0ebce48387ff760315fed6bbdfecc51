@@ -1,0 +1,35 @@
+shader_type spatial;
+render_mode cull_disabled, depth_draw_never, shadows_disabled, diffuse_lambert_wrap, specular_disabled;
+// The foam round a hull and behind her
+global uniform float game_time;
+uniform sampler2D spots : repeat_enable, filter_linear_mipmap;
+uniform float speed = 0.0;           // metres a second
+uniform float half_ = 30.0;          // half her length
+uniform float wide = 6.5;
+uniform float rough = 1.0;
+varying vec2 p;
+varying vec3 w;
+const vec4 W[5] = {vec4(0.047, 0.021, 0.55, 0.71), vec4(0.071, -0.052, 0.32, 0.93), vec4(-0.031, 0.128, 0.22, 1.14), vec4(0.211, 0.09, 0.14, 1.50), vec4(0.17, -0.31, 0.09, 1.86)};
+void vertex() {
+	p = VERTEX.xz;
+	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float h = 0.0;
+	for (int i = 0; i < 5; i++) h += W[i].z * rough * sin(dot(W[i].xy, w.xz) - W[i].w * game_time);
+	VERTEX.y += h + 0.12;
+}
+void fragment() {
+	float x = abs(p.x), z = p.y; // z forward
+	float k = clamp(speed / 5.0, 0.0, 1.0);
+	float hull = wide * sqrt(clamp(1.0 - pow(max(0.0, abs(z + 2.0)) / (half_ * 1.02), 3.0), 0.0, 1.0));
+	float side = exp(-max(0.0, x - hull) * mix(1.4, 0.55, k)) * step(abs(z), half_ * 1.05) * (0.25 + 0.75 * k);
+	float back = half_ * 0.95 - z; // how far behind her bow
+	float arm = 0.34 * back;
+	float bow = exp(-abs(x - arm - 0.6) * 0.55) * exp(-back * 0.030) * step(0.0, back) * k;
+	float aft = -half_ - z;
+	float trail = step(-3.0, aft) * exp(-max(0.0, aft) * 0.013) * exp(-pow(x / (wide * (0.7 + max(aft, 0.0) * 0.008)), 2.0)) * k;
+	float n = texture(spots, w.xz * 0.045).r * 0.55 + texture(spots, w.xz * 0.19 + 0.3).r * 0.45;
+	float f = max(side, max(bow, trail * 0.8));
+	ALPHA = clamp(smoothstep(0.62 - f * 0.55, 0.92 - f * 0.45, n) * f * 1.9, 0.0, 0.92);
+	ALBEDO = vec3(0.80, 0.84, 0.84);
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+}

@@ -1,0 +1,21 @@
+shader_type spatial;
+render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled;
+// Smoke of chimneys and campfires on the campaign map. COLOR: r its own rhythm, g where in the cloud, b chance
+global uniform float game_time;
+varying float age;
+varying vec3 own;
+void vertex() {
+	own = COLOR.rgb;
+	age = fract(game_time * 0.07 + own.r + own.g);
+	float s = mix(0.35, 1.9, age);
+	vec3 at = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz + vec3(age * age * 3.4 + 0.3 * sin(age * 7.0 + own.r * 6.0), age * 4.2, age * 1.1);
+	vec3 right = INV_VIEW_MATRIX[0].xyz, up = INV_VIEW_MATRIX[1].xyz;
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(at + (right * VERTEX.x + up * VERTEX.y) * s, 1.0);
+}
+void fragment() {
+	vec2 p = UV - 0.5;
+	float r = length(p) * 2.0;
+	float ragged = sin(p.x * 11.0 + own.b * 20.0) * sin(p.y * 9.0 + own.b * 33.0) * 0.18;
+	ALBEDO = vec3(0.60, 0.59, 0.57);
+	ALPHA = (1.0 - smoothstep(0.25, 1.0, r + ragged)) * smoothstep(0.0, 0.12, age) * (1.0 - age) * 0.34;
+}

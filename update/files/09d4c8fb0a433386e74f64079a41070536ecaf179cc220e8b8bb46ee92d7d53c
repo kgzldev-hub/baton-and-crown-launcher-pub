@@ -1,0 +1,41 @@
+shader_type sky;
+// NTW's sky: a colour overhead, others at the horizon and round the sun, and its painted clouds
+uniform vec3 sky_colour; uniform vec3 horizon_colour; uniform vec3 horizon_opposite_colour; uniform vec3 circumsolar_colour;
+uniform vec3 amb_left; uniform vec3 amb_right; uniform vec3 amb_front; uniform vec3 amb_back; uniform vec3 amb_top; uniform vec3 amb_bottom;
+uniform sampler2D clouds : filter_linear_mipmap;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+vec4 cloud(vec2 p, float s) {
+	vec2 i = floor(p), f = fract(p);
+	float r = hash(i + s), q = hash(i.yx + s * 3.0);
+	float k = 0.75 + 0.25 * q;
+	f = (f - vec2(hash(i + 7.0), hash(i + 9.0)) * (1.0 - k)) / k;
+	if (r > 0.86 || any(lessThan(f, vec2(0.01))) || any(greaterThan(f, vec2(0.99)))) return vec4(0.0);
+	if (q > 0.5) f = 1.0 - f;
+	vec2 c = vec2(floor(fract(r * 7.0) * 2.0), floor(fract(r * 13.0) * 2.0));
+	return textureLod(clouds, (c + f) * vec2(0.25, 0.5), 0.5);
+}
+void sky() {
+	vec3 d = EYEDIR;
+	if (AT_CUBEMAP_PASS) { // the light from all round, as six colours
+		vec3 a = d * d;
+		COLOR = a.x * (d.x > 0.0 ? amb_right : amb_left) + a.y * (d.y > 0.0 ? amb_top : amb_bottom * 0.25) + a.z * (d.z > 0.0 ? amb_front : amb_back);
+		COLOR *= COLOR;
+	} else {
+		float up = max(d.y, 0.0), to = dot(d, LIGHT0_DIRECTION);
+		vec3 low = mix(horizon_opposite_colour, horizon_colour, 0.5 + 0.5 * to);
+		vec3 c = mix(low, sky_colour * vec3(0.62, 0.74, 0.92), 1.0 - exp(-up / 0.30));
+		c += circumsolar_colour * 0.42 * exp(-(1.0 - to) / 0.14);
+		vec2 p = d.xz / (up + 0.16);
+		vec2 go = vec2(TIME * 0.0016, 0.0);
+		float edge = smoothstep(0.015, 0.16, up);
+		vec4 far = textureLod(clouds, vec2(0.5, 0.0) + fract(p * 0.17 + go) * vec2(0.498, 0.998), 0.0);
+		c = mix(c, vec3(0.92, 0.93, 0.95), far.a * 0.45 * edge);
+		for (int i = 0; i < 3; i++) {
+			vec4 k = cloud(p * (0.62 + 0.21 * float(i)) + go * (1.0 + float(i)) + float(i) * 5.3, float(i));
+			vec3 lit = mix(vec3(0.60, 0.64, 0.70), vec3(1.02, 0.98, 0.91), smoothstep(0.55, 1.0, k.r) * 0.8 + 0.2 * to);
+			c = mix(c, lit, k.a * 0.9 * edge);
+		}
+		c = mix(vec3(0.76, 0.79, 0.81), c, smoothstep(-0.01, 0.13, d.y));
+		COLOR = c * c;
+	}
+}

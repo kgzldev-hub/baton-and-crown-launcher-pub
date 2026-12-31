@@ -1,0 +1,19 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled, cull_disabled, depth_draw_never;
+// Roads of the campaign map: worn earth with ruts and ragged edges
+varying vec2 at;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+void vertex() { at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
+void fragment() {
+	float x = abs(UV.x - 0.5) * 2.0;
+	float close = 1.0 - smoothstep(0.02, 0.12, fwidth(at.x) + fwidth(at.y));
+	vec3 col = vec3(0.56, 0.48, 0.34) * (0.80 + 0.30 * noise(at * 2.3));
+	float rut = smoothstep(0.16, 0.05, abs(x - 0.38));
+	col *= 1.0 - 0.28 * rut * close;
+	col = mix(col, vec3(0.36, 0.36, 0.20), smoothstep(0.16, 0.02, x) * 0.35 * close); // grass between the wheels
+	ALBEDO = pow(col, vec3(1.9));
+	ALPHA = (1.0 - smoothstep(0.55, 1.0, x + (noise(at * 3.1) - 0.5) * 0.5)) * 0.95;
+	ROUGHNESS = 1.0;
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+}

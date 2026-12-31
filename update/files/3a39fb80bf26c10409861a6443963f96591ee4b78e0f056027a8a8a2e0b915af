@@ -1,0 +1,131 @@
+class_name Muster
+extends RefCounted
+# Which regiments a town can raise. Three things decide: whose land it is, who lives there, and what has been built:
+# barracks for the infantry, stables for the horse, an arsenal for the guns. Only static functions; the levels live in Realm.towns[i].b.
+# Which building trains which troops is ours, not from a source.
+
+const TRACK := ["barracks", "stables", "arsenal"]
+const ARM := {"line": ["barracks", 1], "light": ["barracks", 2], "skir": ["barracks", 2], "high": ["barracks", 2], "gren": ["barracks", 3],
+	"hus": ["stables", 1], "horse": ["stables", 1], "lan": ["stables", 2], "drag": ["stables", 2], "heavy": ["stables", 3]}
+const FRONTIER := ["Croatia", "Slavonia", "Banat", "South Transylvania"] # the Military Frontier: every man there is a soldier by birth
+const MAGYAR := ["Hungary", "Upper Hungary", "Kaschau", "Transdanubia", "East Hungary", "Transylvania", "Banat", "Slavonia"]
+const POLISH := ["West Galicia", "Lublin", "Galicia"]
+const STEPPE := ["Don Cossacks", "Kuban", "Voronezh", "Kharkov", "Yekaterinoslav", "New Russia", "Tsaritsyn"]
+
+static func needs(k: String) -> Dictionary: # building: level
+	if Data.T[k].k == "art":
+		var s := k.get_slice("_", 1)
+		var big := s.begins_with("how") or int(s.trim_prefix("gun")) >= 12
+		var out := {"arsenal": 3 if big and not s.ends_with("q") else 2}
+		if s.ends_with("q"): out.stables = 1
+		return out
+	var a: Array = ARM.get(k.get_slice("_", 1), [])
+	return {} if a.is_empty() else {a[0]: a[1]}
+
+static func custom(r: Realm, i: int) -> Array: # troops that come by old custom, without any building
+	var n := r.region(i)
+	match r.map.towns[i].o:
+		"AT":
+			if n == "Tyrol": return ["at_skir"]
+			if n in FRONTIER or r.map.towns[i].n in ["Laibach", "Hermannstadt"]: return ["at_light"]
+			if n in MAGYAR and r.small[i] == 1: return ["at_hus"]
+		"RU": if n in STEPPE and r.small[i] == 0: return ["ru_lan"]
+	return []
+
+static func folk(r: Realm, i: int) -> Array: # everybody this place could give if everything were built
+	var t: Dictionary = r.map.towns[i]
+	var q := r.nation(t.o)
+	var own: Array = custom(r, i)
+	var l: Array = [q + "_guard"] + own
+	if r.small[i] == 1: return l.filter(func(k): return Data.T.has(k))
+	var n := r.region(i)
+	for a in ["line", "light", "skir", "high", "gren", "hus", "lan", "drag", "heavy"]:
+		var k: String = q + "_" + a
+		if k in l or not Data.T.has(k): continue
+		if k in ["at_light", "at_skir", "ru_lan"]: continue # only from their own country
+		if k == "at_hus" and not n in MAGYAR: continue
+		if k == "at_lan" and not (n in POLISH or n in ["Austria", "Bohemia", "Moravia"]): continue
+		if k == "gb_high" and not n in ["Highlands", "Lowlands"]: continue
+		if k == "tr_gren" and t.n != "Constantinople": continue # the new army is drilled at the capital
+		if k == "tr_light" and t.x > r.map.towns[r.town_id("Constantinople")].x: continue # Albanians serve in Europe
+		l.append(k)
+	if Data.T.has(q + "_gun"):
+		for k in Arms.kinds(q): if k != "gb_gun9" or r.day > 1005.0: l.append(k) # the British 9-pounder came to the armies in 1808
+	return l
+
+static func lacks(r: Realm, i: int, k: String, less := 0) -> Array: # what is missing here for such a regiment: [building, level]
+	if k in custom(r, i): return []
+	var l := []
+	var n := needs(k)
+	for b in n: if City.lv(r, i, b) < n[b] - less: l.append([b, n[b] - less])
+	return l
+
+static func name_of(q: Array) -> String: return "a " + City.BUILD[q[0]][1][q[1] - 1].to_lower() if not String(City.BUILD[q[0]][1][q[1] - 1]).left(1) in "AEIOU" else "an " + City.BUILD[q[0]][1][q[1] - 1].to_lower()
+
+static func can(r: Realm, i: int) -> Array: # what it can raise today
+	var o: String = r.map.towns[i].o
+	if r.towns[i].o != o or not o in ["FR", "AT"] and o != r.me.get("o", ""): return [] # the other powers fill their ranks without him
+	return folk(r, i).filter(func(k): return lacks(r, i, k).is_empty())
+
+static func teaches(r: Realm, i: int, b: String, l: int) -> Array: # which troops this level of a building brings to this place
+	return folk(r, i).filter(func(k): return not k in custom(r, i) and needs(k).get(b, 0) == l)
+
+static func begin(r: Realm, i: int) -> Dictionary: # what stands there in 1805: enough for the troops the place was known for
+	var out := {}
+	if r.small[i] == 1: return out
+	for k in known(r, i):
+		if k in custom(r, i): continue
+		var n := needs(k)
+		for b in n: out[b] = maxi(out.get(b, 0), n[b])
+	return out
+
+static func known(r: Realm, i: int) -> Array: # general knowledge about the garrisons and depots of the time, not checked one by one
+	var t: Dictionary = r.map.towns[i]
+	var o: String = t.o
+	var q := r.nation(o)
+	var l := [q + "_line"]
+	var add := func(a: Array) -> void: for x in a: if Data.T.has(q + "_" + x): l.append(q + "_" + x)
+	if o == "FR":
+		if t.w >= 3 or t.n in ["Grenoble", "Chambéry", "Perpignan", "Bayonne"]: add.call(["light", "skir"])
+		if t.w >= 3 or t.g == "horses": add.call(["hus"])
+		if t.w >= 4 or t.n in ["Metz", "Dijon", "Caen"]: add.call(["drag"])
+		if t.n in ["Paris", "Metz", "Strasbourg"]: add.call(["heavy"])
+		if t.n in ["Paris", "Metz", "Strasbourg", "Besançon", "Toulouse", "Grenoble", "Rennes", "Turin", "Mainz"]: add.call(["gun12", "gunq"])
+	elif o == "AT":
+		if t.n in ["Pest", "Raab", "Komorn", "Steinamanger", "Pressburg", "Debrecen", "Kaschau", "Klausenburg", "Kecskemét", "Szegedin"]: add.call(["hus"])
+		if t.n in ["Lemberg", "Kraków", "Lublin", "Vienna", "Prague", "Olmütz", "Brünn"]: add.call(["lan"])
+		if t.n in ["Vienna", "Prague", "Olmütz", "Brünn"]: add.call(["gun12", "gunq"])
+		if t.n in ["Vienna", "Prague"]: add.call(["heavy"])
+	else:
+		if t.w >= 3: add.call(["light", "skir", "hus"] + (["lan"] if q != "ru" else []))
+		if t.g == "horses": add.call(["hus"])
+		if q == "gb" and t.n in ["Edinburgh", "Glasgow", "Inverness", "Aberdeen", "Perth", "Stirling"]: add.call(["high"])
+		if t.w >= 4: add.call(["drag", "gun12", "gunq"])
+		if r.has(i, "c") or t.w >= 6: add.call(["heavy"])
+		if q == "tr" and t.n == "Constantinople": add.call(["gren"])
+	return l
+
+# ---------- money of his own ----------
+
+static func pays(r: Realm, i: int, b: String) -> String: # why he cannot have it built here; "" if he can
+	if r.towns[i].o != r.me.o or r.map.towns[i].o != r.me.o: return "the town does not belong to your country"
+	var why := City.bar(r, i, b)
+	if why != "": return why
+	if r.me.gold < City.cost(r, i, b): return "you have only %d francs" % int(r.me.gold)
+	return ""
+
+static func pay(r: Realm, i: int, b: String) -> String: # the town builds with his money; the building belongs to the town
+	if pays(r, i, b) != "": return ""
+	r.me.gold -= City.cost(r, i, b)
+	City.start(r, i, b)
+	r.towns[i].work.paid = true
+	r.towns[i].calm = minf(1.0, r.towns[i].calm + 0.03)
+	return "%s: %s, ready in %d days." % [r.map.towns[i].n, City.BUILD[b][1][City.lv(r, i, b)].to_lower(), City.days(r, i, b)]
+
+static func nearest(r: Realm, k: String, less := 0) -> int: # the nearest own town with what such a regiment needs
+	var best := -1
+	for i in r.towns.size():
+		if r.small[i] == 1 or r.towns[i].o != r.me.o or r.map.towns[i].o != r.me.o: continue
+		if best >= 0 and r.town_pos(i).distance_to(r.me.p) >= r.town_pos(best).distance_to(r.me.p): continue
+		if (less > 0 or k in folk(r, i)) and lacks(r, i, k, less).is_empty(): best = i
+	return best

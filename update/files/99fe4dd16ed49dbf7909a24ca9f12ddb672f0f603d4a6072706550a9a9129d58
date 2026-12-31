@@ -1,0 +1,116 @@
+class_name Annals
+# The story of every regiment: where it was raised, where it fought, what it lost, the names it earned and the men people speak of.
+# The rules only write it down; nothing here changes how a regiment fights. Which fight earns a name is ours.
+
+const DEED := {"inf": ["took a flag with his own hands", "carried his captain out of the fire", "was the last to leave the line", "went back for the wounded alone", "beat the charge until the drum was shot to pieces"],
+	"cav": ["cut his way out through six men", "gave his horse to his colonel", "brought in an enemy officer", "was first among their guns"],
+	"art": ["served his gun alone at the end", "fired the last round at twenty paces", "saved the gun when the team was dead"]}
+
+static func mark(r: Realm, u: Dictionary, t: String, sort := "") -> void:
+	if not u.has("story"): u.story = []
+	u.story.append({"d": r.day, "t": t, "s": sort})
+	if u.story.size() > 40: u.story.remove_at(1) # the first line stays
+
+static func raised(r: Realm, u: Dictionary) -> void:
+	if u.has("story"): return
+	mark(r, u, "Joined you near %s, %d men." % [r.map.towns[r.near_town(r.me.p)].n, u.men], "born")
+
+static func name_of(k: String) -> String: # a private soldier
+	var nat := k.left(2)
+	var f: Array = Realm.FIRST.get(nat.to_upper(), Realm.FIRST.FR)
+	var l: Array = Data.NATION[nat].men
+	return ("%s %s" % [f[randi() % f.size()], l[randi() % l.size()]]).strip_edges()
+
+static func fought(r: Realm, u: Dictionary, foe: Dictionary, won: bool, m: Dictionary, hard: float, town: int) -> void: # after the losses are taken
+	var place: String = r.map.towns[town if town >= 0 else r.nearest_town(r.me.p)].n
+	var lost := int(m.lost)
+	var before := maxi(1, int(u.men) + lost)
+	var share := float(lost) / before
+	u.dead = int(u.get("dead", 0)) + lost
+	var how := "Won" if won else "Beaten"
+	var cost := "without losing a man" if lost == 0 else "and lost %d of %d men" % [lost, before] if share > 0.15 else "for the loss of %d" % lost
+	mark(r, u, "%s at %s against %s, %s.%s" % [how, place, foe.get("n", "the enemy"), cost, " They put %d out of action." % m.kills if m.kills > 0 else ""], "won" if won else "lost")
+	if won and foe.get("kind", "") in ["army", "garrison"] and r.men(foe.units) >= 800 and hard > 0.4 and (share > 0.04 or m.kills >= 40):
+		if not u.has("names"): u.names = []
+		if not u.names.any(func(q): return q.n == place):
+			u.names.append({"n": place, "y": r.date().year})
+			mark(r, u, "Earned the name of %s." % place, "name")
+	for h in u.get("heroes", []):
+		if not h.has("fell") and randf() < share * 0.8:
+			h.fell = place
+			mark(r, u, "%s fell at %s." % [h.n, place], "fell")
+	if m.kills >= 30 and randf() < 0.22 + 0.15 * minf(1.0, hard) and u.get("heroes", []).filter(func(h): return not h.has("fell")).size() < 3:
+		if not u.has("heroes"): u.heroes = []
+		var l: Array = DEED[Data.T[u.k].k]
+		var h := {"n": name_of(u.k), "deed": l[randi() % l.size()], "at": place}
+		u.heroes.append(h)
+		mark(r, u, "%s %s." % [h.n, h.deed], "hero")
+
+static func gone(r: Realm, u: Dictionary) -> void: # nobody is left of it
+	if not r.me.has("roll"): r.me.roll = []
+	r.me.roll.append({"n": u.n, "k": u.k, "d": r.day, "fights": u.get("fights", 0), "dead": u.get("dead", 0), "names": u.get("names", []).map(func(q): return q.n)})
+	var l: Array = u.get("names", []).map(func(q): return q.n)
+	r.say("%s exists no more. It fought %d time%s%s." % [u.n, u.fights, "" if u.fights == 1 else "s", " and bore the name%s of %s" % ["" if l.size() == 1 else "s", ", ".join(l)] if l.size() > 0 else ""], true)
+
+static func voice(r: Realm, u: Dictionary) -> String: # what their colonel says of them today
+	var full: float = float(u.men) / Data.T[u.k].men
+	var last: Dictionary = {}
+	for q in u.get("story", []): if q.s in ["won", "lost"]: last = q
+	var alive: Array = u.get("heroes", []).filter(func(h): return not h.has("fell"))
+	if full < 0.6 and not last.is_empty(): return "They were %s, and too many places in the ranks are empty. They ask for recruits." % ("at the last victory" if last.s == "won" else "in the last defeat")
+	if full < 0.6: return "The ranks are thin. They ask for recruits before the next march."
+	if not alive.is_empty() and r.day - last.get("d", -99.0) < 60.0: return "They talk of %s, who %s at %s." % [alive[-1].n, alive[-1].deed, alive[-1].at]
+	if u.get("names", []).size() > 0: return "They let everybody know that they were at %s." % u.names[-1].n
+	if u.fights == 0: return "They have not been under fire yet, and would like to know what it is like." if Realm.level(u) > 0 else "Raw men. Half of them load with their eyes shut."
+	if not last.is_empty() and last.s == "lost": return "They do not speak of the last fight."
+	return "They grumble and they march. All is as it should be."
+
+static var cloths := {} # flags with names on them, painted once
+
+static func which(k: String) -> int: return 2 if Data.T[k].k == "cav" else 1 if Data.T[k].look == "gren" else 0
+
+static func colours(host: Node, u: Dictionary, done: Callable) -> void: # paints the last three names a regiment has earned on its flag, then hands it over
+	var l: Array = u.get("names", []).slice(-3)
+	if l.is_empty() or DisplayServer.get_name() == "headless": return
+	var nat := String(u.k).left(2)
+	var base := Gilt.colours(nat, which(u.k))
+	if base == null: return
+	var id := "%s%d%s" % [nat, which(u.k), l.map(func(q): return q.n)]
+	if cloths.has(id):
+		done.call(cloths[id])
+		return
+	var s := Vector2(base.get_size())
+	var k := maxf(1.0, 512.0 / s.x) # sharper than the flag itself, or the letters are mud
+	var v := SubViewport.new()
+	v.size = Vector2i(s * k)
+	v.transparent_bg = true
+	v.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var t := TextureRect.new()
+	t.texture = base
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.size = s * k
+	v.add_child(t)
+	for i in l.size():
+		var w := Label.new()
+		w.text = String(l[i].n).to_upper()
+		w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		w.add_theme_font_override("font", Paper.serif())
+		w.add_theme_font_size_override("font_size", int(s.y * k * 0.082))
+		w.add_theme_color_override("font_color", Color(0.30, 0.06, 0.05))
+		var ribbon := StyleBoxFlat.new()
+		ribbon.bg_color = Color(0.96, 0.90, 0.72)
+		ribbon.border_color = Color(0.70, 0.52, 0.16)
+		ribbon.set_border_width_all(maxi(1, int(s.y * k * 0.006)))
+		w.add_theme_stylebox_override("normal", ribbon)
+		w.size = Vector2(s.x * k * 0.56, 10)
+		w.position = Vector2(s.x * k * 0.22, s.y * k * (0.70 + (i - (l.size() - 1) * 0.5) * 0.118))
+		v.add_child(w)
+	host.add_child(v)
+	for i in 2: await RenderingServer.frame_post_draw
+	if not is_instance_valid(v): return
+	var im := v.get_texture().get_image()
+	v.queue_free()
+	if im == null or im.is_empty(): return
+	im.generate_mipmaps()
+	cloths[id] = ImageTexture.create_from_image(im)
+	if done.is_valid(): done.call(cloths[id])

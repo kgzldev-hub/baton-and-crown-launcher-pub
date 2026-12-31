@@ -1,0 +1,12 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled, cull_disabled;
+#include "ground.gdshaderinc"
+global uniform float game_time;
+varying vec3 tint;
+void vertex() {
+	float k = game_time - INSTANCE_CUSTOM.x; // recoil
+	if (k >= 0.0 && k < 3.0) VERTEX.z -= 0.75 * smoothstep(0.0, 0.12, k) * (1.0 - smoothstep(0.9, 3.0, k));
+	VERTEX.y += land((MODEL_MATRIX * vec4(VERTEX.x, 0.0, VERTEX.z, 1.0)).xz);
+	tint = pow(COLOR.rgb, vec3(2.0));
+}
+void fragment() { ALBEDO = tint; ROUGHNESS = 0.8; }

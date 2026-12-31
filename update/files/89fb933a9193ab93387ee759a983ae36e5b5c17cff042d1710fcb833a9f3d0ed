@@ -1,0 +1,94 @@
+extends "build.gd"
+# Portraits and unit signs of the battle screen: writes ntw/u_bust and ntw/u_sign (.dat, .json).
+# Godot.exe --headless --path . -s tools/ntw/busts.gd
+const NAMED := {"davout": "davout", "soult": "soult", "lannes": "lannes", "ney": "ney", "murat": "murat", "bernadotte": "bernardotte", "berthier": "berthier", "grouchy": "grouchy", "kutuzov": "kutuzov", "bennigsen": "benningsen",
+	"buxhowden": "buxhowden", "bagration": "bagration", "barclay": "barclay_de_tolly", "tuchkov": "tuchkov", "blucher": "blucher", "zieten": "ziethen", "schwarzenberg": "schwarzenberg", "alvinczi": "alvinci", "beaulieu": "beaulieu",
+	"wellesley": "wellington", "hill": "lord_hill", "nelson": "nelson", "moreau": "moreau", "reynier": "reynier", "kellermann": "kellerman", "napoleon": "napoleon_m", "serurier": "seurier"}
+const SMALL := {"massena": "france_1799_1807_gen_staff_091_3_0125", "marmont": "france_1799_1807_gen_staff_098_3_0133", "charles": "austria_gen_staff_029_4_0058", "mack": "austria_gen_staff_030_0_0061", "kienmayer": "austria_gen_staff_054_2_0087",
+	"kollowrat": "austria_gen_staff_047_1_0080", "moore": "britain_pen1_gen_staff_193_5_0220", "hope": "britain_pen1_gen_staff_056_3_0089", "ruchel": "prussia_1806_gen_staff_037_1_0070", "gneisenau": "prussia_gen_staff_065_4_0099"}
+# paintings without a name in the game: whose coat, number, middle of the face and width of the cut in parts of 166
+const PLAIN := {"fr": [[22, 82, 50, 85], [23, 89, 64, 90], [28, 81, 25, 48], [31, 85, 78, 95], [38, 81, 82, 75], [48, 88, 28, 44], [52, 86, 38, 56], [57, 76, 44, 75], [34, 88, 58, 95]], "at": [[0, 85, 33, 62], [25, 92, 48, 52], [41, 75, 52, 85], [49, 77, 38, 55], [24, 85, 48, 52]],
+	"ru": [[2, 76, 72, 85], [3, 74, 72, 85], [4, 76, 65, 88], [5, 75, 62, 85], [6, 82, 72, 85], [26, 76, 70, 85], [51, 74, 80, 85]], "pr": [[1, 77, 72, 80], [55, 80, 80, 85], [33, 81, 58, 95], [35, 59, 58, 90]], "gb": [[30, 81, 63, 80], [53, 80, 50, 80], [20, 80, 64, 75]],
+	"es": [[40, 81, 42, 65], [45, 81, 72, 90], [47, 74, 52, 75]], "sea": [[42, 84, 58, 60], [56, 80, 50, 60], [21, 81, 47, 62]], "any": [[8, 70, 65, 80], [9, 71, 75, 85], [7, 78, 62, 80], [36, 75, 49, 70]]}
+const SIGN := ["artillery", "cavalry", "grenades", "horse_artillery", "lancers", "light_cavalry", "light_infantry", "line_infantry", "missile_cavalry", "mortars", "riflemen"]
+
+func _init() -> void:
+	for p in ["(N)_zz_ERAS_NTW3_Generals"] + PACKS: index(p)
+	var l := {}
+	for k in NAMED: add(l, k, load_("ui/portraits/custom/info/%s.jpg" % NAMED[k]), 0.52, 0.56, 0.86, false)
+	for k in SMALL: add(l, k, load_("ui/units/icons/%s.tga" % SMALL[k]), 0.5, 0.60, 0.80, true)
+	for n in PLAIN: for i in PLAIN[n].size():
+		var q: Array = PLAIN[n][i]
+		add(l, "%s_%d" % [n, i], load_(painting(q[0])), q[1] / 166.0, (q[2] + q[3] * 0.06) / 166.0, q[3] / 166.0, true)
+	sheet("u_bust", l, 1640)
+	var s := {}
+	for k in SIGN:
+		var im := load_("ui/battle ui/skins/unit_cat_%s.tga" % k)
+		var used := im.get_used_rect()
+		print(k, " ", im.get_size(), " ", used)
+		s[k] = im.get_region(used)
+		var small := s[k].duplicate() as Image
+		small.resize(maxi(1, small.get_width() / 2), maxi(1, small.get_height() / 2), Image.INTERPOLATE_LANCZOS)
+		s[k + "-s"] = small
+	sheet("u_sign", s, 256)
+	quit()
+
+const OLD_ONES := [0, 5, 11, 17, 23, 29, 34, 40, 46, 52, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 58, 63, 69, 75, 81, 87, 92, -1, 104, -1, 116, 121, -1, 133, 139, 145, 150, -1, 162, -1, 174, 179, 185, -1, -1, 203, -1, 214, 220, 226, -1, 237, 243, 249, -1, 261, 266, 272]
+func painting(n: int) -> String: return "ui/portraits/european/info/general/%s/%03d.jpg" % ["old" if n < 10 else "young", OLD_ONES[n]]
+
+func load_(p: String) -> Image:
+	if not where.has(p):
+		print("missing ", p)
+		return Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
+	return paper(p)
+
+func add(l: Dictionary, k: String, im: Image, cx: float, cy: float, wide: float, tone: bool) -> void:
+	var w := im.get_width()
+	var side := int(wide * w)
+	var cut := im.get_region(Rect2i(clampi(int(cx * w - side * 0.5), 0, maxi(0, w - side)), clampi(int(cy * w - side * 0.5), 0, maxi(0, im.get_height() - side)), side, mini(side, im.get_height())))
+	for big: int in [160, 56]:
+		var a := cut.duplicate() as Image
+		a.resize(big, big, Image.INTERPOLATE_LANCZOS)
+		var out := Image.create_empty(big, big, false, Image.FORMAT_RGBA8)
+		var r := big * 0.5
+		var trim := big * 0.045
+		for y in big: for x in big:
+			var d := Vector2(x + 0.5 - r, y + 0.5 - r).length()
+			if d > r: continue
+			var c := a.get_pixel(x, y)
+			if tone: # old paintings and engravings under the same brown varnish
+				var g := c.get_luminance()
+				c = c.lerp(Color(g * 1.02, g * 0.90, g * 0.74), 0.45)
+				c = Color(pow(c.r, 1.12) * 0.92, pow(c.g, 1.15) * 0.90, pow(c.b, 1.18) * 0.86)
+			c = c.darkened(clampf((d / r - 0.62) * 0.9, 0.0, 0.35))
+			c = c.lerp(Color(0.925, 0.878, 0.753), clampf(d - (r - trim - 1.0) + 0.5, 0.0, 1.0))
+			c.a = clampf(r - d + 0.2, 0.0, 1.0)
+			out.set_pixel(x, y, c)
+		l[k + ("" if big == 160 else "-s")] = out
+		if tone and k.contains("_"): # the unnamed ones also turned about: twice as many faces
+			var other := out.duplicate() as Image
+			other.flip_x()
+			l[k + "x" + ("" if big == 160 else "-s")] = other
+
+func sheet(name_: String, list: Dictionary, w: int) -> void:
+	var ks := list.keys()
+	ks.sort_custom(func(p, q): return list[p].get_height() > list[q].get_height())
+	var at := {}
+	var x := 0
+	var y := 0
+	var high := 0
+	for k in ks:
+		var im: Image = list[k]
+		if x + im.get_width() + 2 > w:
+			x = 0
+			y += high + 2
+			high = 0
+		at[k] = [x, y, im.get_width(), im.get_height()]
+		high = maxi(high, im.get_height())
+		x += im.get_width() + 2
+	var out := Image.create_empty(w, y + high, false, Image.FORMAT_RGBA8)
+	for k in ks: out.blit_rect(list[k], Rect2i(0, 0, at[k][2], at[k][3]), Vector2i(at[k][0], at[k][1]))
+	FileAccess.open(OUT + name_ + ".dat", FileAccess.WRITE).store_buffer(out.save_webp_to_buffer(true, 0.93))
+	FileAccess.open(OUT + name_ + ".json", FileAccess.WRITE).store_string(JSON.stringify(at))
+	if OS.get_environment("LOOK"): out.save_png(OS.get_environment("LOOK") + name_ + ".png")
+	print(name_, " ", ks.size(), " ", out.get_size())

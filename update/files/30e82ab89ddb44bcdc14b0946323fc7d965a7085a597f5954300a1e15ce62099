@@ -1,0 +1,147 @@
+class_name Life
+extends RefCounted
+# Where a man comes from and what he did before 1805: for the player, who makes it himself, and for every officer, who gets one by lot.
+# People bring it up when they talk. A life: {born, town, year, family, trade, served, rank, from, till, since, why, temper: [], fought: [], own}
+
+const PLACE := { # birthplace: name, what one calls him, towns, first names, surnames, who counts it as home, language
+	"FR": ["France", "Frenchman", "Paris Lyon Marseille Bordeaux Dijon Rouen Lille Toulouse Nantes Metz", "Jean Pierre Louis Antoine Charles Joseph François Henri Nicolas Étienne Michel Guillaume Lucien Bertrand Marcel", "Duval Ferrand Roussel Marchais Delorme Vasseur Chabert Bonnard Gauthier Pelletier Moreau Lacroix Renaud Colbert Fournier Lemaire Perrin Carrel", "FR", "French"],
+	"AT": ["Austria", "Austrian", "Vienna Graz Linz Salzburg Klagenfurt Innsbruck", "Karl Franz Joseph Anton Johann Leopold Ignaz Michael Georg Matthias Alois", "Steiner Hofer Lindauer Brandl Weiss Egger Thurn Auer Pichler Lorenz Gruber Haller Moser", "AT", "German"],
+	"HU": ["Hungary", "Hungarian", "Pest Buda Debrecen Pressburg Szeged", "Ferenc István János László Sándor Mihály György András Pál Imre", "Szabo Radics Nagy Kovács Horváth Varga Kelemen Balogh Farkas Molnár", "AT", "Hungarian"],
+	"BO": ["Bohemia", "Bohemian", "Prague Pilsen Olmütz Brünn Königgrätz", "Jan Josef Václav František Karel Matěj Antonín Tomáš", "Novak Kolowitz Dvořák Svoboda Procházka Černý Kučera Veselý Beneš", "AT", "Czech"],
+	"CR": ["Croatia", "Croat", "Agram Karlstadt Varasdin Esseg", "Ivan Petar Josip Marko Stjepan Nikola Juraj", "Jurić Kovačić Babić Marić Vuković Knežević Horvat", "AT", "Croatian"],
+	"PR": ["Prussia", "Prussian", "Berlin Königsberg Breslau Magdeburg Stettin Danzig", "Friedrich Wilhelm Karl August Heinrich Ludwig Ernst Georg Hans Otto", "Kleist Holtzen Arnim Winning Borcke Thile Manstein Lossow Kalben Massow Rohr Schulz Krüger", "PR", "German"],
+	"DE": ["Germany", "German", "Munich Stuttgart Dresden Hanover Cassel Frankfurt Hamburg", "Friedrich Karl Georg Heinrich Johann Philipp Christian Max", "Weber Kruse Schäffer Horn Koch Seeger Lang Hartmann Becker Vogel", "", "German"],
+	"GB": ["England", "Englishman", "London Bristol Birmingham York Portsmouth Norwich", "John William Thomas George James Robert Henry Edward Charles", "Fairfax Hope Paget Cole Hill Kempt Baker Turner Wright Harding Ashford", "GB", "English"],
+	"SC": ["Scotland", "Scot", "Edinburgh Glasgow Inverness Aberdeen", "James Alexander Duncan Angus Hugh Donald Andrew Colin", "MacLeod Stewart Murray Campbell Fraser Cameron Gordon Ross Drummond", "GB", "English"],
+	"IE": ["Ireland", "Irishman", "Dublin Cork Limerick Waterford Belfast", "Patrick Michael Daniel Arthur Thomas James Hugh Miles", "O'Brien Byrne Kelly Sheehan Lawless Corbet Tandy O'Connor Fitzgerald MacNeill", "", "English"],
+	"US": ["United States", "American", "Boston New_York Philadelphia Richmond Charleston Baltimore", "Thomas Samuel Nathaniel Benjamin Josiah Caleb John Elijah William", "Hale Whitlock Carter Prescott Harlan Burke Shaw Thayer Mercer Lowell", "", "English"],
+	"PL": ["Poland", "Pole", "Warsaw Cracow Posen Lublin Vilna Lemberg", "Jan Józef Stanisław Tomasz Michał Kazimierz Tadeusz Wojciech", "Kowalski Zawadzki Dąbrowski Zieliński Wolski Sokolnicki Chłapowski Kamiński Łubieński", "", "Polish"],
+	"RU": ["Russia", "Russian", "Moscow Saint_Petersburg Kiev Smolensk Tula Kazan", "Ivan Pyotr Alexei Nikolai Dmitri Fyodor Mikhail Pavel Sergei Andrei", "Volkov Orlov Bakhmetev Repnin Durnovo Karpov Panin Sorokin Voronin Ushakov", "RU", "Russian"],
+	"IT": ["Italy", "Italian", "Milan Turin Venice Genoa Bologna Rome Naples", "Giovanni Giuseppe Antonio Carlo Pietro Luigi Francesco Domenico", "Fontana Lechi Severoli Bonfanti Zucchi Bertoletti Rossi Conti Moretti Ferrari", "", "Italian"],
+	"CO": ["Corsica", "Corsican", "Ajaccio Bastia Corte Calvi", "Carlo Paolo Giuseppe Antonio Felice Matteo Ange", "Casanova Ornano Paoli Mattei Colonna Peretti Leca Santini", "FR", "Italian"],
+	"ES": ["Spain", "Spaniard", "Madrid Zaragoza Seville Barcelona Valencia Cádiz", "José Juan Francisco Manuel Pedro Antonio Diego Luis Ramón Joaquín", "Ruiz Castaño Cuesta Ortega Mendoza Aguirre Navarro Salazar Ibarra Herrera", "ES", "Spanish"],
+	"PT": ["Portugal", "Portuguese", "Lisbon Porto Coimbra Braga", "João José Manuel António Francisco Miguel Pedro", "Silveira Freire Pinto Almeida Sousa Castro Leite Teixeira Pereira", "", "Portuguese"],
+	"CH": ["Switzerland", "Swiss", "Bern Zürich Geneva Basel Lausanne", "Hans Ulrich Jakob Rudolf Louis Niklaus Peter", "Reding Wattenwyl Ziegler Salis Hauser Müller Planta Laharpe", "", "German"],
+	"NL": ["Netherlands", "Dutchman", "Amsterdam Rotterdam Utrecht Antwerp Ghent", "Jan Willem Pieter Hendrik Cornelis Dirk Adriaan", "Dumonceau Zuylen Heldring Hasselt Storm Visser De_Vries Bakker", "", "Dutch"],
+	"SE": ["Sweden", "Swede", "Stockholm Gothenburg Malmö Åbo", "Carl Gustaf Johan Erik Nils Anders Axel", "Armfelt Toll Adler Lagerbring Mörner Sandels Lilja Stål", "", "Swedish"],
+	"DK": ["Denmark", "Dane", "Copenhagen Aarhus Christiania Bergen", "Christian Frederik Hans Niels Peter Jens Anders", "Holst Ewald Bielke Krogh Juul Lange Friis Bille", "", "Danish"],
+	"GR": ["Greece", "Greek", "Athens Salonica Jannina Corfu", "Dimitrios Georgios Ioannis Nikolaos Konstantinos Theodoros", "Mavros Notaras Petrou Vlachos Kanaris Zervas Melas", "", "Greek"],
+	"TR": ["Turkey", "Turk", "Constantinople Adrianople Bursa Smyrna", "Kemal Mustafa Halil İbrahim Osman Yusuf Selim Hasan Ömer Mehmed", "Ağa Bey Efendi", "TR", "Turkish"],
+	"AL": ["Albania", "Albanian", "Scutari Jannina Durazzo", "Ali Hasan Skender Ibrahim Mahmud", "Bushati Toptani Vlora Dino", "TR", "Albanian"]}
+const FAMILY := {"noble": ["Old nobility", {"polit": 11, "lead": 4}, 500], "sword": ["Officers for generations", {"tact": 9, "lead": 5}, 100], "trade": ["Merchants", {"supply": 12, "polit": 3}, 700], "shop": ["Shopkeepers", {"supply": 8, "polit": 4}, 250],
+	"farm": ["Farmers", {"march": 9, "lead": 4}, 0], "craft": ["Craftsmen", {"supply": 5, "march": 5}, 100], "church": ["A priest's household", {"polit": 7, "lead": 6}, 50], "inn": ["Innkeepers", {"polit": 6, "scout": 6}, 150], "sea": ["Seamen", {"scout": 8, "march": 4}, 50], "wood": ["Foresters", {"scout": 11, "march": 3}, 0]}
+const TRADE := {"cadet": ["Cadet school", {"tact": 10, "lead": 2}], "drum": ["Drummer boy", {"march": 6, "lead": 6}], "clerk": ["Clerk", {"supply": 9, "polit": 3}], "hunt": ["Hunter", {"scout": 10, "march": 2}], "horse": ["Horse dealer", {"scout": 6, "supply": 6}],
+	"law": ["Student of law", {"polit": 11}], "teach": ["Schoolmaster", {"lead": 8, "polit": 3}], "smith": ["Smith", {"lead": 5, "march": 6}], "sail": ["Ship's boy", {"scout": 6, "lead": 5}], "gun": ["Gunner's mate", {"tact": 8, "supply": 3}]}
+const WHY := {"home": ["It is my country", {"lead": 4}], "adv": ["Adventure", {"scout": 4}], "belief": ["I believe in the cause", {"lead": 5}], "money": ["The pay", {"supply": 4}], "love": ["A woman", {"polit": 3}], "duel": ["A duel that ended badly", {"tact": 3}], "exile": ["I cannot go home", {"march": 3, "scout": 2}], "name": ["To make a name", {"tact": 3, "polit": 2}]}
+const TEMPER := {"bold": "Bold", "wary": "Careful", "honest": "Honest", "sly": "Cunning", "kind": "Kind", "hard": "Hard", "proud": "Proud", "merry": "Merry"}
+const RANK := ["private", "sergeant", "lieutenant", "captain"]
+const SERVE := ["FR", "AT", "GB", "RU", "PR", "ES", "TR", "US", "PL", "NL", "PT", "SE", "IT"] # armies he can have served in before
+const ARMY := {"FR": "French", "AT": "Austrian", "GB": "British", "RU": "Russian", "PR": "Prussian", "ES": "Spanish", "TR": "Ottoman", "US": "American", "PL": "Polish", "NL": "Dutch", "PT": "Portuguese", "SE": "Swedish", "IT": "Italian"}
+const FIGHT := [ # name, year, one side, the other, who won: 0 or 1
+	["Izmail", 1790, ["RU"], ["TR"], 0], ["Valmy", 1792, ["FR"], ["PR", "AT"], 0], ["Jemappes", 1792, ["FR"], ["AT"], 0], ["Zieleńce", 1792, ["PL"], ["RU"], 0], ["Neerwinden", 1793, ["AT", "NL"], ["FR"], 0], ["Toulon", 1793, ["FR"], ["GB", "ES"], 0],
+	["Racławice", 1794, ["PL"], ["RU"], 0], ["Praga", 1794, ["RU"], ["PL"], 0], ["Fleurus", 1794, ["FR"], ["AT", "NL"], 0], ["Kaiserslautern", 1794, ["PR"], ["FR"], 0], ["the Black Mountain", 1794, ["FR"], ["ES", "PT"], 0], ["Fallen Timbers", 1794, ["US"], [], 0],
+	["Lodi", 1796, ["FR"], ["AT"], 0], ["Arcole", 1796, ["FR"], ["AT"], 0], ["Würzburg", 1796, ["AT"], ["FR"], 0], ["Rivoli", 1797, ["FR", "IT", "PL"], ["AT"], 0], ["the Pyramids", 1798, ["FR"], ["TR"], 0],
+	["Acre", 1799, ["TR", "GB"], ["FR"], 0], ["Aboukir", 1799, ["FR"], ["TR"], 0], ["the Trebbia", 1799, ["RU", "AT"], ["FR", "PL"], 0], ["Novi", 1799, ["RU", "AT"], ["FR"], 0], ["Zürich", 1799, ["FR"], ["RU", "AT"], 0], ["Bergen in Holland", 1799, ["FR", "NL"], ["GB", "RU"], 0], ["Stockach", 1799, ["AT"], ["FR"], 0],
+	["Marengo", 1800, ["FR"], ["AT"], 0], ["Hohenlinden", 1800, ["FR", "PL"], ["AT"], 0], ["Alexandria", 1801, ["GB"], ["FR"], 0], ["Assaye", 1803, ["GB"], [], 0]]
+const LATE := {"Marengo": 1800.45, "Hohenlinden": 1800.92} # the year alone is not enough for these two
+
+static func fresh(o: String) -> Dictionary: # the life the creator starts from
+	var b: String = {"FR": "FR", "AT": "AT", "GB": "GB", "RU": "RU", "PR": "PR", "ES": "ES", "TR": "TR"}.get(o, "FR")
+	return {"born": b, "town": towns(b)[0], "year": 1775, "family": "shop", "trade": "drum", "served": "", "rank": 0, "from": 1795, "till": 1799, "since": 1794, "why": "home", "temper": ["bold", "honest"], "fought": [], "own": "", "in": o}
+
+static func towns(b: String) -> Array:
+	return Array(String(PLACE[b][2]).split(" ")).map(func(s): return s.replace("_", " "))
+
+static func name_of(b: String, g := RandomNumberGenerator.new()) -> String:
+	if g.seed == 0: g.randomize()
+	var f: PackedStringArray = String(PLACE[b][3]).split(" ")
+	var l: PackedStringArray = String(PLACE[b][4]).split(" ")
+	return "%s %s" % [f[g.randi() % f.size()], l[g.randi() % l.size()].replace("_", " ")]
+
+static func age(l: Dictionary, day := 0.0) -> int:
+	return 1805 + int(day / 365.0) - int(l.year)
+
+static func right(l: Dictionary) -> void: # keeps the years possible: nobody serves before he is fourteen, or in two armies at once
+	var first: int = l.year + 14
+	if l.served != "":
+		l.from = clampi(l.from, maxi(1788, first), 1803)
+		l.till = clampi(l.till, l.from, 1804)
+		l.since = maxi(l.since, l.till)
+	l.since = clampi(l.since, maxi(1788, first), 1804)
+	if l.served == l.in: l.served = ""
+	if PLACE[l.born][5] != l.in and l.why == "home": l.why = "adv"
+	var can := chances(l).map(func(f): return f[0])
+	l.fought = l.fought.filter(func(n): return n in can)
+
+static func chances(l: Dictionary) -> Array: # the battles he can have been in
+	return FIGHT.filter(func(f): return side(l, f) != "")
+
+static func side(l: Dictionary, f: Array) -> String: # the army he would have stood in at that battle, or nothing
+	var when: float = LATE.get(f[0], float(f[1]))
+	if l.served != "" and (l.served in f[2] or l.served in f[3]) and when >= l.from and when < l.till + 1.0: return l.served
+	if (l.in in f[2] or l.in in f[3]) and when >= l.since + (0.6 if l.served != "" and l.since == l.till else 0.0): return l.in
+	return ""
+
+static func battle(n: String) -> Array:
+	for f in FIGHT: if f[0] == n: return f
+	return []
+
+static func skills(l: Dictionary) -> Dictionary:
+	var sk := {}
+	for k in Staff.SKILL: sk[k] = 5.0
+	for d in [FAMILY[l.family][1], TRADE[l.trade][1], WHY[l.why][1]]: for k in d: sk[k] += d[k]
+	var years: int = 1805 - l.since + (l.till - l.from if l.served != "" else 0)
+	for k in ["lead", "tact", "march"]: sk[k] += years * 0.7
+	for k in ["supply", "scout", "polit"]: sk[k] += maxf(0.0, age(l) - 22) * 0.35
+	sk.tact += 3.0 * l.fought.size()
+	sk.lead += 2.0 * l.rank if l.served != "" else 0.0
+	return sk
+
+static func quick(l: Dictionary, day := 0.0) -> float: # the young learn faster
+	return clampf(1.35 - 0.014 * (age(l, day) - 18), 0.65, 1.35)
+
+static func gold(l: Dictionary) -> int: return FAMILY[l.family][2]
+
+static func story(l: Dictionary) -> String: # his life in a few sentences
+	var s := "Born at %s in %d, %s by family. First %s." % [l.town, l.year, FAMILY[l.family][0].to_lower(), TRADE[l.trade][0].to_lower()]
+	if l.served != "": s += " %s in the %s army from %d to %d." % [String(RANK[l.rank]).capitalize(), ARMY[l.served], l.from, l.till]
+	s += " In %s service since %d." % [Realm.LAND[l.in][1], l.since]
+	if l.fought.size() > 0: s += " Fought at %s." % " and ".join([", ".join(l.fought.slice(0, -1)), l.fought[-1]] if l.fought.size() > 1 else [l.fought[0]])
+	return s
+
+static func roll(o: String, n: String) -> Dictionary: # the life of an officer, always the same for the same name
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(n) + 5
+	var l := fresh(o)
+	l.town = towns(l.born)[g.randi() % towns(l.born).size()]
+	l.year = g.randi_range(1758, 1781)
+	l.family = FAMILY.keys()[g.randi() % FAMILY.size()]
+	l.trade = TRADE.keys()[g.randi() % TRADE.size()]
+	l.since = clampi(l.year + g.randi_range(16, 22), 1788, 1803)
+	l.why = "home"
+	var t := TEMPER.keys()
+	l.temper = [t[g.randi() % 4], t[4 + g.randi() % 4]]
+	for f in chances(l): if g.randf() < 0.3 and l.fought.size() < 4: l.fought.append(f[0])
+	return l
+
+static func remarks(me_: Dictionary, he: Dictionary) -> Array: # what somebody with that life says about yours: [text, how he likes it]
+	var out := []
+	for n in me_.fought:
+		var f := battle(n)
+		var mine := side(me_, f)
+		if n in he.fought:
+			var his_ := side(he, f)
+			if (mine in f[2]) == (his_ in f[2]): out.append(["You were at %s? Then you are one of us." % n, 9])
+			else: out.append(["At %s we stood on opposite sides. You shot well that day." % n, 3 if "proud" not in he.temper else -4])
+		elif he.in in f[2] and mine in f[2] or he.in in f[3] and mine in f[3]: out.append(["So he did fight with us, at %s." % n, 4])
+	if PLACE[me_.born][5] != he.in:
+		var who: String = PLACE[me_.born][1]
+		var an := "An" if who[0] in "AEIOU" else "A"
+		if "proud" in he.temper or "hard" in he.temper: out.append(["%s %s, giving orders to %s?" % [an, who, {"FR": "Frenchmen", "AT": "the Emperor's men", "GB": "the King's men", "RU": "Russians", "PR": "Prussians", "ES": "Spaniards", "TR": "the Sultan's men"}.get(he.in, "us")], -7])
+		else: out.append(["%s %s? You have come a long way to be shot at." % [an, who], 1])
+	if me_.served != "" and me_.served != he.in and not me_.fought.any(func(n): return side(me_, battle(n)) == me_.served and (he.in in battle(n)[2]) != (me_.served in battle(n)[2]) and (he.in in battle(n)[2] or he.in in battle(n)[3])): out.append(["The %s army? What do they teach there?" % ARMY[me_.served], 0])
+	if me_.town == he.town: out.append(["From %s? I was born two streets from the market there." % me_.town, 8])
+	if me_.family == he.family and me_.family != "noble": out.append(["Your people were %s? So were mine." % FAMILY[me_.family][0].to_lower(), 4])
+	if me_.family == "noble" and he.in == "FR" and he.family in ["farm", "craft"]: out.append(["An old name. We had a revolution about that.", -5])
+	if age(me_) < age(he) - 14: out.append(["He is young enough to be my son.", -3 if "proud" in he.temper else 0])
+	return out

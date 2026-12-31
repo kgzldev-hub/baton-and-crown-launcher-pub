@@ -1,0 +1,23 @@
+// What moves on a ship: yards turn to the wind, masts go overboard. mast: 0 the hull, 1 bowsprit, 2 fore, 3 main, 4 mizzen. The same for hull, sails and ropes
+uniform vec4 foot[5];                // where each mast stands, and how tall it is
+uniform vec4 fell[5];                // which way it falls (x, z), how far it is down (0 to 1.9), at what height it broke
+uniform float brace = 0.0;           // how the yards are turned
+vec3 rigged(vec3 p, float mast, float yard) {
+	int m = int(mast + 0.5);
+	if (m < 1) return p;
+	vec3 f = foot[m].xyz;
+	if (yard > 0.5 && m > 1) {
+		float c = cos(brace), s = sin(brace);
+		vec2 d = p.xz - f.xz;
+		p.xz = f.xz + vec2(d.x * c + d.y * s, -d.x * s + d.y * c);
+	}
+	float a = fell[m].z;
+	if (a > 0.0 && p.y > fell[m].w) {
+		vec3 o = vec3(f.x, fell[m].w, f.z), k = normalize(vec3(fell[m].y, 0.0, -fell[m].x)), v = p - o;
+		float w = min(a, 1.75);
+		v = v * cos(w) + cross(k, v) * -sin(w) + k * dot(k, v) * (1.0 - cos(w));
+		p = o + v;
+		p.y -= max(0.0, a - 1.75) * 60.0; // sinks beside her
+	}
+	return p;
+}

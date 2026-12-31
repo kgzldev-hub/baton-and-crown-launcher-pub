@@ -1,0 +1,151 @@
+class_name Options
+extends RefCounted
+# The settings: picture, sound, play and keys. The same page on the main menu, in a paused battle and on the map. Kept in user://settings.cfg.
+
+const PAGES := [["Picture", "look"], ["Sound", "sound"], ["Play", "play"], ["Keys", "keys"]]
+const BUS := [["all", "Master", "Everything", 100], ["music", "Music", "Music", 45], ["bands", "Bands", "Drums, fifes and pipes", 100], ["voices", "Voices", "Voices and shouts", 100], ["fight", "Fight", "Guns and fighting", 100]]
+static var FILE := "user://settings.cfg" # tests use their own
+static var page := "look"
+static var loud := {}          # by name: 0 to 100
+static var edge := false       # the mouse at the edge of the screen moves the view
+static var swift := 1.0        # how fast the view moves
+static var away := false       # silent while another window is in front
+const KEYS := {
+	"Battle: orders": [["Right click", "Move, or shoot at an enemy"], ["Right drag", "Draw out a line"], ["F", "Melee on and off"], ["Shift F", "Fire at will"], ["R", "Run"], ["H", "Halt"], ["G", "Officers may decide"], ["L", "Leave it to the general"], ["Shift 3", "Guns stay behind"]],
+	"Battle: formations": [["T", "Two lines, the usual one"], ["Shift 9", "Line of three ranks"], ["Shift 0", "Line by companies"], ["Shift 8", "Square, diamond, round shot"], ["Shift 7", "Guard"], ["Shift 6", "Marching column"], ["Shift 5", "Attack column, wedge"], ["Shift 4", "Loose order"]],
+	"Battle: view": [["W A S D", "Move"], ["Q  E", "Turn"], ["Wheel", "Closer, further"], ["Space", "Show all orders"], ["Tab", "Hide the flags"], ["1 to 5", "A corps"], ["Ctrl F1 to F8", "Save a group"], ["P", "Pause"], ["+  -", "Faster, slower"]],
+	"Campaign": [["Space", "Stop and go"], ["1  2  3", "Speed"], ["N", "Reports"], ["R", "Army"], ["I", "Supplies"], ["M", "World"], ["K  J", "Yourself, your court"], ["F", "Pace of the march"], ["Shift click", "Pin to the list"], ["F11", "Note a fault"]]}
+
+static func load_all(m) -> void:
+	var c := ConfigFile.new()
+	c.load(FILE)
+	for b in BUS: loud[b[0]] = clampi(int(c.get_value("sound", b[0], b[3])), 0, 100)
+	away = c.get_value("sound", "away", false)
+	edge = c.get_value("play", "edge", false)
+	swift = clampf(float(c.get_value("play", "swift", 1.0)), 0.4, 3.0)
+	Battle.bloody = c.get_value("play", "gore", true)
+	if m.score: m.score.which = c.get_value("sound", "score", "eras")
+	for b in BUS: turn(b[0])
+
+static func keep(part: String, k: String, x) -> void:
+	var c := ConfigFile.new()
+	c.load(FILE)
+	c.set_value(part, k, x)
+	c.save(FILE)
+
+static func turn(k: String) -> void: # the bus as loud as the slider says
+	for b in BUS:
+		if b[0] != k: continue
+		var i := AudioServer.get_bus_index(b[1])
+		if i < 0: return
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(0.0001, pow(loud[k] / 100.0, 1.6))))
+		AudioServer.set_bus_mute(i, loud[k] == 0)
+
+static func hush(yes: bool) -> void: # another window came to the front
+	if away and not loud.is_empty(): AudioServer.set_bus_mute(0, yes or loud["all"] == 0)
+
+static func push(on: Viewport) -> Vector2: # the mouse at the edge: which way
+	if not edge or not on.get_window().has_focus(): return Vector2.ZERO
+	var p := on.get_mouse_position()
+	var s := on.get_visible_rect().size
+	if p.x < 0 or p.y < 0 or p.x > s.x or p.y > s.y: return Vector2.ZERO
+	return Vector2(float(p.x >= s.x - 3.0) - float(p.x <= 2.0), float(p.y >= s.y - 3.0) - float(p.y <= 2.0))
+
+static func small(t: String) -> Label: return Paper.text(t, 15, Paper.FADED, false)
+
+static func slider(v: VBoxContainer, name_: String, now_: float, lo: float, hi: float, step: float, say: Callable, f: Callable, done := Callable()) -> HSlider:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 16)
+	v.add_child(h)
+	var a := Paper.text(name_, 17, Paper.LIGHT)
+	a.custom_minimum_size.x = 240
+	h.add_child(a)
+	var s := HSlider.new()
+	s.focus_mode = Control.FOCUS_NONE
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = now_
+	s.scrollable = false
+	s.custom_minimum_size = Vector2(260, 26)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(s)
+	var z := Paper.text(say.call(now_), 16, Paper.TITLE)
+	z.custom_minimum_size.x = 64
+	h.add_child(z)
+	s.value_changed.connect(func(x):
+		z.text = say.call(x)
+		f.call(x))
+	if done.is_valid(): s.drag_ended.connect(func(_c): done.call())
+	return s
+
+static func rows(m, v: VBoxContainer, again: Callable) -> void:
+	v.custom_minimum_size.x = maxf(v.custom_minimum_size.x, 720)
+	m.pick(v, PAGES, page, func(x): page = x; again.call())
+	v.add_child(Paper.Rule.new())
+	match page:
+		"look": m.look_rows(v, again)
+		"sound":
+			for b in BUS:
+				slider(v, b[2], loud[b[0]], 0, 100, 5, func(x): return "off" if x == 0 else "%d" % x, func(x):
+					loud[b[0]] = int(x)
+					turn(b[0])
+					keep("sound", b[0], int(x)), func(): sample(m, b[0]))
+			if Score.there():
+				v.add_child(small("Which music"))
+				m.pick(v, [["ERAS", "eras"], ["Napoleon", "ntw"], ["Both", "both"]], m.score.which, func(x):
+					m.score.which = x
+					keep("sound", "score", x)
+					m.score.change()
+					again.call())
+			else: v.add_child(small("The music comes from Napoleon: Total War. It is not here: start the game with the launcher."))
+			v.add_child(small("When another window is in front"))
+			m.pick(v, [["Keep playing", false], ["Be silent", true]], away, func(x):
+				away = x
+				keep("sound", "away", x)
+				turn("all")
+				again.call())
+		"play":
+			slider(v, "Speed of the camera", swift, 0.4, 3.0, 0.1, func(x): return "x %.1f" % x, func(x):
+				swift = x
+				keep("play", "swift", x))
+			v.add_child(small("Mouse at the edge of the screen moves the view"))
+			m.pick(v, [["Off", false], ["On", true]], edge, func(x): edge = x; keep("play", "edge", x); again.call())
+			v.add_child(small("Blood and wounded men on the ground"))
+			m.pick(v, [["Show", true], ["Hide", false]], Battle.bloody, func(x): Battle.bloody = x; keep("play", "gore", x); again.call())
+			v.add_child(small("Fog of war in single battles. A campaign always has it"))
+			m.pick(v, [["Fog of war", true], ["See everything", false]], m.fog, func(x): m.fog = x; m.remember("fog", x); again.call())
+			if m.campaign:
+				v.add_child(small("Urgent reports stop the clock in this campaign"))
+				m.pick(v, [["Stop", true], ["Go on", false]], m.campaign.realm.me.stand.get("ring", true), func(x): m.campaign.realm.me.stand["ring"] = x; again.call())
+		"keys":
+			var g := GridContainer.new()
+			g.columns = 2
+			g.add_theme_constant_override("h_separation", 30)
+			g.add_theme_constant_override("v_separation", 12)
+			v.add_child(g)
+			for k in KEYS:
+				var q := VBoxContainer.new()
+				q.custom_minimum_size.x = 340
+				q.add_theme_constant_override("separation", 1)
+				g.add_child(q)
+				q.add_child(Paper.text(k, 16, Paper.TITLE))
+				for l in KEYS[k]:
+					var h := HBoxContainer.new()
+					q.add_child(h)
+					var a := Paper.text(l[0], 14, Paper.LIGHT)
+					a.custom_minimum_size.x = 104
+					h.add_child(a)
+					h.add_child(Paper.one(Paper.text(l[1], 14, Paper.FADED)))
+			v.add_child(small("The keys cannot be changed yet."))
+
+static func sample(m, k: String) -> void: # let go of a slider and hear what it does
+	var l: Dictionary = m.sounds.lib
+	if k == "fight" and l.has("musket"): m.sounds.play_flat("crack" if l.has("crack") else "musket", -6.0)
+	elif k == "bands" and l.has("sn_march"): m.sounds.play_flat("sn_march", -4.0, "Bands")
+	elif k == "voices" and m.sounds.speech:
+		var s: AudioStream = m.sounds.speech.clip("fr", ["inf/move", "inf/charge"])
+		if s:
+			m.sounds.officer.stream = s
+			m.sounds.officer.play()

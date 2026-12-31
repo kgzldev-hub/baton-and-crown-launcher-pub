@@ -1,0 +1,26 @@
+shader_type spatial;
+render_mode diffuse_lambert_wrap, specular_disabled, cull_disabled;
+global uniform vec3 field_look;
+uniform sampler2D leaves : source_color, filter_linear_mipmap;
+uniform sampler2D bark : source_color, repeat_enable, filter_linear_mipmap;
+varying float who;
+varying vec3 nrm;
+void vertex() {
+	who = INSTANCE_CUSTOM.x;
+	float t = TIME * 1.1 + INSTANCE_CUSTOM.y * 9.0;
+	VERTEX.xz += (sin(t + VERTEX.y) * 0.05 + sin(t * 2.7 + VERTEX.x * 2.0) * 0.03) * COLOR.a * vec2(1.0, 0.6);
+	nrm = NORMAL;
+}
+void fragment() {
+	if (COLOR.a < 0.5) ALBEDO = texture(bark, UV).rgb * 0.75;
+	else {
+		vec4 c = texture(leaves, UV);
+		ALBEDO = c.rgb * COLOR.r * mix(vec3(0.85, 0.95, 0.75), vec3(1.25, 1.1, 0.8), who);
+		float white = smoothstep(0.1, 0.7, field_look.x);
+		ALBEDO = mix(ALBEDO, mix(vec3(0.16, 0.13, 0.10), vec3(0.52, 0.55, 0.60), smoothstep(0.35, 0.8, c.g * 2.2 + who * 0.3)) * (0.5 + 0.6 * COLOR.r), white * 0.9); // rime and dead leaves
+		ALPHA = c.a * mix(1.25, 0.86, white);
+		ALPHA_SCISSOR_THRESHOLD = 0.42;
+		if (!FRONT_FACING) NORMAL = -NORMAL; // both sides of a leaf take the light of the crown
+	}
+	ROUGHNESS = 1.0;
+}

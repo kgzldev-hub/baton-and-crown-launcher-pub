@@ -1,0 +1,123 @@
+class_name Score
+extends Node
+# The music: quiet pieces on the map with silence between them, tense ones before a battle, big ones in the thick of it, the sea.
+# From the ERAS music pack or NTW's own (ntw/music, made by tools/ntw/music.gd). Without these files there is no music.
+
+const DIR := "res://ntw/music/"
+var main
+var list: Array = []
+var which := "eras"            # eras, ntw or both
+var mood := ""
+var now_: AudioStreamPlayer
+var old: AudioStreamPlayer
+var next_in := 2.0             # seconds of silence before the next piece
+var played: Array = []
+var job := -1
+var fresh: Array = []          # [stream, piece], out of the loading thread
+var hot := 99.0                # how long ago the guns last spoke
+var heard := []                # for tests
+
+func _init(m) -> void: main = m
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	if Ntw.off or not FileAccess.file_exists(DIR + "music.json"): return
+	if main.shot != "" or DisplayServer.get_name() == "headless" and OS.get_environment("MUSIC") == "": return
+	var l = JSON.parse_string(FileAccess.get_file_as_string(DIR + "music.json"))
+	if l is Array: list = l
+	for i in 2:
+		var p := AudioStreamPlayer.new()
+		p.bus = "Music"
+		p.volume_db = -60.0
+		add_child(p)
+		if i == 0: now_ = p
+		else: old = p
+
+static func there() -> bool: return FileAccess.file_exists(DIR + "music.json")
+
+func wish(dt: float) -> String: # what the moment asks for
+	hot = hot + dt if main.mode == "play" and main.battle and main.battle.started else 99.0
+	match main.mode:
+		"menu": return "menu"
+		"map":
+			var c: Campaign = main.campaign
+			if c == null: return ""
+			return land(c.realm)
+		"sea": return "sea"
+		"play":
+			if main.battle == null or main.practice: return ""
+			if main.battle.gunfire > 2.0: hot = 0.0
+			return "war" if hot < 40.0 and main.battle.started else "eve"
+	return ""
+
+func land(r: Realm) -> String: # guitars in Spain and Portugal, the duduk among the Ottomans
+	var t := r.nearest_town(r.me.p)
+	if t < 0: return "map"
+	return {"ES": "guitar", "PT": "guitar", "TR": "duduk"}.get(r.towns[t].o, "map")
+
+func fits(q: Dictionary, m: String) -> bool:
+	if q.mood != m: return false
+	return m in ["guitar", "duduk"] or which == "both" or q.set == which
+
+func _process(dt: float) -> void:
+	if list.is_empty(): return
+	var m := wish(dt)
+	if m != mood:
+		var quiet := mood == "" or m == ""
+		var kin: bool = mood in ["map", "guitar", "duduk"] and m in ["map", "guitar", "duduk"]
+		mood = m
+		if not kin: # on the map a piece is played to its end
+			swap()
+			next_in = 1.0 if m in ["war", "menu"] else 3.0
+			if quiet: next_in = 1.0
+	if AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")): return
+	if now_.playing: now_.volume_db = move_toward(now_.volume_db, now_.get_meta("db", 0.0), dt * 14.0)
+	if old.playing:
+		old.volume_db -= dt * 12.0
+		if old.volume_db < -50.0: old.stop()
+	if mood == "": return
+	if not fresh.is_empty():
+		WorkerThreadPool.wait_for_task_completion(job)
+		job = -1
+		var s: AudioStreamMP3 = fresh[0]
+		var q: Dictionary = fresh[1]
+		fresh = []
+		if fits(q, mood):
+			now_.stream = s
+			now_.set_meta("db", q.db)
+			now_.volume_db = -30.0
+			now_.play(randf_range(0.0, 0.7) * q.len if q.len > 500.0 else 0.0) # the long mixes begin somewhere
+			heard.append(q.f)
+			next_in = randf_range(25.0, 70.0) if mood in ["map", "guitar", "duduk"] else randf_range(3.0, 9.0)
+		return
+	if now_.playing or job >= 0: return
+	next_in -= dt
+	if next_in > 0.0: return
+	var l := list.filter(func(q): return fits(q, mood))
+	if l.is_empty(): l = list.filter(func(q): return q.mood == mood)
+	if l.is_empty(): return
+	var new_ := l.filter(func(q): return not q.f in played)
+	if new_.is_empty():
+		for q in l: played.erase(q.f)
+		new_ = l
+	var q: Dictionary = new_.pick_random()
+	played.append(q.f)
+	job = WorkerThreadPool.add_task(func(): # up to 20 MB: never while a picture waits
+		var s := AudioStreamMP3.new()
+		s.data = FileAccess.get_file_as_bytes(DIR + q.f + ".dat")
+		fresh.assign([s, q]))
+
+func swap() -> void: # the piece that plays fades out
+	if not now_.playing: return
+	old.stop()
+	var p := old
+	old = now_
+	now_ = p
+
+func change() -> void: # another collection was chosen
+	if list.is_empty(): return
+	swap()
+	next_in = 0.5
+
+func _exit_tree() -> void:
+	if job >= 0: WorkerThreadPool.wait_for_task_completion(job)

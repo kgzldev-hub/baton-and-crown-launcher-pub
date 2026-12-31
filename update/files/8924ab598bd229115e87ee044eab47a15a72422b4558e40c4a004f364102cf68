@@ -1,0 +1,222 @@
+class_name Crown
+extends RefCounted
+# What a country can still give and how long it goes on: its men fit to serve, its will to fight, prisoners. And the spirit of an army.
+# State: Realm.lands[o] = {men, full, will, held}. held: men of this country in enemy hands
+
+const SHARE := 75.0                 # men fit to serve for each size of its towns
+const REST := 0.6                   # the spirit of an ordinary army
+
+static func open_up(r: Realm) -> void:
+	for o in Realm.LAND:
+		if o == "XX" or r.lands.has(o): continue
+		var n := 0.0
+		for i in r.towns.size(): if r.born[i] == o: n += r.map.towns[i].w
+		r.lands[o] = {"men": n * SHARE, "full": n * SHARE, "will": 1.0, "held": 0}
+
+static func land(r: Realm, o: String) -> Dictionary:
+	return r.lands.get(o, {"men": 1e6, "full": 1e6, "will": 1.0, "held": 0})
+
+static func plenty(r: Realm, o: String) -> float:
+	var l := land(r, o)
+	return clampf(l.men / maxf(1.0, l.full), 0.0, 1.0)
+
+static func word(r: Realm, o: String) -> String:
+	var k := plenty(r, o)
+	return "plenty" if k > 0.6 else "enough" if k > 0.35 else "few" if k > 0.12 else "hardly any"
+
+static func dear(r: Realm, o: String) -> float: # men cost more where few are left
+	return 1.0 + 0.8 * maxf(0.0, 0.5 - plenty(r, o))
+
+static func draw(r: Realm, o: String, n: int) -> int: # men called up. There is always a trickle
+	var l := land(r, o)
+	var got := mini(n, maxi(0, int(l.men - l.full * 0.04)))
+	l.men -= got
+	return got
+
+static func daily(r: Realm) -> void:
+	var held := {}
+	for i in r.towns.size():
+		var o: String = r.towns[i].o
+		held[o] = held.get(o, 0.0) + r.map.towns[i].w * (0.4 if r.born[i] != o else 1.0)
+	for o in r.lands:
+		var l: Dictionary = r.lands[o]
+		var k := clampf(held.get(o, 0.0) * SHARE / maxf(1.0, l.full), 0.15, 1.3) # what it still holds
+		l.men = minf(l.full, l.men + l.full * k / 430.0) # over a year to fill up from nothing
+		l.will = clampf(l.will + (-0.0002 if r.at_war(o) and r.campaigning(o) else 0.0015), 0.0, 1.0)
+
+static func shaken(r: Realm, o: String, x: float) -> void:
+	if r.lands.has(o): r.lands[o].will = clampf(r.lands[o].will - x, 0.0, 1.0)
+
+static func town_lost(r: Realm, i: int, was: String, to: String) -> void:
+	if was == to or r.map.towns[i].w < 2: return
+	var part: float = r.map.towns[i].w * SHARE / maxf(300.0, land(r, r.born[i]).full)
+	if r.born[i] == was: shaken(r, was, part * 0.55 + (0.16 if r.has(i, "c") else 0.0))
+	if r.born[i] == to: shaken(r, to, -part * 0.5)
+
+static func beaten(r: Realm, o: String, by: String, lost: int, gone: bool) -> void: # an army lost a battle
+	var part := lost / maxf(800.0, land(r, o).full)
+	shaken(r, o, part * 0.6 + (0.09 if gone else 0.01))
+	shaken(r, by, -0.02)
+	if r.lands.has(o): r.lands[o].held += int(lost * 0.3)
+
+static func broken(r: Realm) -> String: # which side has had enough: "fr", "at" or nobody
+	if land(r, "FR").will < 0.22: return "fr"
+	if r.foes.all(func(o): return land(r, o).will < 0.22): return "at"
+	return ""
+
+static func made_peace(r: Realm) -> void: # the prisoners go home, and nobody wants to hear a drum for a while
+	for o in r.lands:
+		if not o in ["FR", "RU", "GB"] and not r.foes.has(o): continue
+		var l: Dictionary = r.lands[o]
+		l.men = minf(l.full, l.men + l.held * 0.8)
+		l.held = 0
+		l.will = maxf(l.will, 0.6)
+	home_again(r)
+
+static func home_again(r: Realm) -> void: # his own men who were taken
+	var n := int(r.me.get("taken", 0))
+	if n <= 0: return
+	r.me.taken = 0
+	var back := give_back(r, int(n * 0.85))
+	r.say("%d of your men return from captivity." % back)
+
+static func give_back(r: Realm, n: int) -> int:
+	var sum := 0
+	for u in r.me.units:
+		var x := mini(n - sum, maxi(0, Data.T[u.k].men - int(u.men) - int(u.get("lag", 0))))
+		u.men += x
+		sum += x
+	return sum
+
+# ---------- prisoners ----------
+
+static func caught(r: Realm) -> int:
+	var n := 0
+	for o in r.me.get("caught", {}): n += int(r.me.caught[o])
+	return n
+
+static func catch_(r: Realm, o: String, n: int) -> void:
+	if n <= 0: return
+	if not r.me.has("caught"): r.me.caught = {}
+	r.me.caught[o] = r.me.caught.get(o, 0) + n
+
+static func hand_over(r: Realm) -> String: # in a friendly town: two francs a head, and his own men in exchange
+	var n := caught(r)
+	var pay := int(n * 2.0)
+	var own := mini(int(r.me.get("taken", 0)), n)
+	var back := 0
+	if own > 0:
+		back = give_back(r, own)
+		r.me.taken = int(r.me.taken) - own
+	r.me.gold += pay
+	r.me.caught = {}
+	return "%d prisoners go to the depots. The state pays you %d francs.%s" % [n, pay, " %d of your own men are exchanged and come back." % back if back > 0 else ""]
+
+static func let_go(r: Realm) -> String: # on their word not to fight again
+	var n := caught(r)
+	for o in r.me.caught:
+		if r.lands.has(o):
+			r.lands[o].men = minf(r.lands[o].full, r.lands[o].men + int(r.me.caught[o]) * 0.5)
+			r.lands[o].held = maxi(0, r.lands[o].held - int(r.me.caught[o]))
+	r.me.caught = {}
+	r.me.mercy = r.me.get("mercy", 0) + 1
+	People.act(r, "kind", 2.0)
+	People.count(r, "mercy")
+	return "%d men give their word not to fight again this war, and go home. The enemy will hear of it." % n
+
+static func enlist(r: Realm) -> String: # some would rather serve than sit in a depot
+	var n := caught(r)
+	var will := int(n * 0.18)
+	var got := 0
+	for u in r.me.units:
+		if Data.T[u.k].k != "inf": continue
+		var x := mini(will - got, maxi(0, Data.T[u.k].men - int(u.men) - int(u.get("lag", 0))))
+		if x <= 0: continue
+		u.xp *= 1.0 - 0.5 * float(x) / Data.T[u.k].men
+		u.men += x
+		got += x
+	for o in r.me.caught.keys(): r.me.caught[o] = int(r.me.caught[o] * (1.0 - float(got) / maxf(1.0, n)))
+	r.me.spirit = maxf(0.0, r.me.get("spirit", REST) - 0.04)
+	return "%d of them take your coat. Your old soldiers do not like it." % got if got > 0 else "Nobody wants to, or your regiments are full."
+
+static func yields(r: Realm, p: Dictionary) -> float: # how likely it is that they lay down their arms when asked
+	if p.kind == "trader": return 1.0
+	var k := r.odds(p.units)
+	if k < 2.0 or p.get("proud", false): return 0.0
+	var x: float = (k - 2.0) * 0.11 + 0.5 * (REST - p.get("spirit", REST)) + 0.25 * p.get("weary", 0.0)
+	if p.o == "XX": x -= 0.25 # they know what waits for them
+	return clampf(x + 0.05 * r.me.get("mercy", 0), 0.0, 0.9)
+
+static func summon(r: Realm, p: Dictionary) -> bool: # he calls on them to surrender
+	if randf() >= yields(r, p):
+		p.proud = true
+		return false
+	var n := r.men(p.units)
+	if p.o == "XX": r.me.gold += n
+	else: catch_(r, p.o, n)
+	if r.lands.has(p.o): r.lands[p.o].held += n
+	r.me.gold += p.get("gold", 0.0)
+	if not p.get("load", {}).is_empty(): r.grab(p.load)
+	r.me.renown += maxi(1, roundi(0.3 * sqrt(r.power(p.units))))
+	shaken(r, p.o, 0.10 if p.kind == "army" else 0.02)
+	cheer(r.me, 0.10)
+	p.gone = true
+	if p.kind == "army": r.spawn_later(p)
+	r.say("%s lays down its arms before you: %d men." % [p.n, n], p.kind == "army")
+	r.parties.erase(p)
+	return true
+
+# ---------- the spirit of an army ----------
+
+static func cheer(p: Dictionary, x: float) -> void: # a victory, a defeat, a good word. It fades
+	p.glory = clampf(p.get("glory", 0.0) + x, -0.4, 0.35)
+
+static func reasons(r: Realm, p: Dictionary) -> Array: # what lifts and what presses on them
+	var l := [["Soldiers' ordinary temper", 0.55]]
+	var g: float = p.get("glory", 0.0)
+	if absf(g) > 0.02: l.append(["Victories" if g > 0 else "Defeats", g])
+	var w: float = p.get("weary", 0.0)
+	if w > 0.1: l.append(["Hard marches", -0.25 * w])
+	elif p.get("idle", 0) >= 3: l.append(["Rest", 0.08])
+	if p.kind == "me":
+		if p.food <= 0.0: l.append(["No bread", -0.35])
+		elif p.food < 4.0: l.append(["Bread is short", -0.08])
+		else: l.append(["Bread every day", 0.05])
+		if p.get("unpaid", 0) > 0: l.append(["No pay", -0.15 * mini(2, p.unpaid)])
+		if p.goods.get("wine", 0) > 0: l.append(["Wine on the wagons", 0.05])
+		if Staff.level(r, "lead") >= 1.0: l.append(["Your leadership", 0.012 * Staff.level(r, "lead")])
+		if p.get("stirred", -99.0) > r.day - 12.0: l.append(["Your words to them", 0.16 if Staff.has(r, "beloved") else 0.08])
+	else:
+		if p.get("fed", 1.0) < 0.6: l.append(["Hunger", -0.25])
+	if p.get("held", 0.0) > r.day: l.append(["The enemy at their heels", -0.05])
+	return l
+
+static func spirit(r: Realm, p: Dictionary) -> void: # once a day
+	var to := 0.0
+	for q in reasons(r, p): to += q[1]
+	to = clampf(to, 0.05, 1.0)
+	p.idle = p.get("idle", 0) + 1 if p.get("rested", false) else 0
+	p.glory = move_toward(p.get("glory", 0.0), 0.0, 0.004)
+	var s: float = move_toward(p.get("spirit", REST), to, 0.05)
+	p.spirit = s
+	for u in p.units:
+		u.heart = s
+		if s < 0.3:
+			var n := mini(int(u.men * 0.025 * (0.3 - s) / 0.3 + randf()), maxi(0, int(u.men) - 1))
+			u.men -= n
+	if p.kind == "me" and s < 0.3 and int(r.day) % 5 == 0: r.say("The army's spirit is broken. Men slip away every night.", true)
+
+static func mood(s: float) -> String:
+	return "splendid" if s > 0.8 else "good" if s > 0.58 else "fair" if s > 0.42 else "low" if s > 0.28 else "broken"
+
+static func speech(r: Realm) -> String: # he rides along the ranks. It works once in a while
+	if r.day - r.me.get("stirred", -99.0) < 20.0: return "They have heard you not long ago."
+	r.me.stirred = r.day
+	return "You ride along the ranks and speak to them. They cheer."
+
+static func gift(r: Realm) -> String: # double rations of wine
+	if r.me.goods.get("wine", 0) < 1: return "There is no wine on the wagons."
+	var n: int = mini(r.me.goods.wine, ceili(r.men(r.me.units) / 1200.0))
+	r.me.goods.wine -= n
+	cheer(r.me, 0.05)
+	return "%d load%s of wine go round tonight." % [n, "" if n == 1 else "s"]

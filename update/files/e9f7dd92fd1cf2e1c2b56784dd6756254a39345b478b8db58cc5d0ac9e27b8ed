@@ -1,0 +1,181 @@
+# Who of the other nineteen nations wears which soldier of the mod (since v0.030). Read by build.gd.
+# our regiment, the mod's recipe, what he carries. Regiments with the same recipe and the same load share one set of files, each in his own colours (ntw/same.json)
+#   m musket, r rifle, + backpack and pouch (the mod's 1803 to 1807 men have theirs on already), s sabre, h heavy sword, c carbine, l lance, g gunner, e eastern musket, y eastern sabre
+#   b at the end: he brings his own colours, officer and drums; the others borrow those of their nation's line
+# Where the mod only has a later uniform, a set with the cut of 1805 was taken: no cuirass for Russians, Saxons and Württembergers, green coats and hats for the Italians, hats for the Dutch and the Portuguese
+const WEAR := """
+gb_line britaininf_inf_line_british_foot m b
+gb_guard britaininfc_inf_militia_british_fencibles m
+gb_high britaininfb_inf_line_british_highland_foot m b
+gb_gren britaininf_inf_gre_british_foot m
+gb_light britaininf_inf_light_british_foot m
+gb_skir britain_inf_skirm_british_rifles r b
+gb_hus britaincavc_cav_light_british_light_dragoons sc
+gb_drag britaincavc_cav_heavy_british_dragoons hc
+gb_heavy britaincavc_cav_heavy_british_life_guards hc
+gb_gun britaininfb_art_foot_british_6_lber g
+ru_line russiainf_inf_line_russian_musketeers m b
+ru_guard russia_inf_regional_russia m
+ru_gren russiainf_inf_gren_russian_grenadiers m
+ru_light russiainf_inf_light_russian_jager m b
+ru_skir russiainf_inf_light_russian_jager r
+ru_hus russia_cav_light_russian_hussars sc
+ru_lan russia_cav_lancer_russian_cossack_cavalry l
+ru_drag russia_cav_heavy_russian_dragoons hc
+ru_heavy russia_cav_heavy_russian_dragoons h
+ru_gun russia_art_foot_russian_6_lber g
+pr_line prussiainf_inf_prussian_line_red m b
+pr_guard prussiainf_inf_prussian_line_blue m
+pr_gren prussiainf_inf_line_prussian_german_grenadiers_red m
+pr_light prussiainf_inf_prussian_light_jager m b
+pr_skir prussiainf_inf_prussian_light_jager r
+pr_hus prussiacav_cav_light_prussian_hussars sc
+pr_drag prussiacav_cav_heavy_prussian_dragoons_red hc
+pr_heavy prussiacav_cav_heavy_prussian_cuirassiers_red h
+pr_gun prussiainf_art_foot_prussian g
+es_line spanishinf_inf_spanish_line_fusiliers m b
+es_guard spain_inf_militia_spanish_provincial_militia m
+es_gren spanishinf_inf_gren_spanish_grenadiers_provincial m
+es_light spanishinf_inf_spanish_light_volunteer m b
+es_skir spain_inf_light_spanish_cazadores_cataluna m
+es_hus spanishcav_cav_light_spanish_1st_hussars sc
+es_drag spanishcav_cav_heavy_spanish_dragoons hc
+es_heavy spanishcav_cav_line_spanish_rey h
+es_gun spain_art_foot_spanish_9_lber g
+pt_line naples_inf_militia_militia m+ b
+pt_guard naples_inf_militia_militia m
+pt_gren sardinia_inf_gren_grenadiers m+
+pt_light spain_inf_light_spanish_cazadores m+
+pt_drag portugal_cav_stand_portuguese_cavalry sc
+pt_gun papal_states_art_foot_6_lber g
+dk_line denmarkinf_inf_line_infantry_blue m b
+dk_guard denmark_inf_dek_militia m
+dk_gren denmarkinf_inf_line_grenadiers_blue m
+dk_light denmarkinf_inf_line_light m b
+dk_skir denmarkinf_inf_elite_skirm r
+dk_hus sweden_cav_light_hussarsdk sc
+dk_drag denmark_cav_light_light_dragoons sc
+dk_heavy naples_cav_heavy_dragoons h
+dk_gun denmarkinf_art_foot_denmark g
+se_line sweden_inf_line_kalmar_reg m+ b
+se_guard sweden_inf_militia_militia m
+se_gren sweden_inf_line_sweden_tavastehus m+
+se_light sweden_inf_skirm_sweden_savolaks m+
+se_skir sweden_inf_skirm_sweden_savolaks r+
+se_hus sweden_cav_light_hussars sc
+se_drag sweden_cav_heavy_life_guards_of_horse hc
+se_heavy sweden_cav_heavy_dragoons_skanska h
+se_gun sweden_art_foot_6_lber g
+tr_line ottomans_inf_line_ottoman_beylik_janissary_musketeers e b
+tr_guard ottomans_inf_militia_ottoman_peasant_levy e
+tr_gren ottomans_inf_line_ottoman_nizam_i_cedit_infantry m b
+tr_light ottomans_inf_line_ottoman_albanian e
+tr_skir ottomans_inf_irreg_ottoman_bashi_bazouks e
+tr_hus ottomans_cav_light_ottoman_deli_horsemen y
+tr_lan ottomans_cav_light_ottoman_tartars l
+tr_heavy ottomans_cav_heavy_ottoman_siphai_cavalry y
+tr_gun ottomans_art_foot_ottoman_9_lber g
+na_line netherlands_inf_line_line_infantry m+ b
+na_guard naples_inf_militia_militia m
+na_gren naples_inf_gren_grenadiers m+
+na_light denmark_inf_militia_denmark_kyst m+
+na_hus naples_cav_light_hussars sc
+na_drag naples_cav_heavy_dragoons hc
+na_gun naples_art_foot_6_lber g
+bv_line bavariainf_inf_line m b
+bv_guard wurrtemberg_inf_militia_landwehr m
+bv_gren bavariainf_inf_gren_line m
+bv_light bavariainf_inf_skirm_jager m b
+bv_skir bavariainf_inf_skirm_jager r
+bv_hus bavariacav_cav_stand_chevauxlegers sc
+bv_drag bavariacav_cav_heavy_dragoons hc
+bv_gun bavariainf_art_artillery_bavaria g
+wu_line wurtemberginf_2_inf_line_yellow m b
+wu_guard wurrtemberg_inf_militia_landwehr m
+wu_gren wurtemberginf_2_inf_gre_garde m
+wu_light wurtemberginf_2_inf_light_blue m b
+wu_skir wurtemberginf_2_inf_light_black r
+wu_hus wurtembergcav_2_cav_chevaux sc
+wu_heavy hessen_cav_heavy_sweden_lifdragon h
+wu_gun wurtemberginf_2_art_foot_wurttemberg g
+bd_line hessen_inf_gren_wurttemberg_baden m+ b
+bd_guard wurrtemberg_inf_militia_landwehr m
+bd_gren naples_inf_gren_grenadiers m+
+bd_skir oldenburg_inf_light_wurttemberg_baden r+
+bd_hus bavaria_cav_heavy_dragoons_baden sc
+bd_gun wurrtemberg_art_foot_6_lber g
+sa_line saxony_inf_line_friedrich m+ b
+sa_guard saxony_inf_militia_landwehr m
+sa_gren saxony_inf_gren_grenadiers m+
+sa_skir saxony_inf_line_friedrich m+
+sa_hus saxony_cav_light_hussars sc
+sa_drag saxony_cav_stand_chevauxlegers sc
+sa_heavy saxony_cav_heavy_carabiniers_saxony h
+sa_gun saxony_art_foot_6_lber g
+it_line netherlands_inf_line_line_infantry m+
+it_guard kingdom_italy_inf_militia_militia m
+it_gren naples_inf_gren_grenadiers m+
+it_light italyinf_inf_light_italykingdom_chasseurs m
+it_skir italyinf_inf_light_italykingdom_chasseurs m
+it_hus kingdom_italy_cav_light_italian_chasseurs_a_cheval sc
+it_drag italycav_cav_heavy_italykingdom_dragoons_1805 hc
+it_gun italyinf_art_horse_italykingdom_6lb_1805 g
+ba_line netherlands_inf_line_line_infantry m+
+ba_guard naples_inf_militia_militia m
+ba_gren naples_inf_gren_grenadiers m+
+ba_light hessen_inf_skirm_jager m+
+ba_skir hessen_inf_skirm_jager m+
+ba_hus united_netherlands_cav_light_hussars sc
+ba_drag nederlandcav18061811_cav_heavy_dutch_2e_cuirassiers sc
+ba_heavy naples_cav_heavy_dragoons hc
+ba_gun naples_art_foot_6_lber g
+ch_line netherlands_inf_line_line_infantry m+
+ch_guard denmark_inf_dek_militia m
+ch_light kingdom_italy_inf_light_swiss_saint_gall m+
+ch_skir britain1_inf_skirm_swiss_argovie r+
+ch_hus spain_cav_light_swiss_chasseurs sc
+ch_gun naples_art_foot_6_lber g
+pa_line papal_states_inf_line_line_infantry m+ b
+pa_guard naples_inf_militia_militia m
+pa_drag papal_states_cav_heavy_dragoons hc
+pa_gun papal_states_art_foot_6_lber g
+sd_line piedmont_inf_line_line_infantry m+ b
+sd_guard piedmont_inf_militia_militia m
+sd_gren piedmont_inf_gren_grenadiers m+
+sd_light denmark_inf_militia_denmark_kyst m+
+sd_drag piedmont_cav_heavy_dragoons hc
+sd_gun piedmont_art_foot_6_lber g
+im_line hessen_inf_line_musketeers m+ b
+im_guard hessen_inf_militia_landwehr m
+im_gren hessen_inf_gren_grenadiers m+
+im_skir hessen_inf_skirm_jager r+
+im_hus hessen_cav_stand_chevauxlegers sc
+im_gun hessen_art_foot_6_lber g
+"""
+const LOAD := {"m": ["euro_musket03", "gen_musket_ramrod01", "gen_socket_bayonet"], "r": ["nap_shortrifle", "gen_musket_ramrod01"], "+": ["nap_backpack_generic", "nap_ammopouch"], "s": ["euro_cavalrysabre"], "h": ["euro_straightsabre"], "c": ["euro_carbine"],
+	"l": ["gen_lance"], "g": ["euro_hanger01", "gen_cannon_stoker", "gen_cannonball"], "e": ["east_musket01", "gen_musket_ramrod01", "east_powderhorn01"], "y": ["east_cavalrysabre"]}
+const HORSES := {"gb": "britain", "ru": "russia", "pr": "prussia", "es": "spain", "pt": "portugal", "dk": "denmark", "se": "sweden", "tr": "greece", "na": "france", "bv": "bavaria", "wu": "wurttemberg", "bd": "wurttemberg", "sa": "saxony", "it": "france", "ba": "netherlands", "ch": "swiss_confederation", "pa": "papal_states", "sd": "france", "im": "hessen"}
+const PICK := {"wurtemberginf_2_inf_line_yellow": {"torsos": 1}} # not the first of the coats: that one is a greatcoat
+const FACED := {"gb_line": "e0b040", "ru_line": "a01010", "pr_line": "b01818", "bv_line": "a01818", "es_line": "203358", "dk_line": "1c3a60"} # their collars and cuffs are painted in one colour: found by it and dyed for each regiment
+
+static func table(units: Dictionary, saddles: Dictionary) -> Dictionary: # adds to both, and says who shares whose clothes
+	var same := {}
+	var owner_ := {}
+	for l in WEAR.strip_edges().split("\n"):
+		var q := l.split(" ")
+		var id := q[1] + " " + q[2]
+		if owner_.has(id) and q.size() < 4:
+			same[q[0]] = owner_[id]
+			continue
+		owner_[id] = q[0]
+		var kit := []
+		for c in q[2]: kit += LOAD[c]
+		if q[0] == "gb_line" or q[0].begins_with("gb") and "m" in q[2]: kit[0] = "euro_musket02"
+		units[q[0]] = [q[1]] + kit
+		if "_cav_" in q[1]: saddles[q[0]] = "hussar" if "s" in q[2] or "l" in q[2] or "y" in q[2] else "covered"
+		if q.size() > 3:
+			var east: bool = q[0] == "tr_line"
+			units[q[0] + "_b"] = [q[1] + ".standard_bearer", "euro_flagpole"]
+			units[q[0] + "_o"] = [q[1] + ".officer", "east_cavalrysabre" if east else "euro_straightsabre", "euro_telescope01"]
+			units[q[0] + "_d"] = [q[1] + ".musician"] + (["east_drum", "east_rdrumstick01", "east_ldrumstick01", "euro_flute01"] if east else ["euro_drum", "euro_rdrumstick01", "euro_ldrumstick01", "euro_flute01"])
+	return same

@@ -1,0 +1,360 @@
+class_name Ship
+extends Node3D
+# One ship: what she looks like and the state she is in. The hulls, sails and ropes are those of NTW (tools/ntw/ships.gd), for our own use only.
+# Ours: z is forward, x to starboard... seen from above with z up, x points to the left hand: port is +x, starboard is -x. sea.gd moves her and lets her fight
+
+# decks: [guns on each side, pounds]. men and guns after the usual establishments of the time (general knowledge, not checked ship by ship). hull, way (m/s at best), helm (degrees a second): ours
+const KIND := {
+	"brig": {"n": "Brig", "g": 18, "decks": [[9, 18]], "men": 120, "hull": 24.0, "way": 6.2, "helm": 4.6},
+	"sloop": {"n": "Sloop", "g": 16, "decks": [[8, 9]], "men": 110, "hull": 22.0, "way": 6.0, "helm": 4.8},
+	"f32": {"n": "Frigate, 32 guns", "g": 32, "decks": [[13, 12], [3, 6]], "men": 215, "hull": 52.0, "way": 6.5, "helm": 3.8},
+	"f38": {"n": "Frigate, 38 guns", "g": 38, "decks": [[14, 18], [5, 9]], "men": 284, "hull": 74.0, "way": 6.6, "helm": 3.6},
+	"s64": {"n": "Ship of the line, 64 guns", "g": 64, "decks": [[13, 24], [13, 18], [6, 9]], "men": 491, "hull": 125.0, "way": 5.4, "helm": 2.7},
+	"s74": {"n": "Ship of the line, 74 guns", "g": 74, "decks": [[14, 32], [14, 18], [9, 9]], "men": 590, "hull": 165.0, "way": 5.5, "helm": 2.6},
+	"s80": {"n": "Ship of the line, 80 guns", "g": 80, "decks": [[15, 32], [16, 24], [9, 12]], "men": 720, "hull": 190.0, "way": 5.5, "helm": 2.5},
+	"s98": {"n": "Three-decker, 98 guns", "g": 98, "decks": [[14, 32], [15, 18], [15, 18], [5, 12]], "men": 738, "hull": 230.0, "way": 4.6, "helm": 2.1},
+	"s100": {"n": "Three-decker, 100 guns", "g": 100, "decks": [[15, 32], [14, 24], [15, 12], [6, 12]], "men": 850, "hull": 255.0, "way": 4.8, "helm": 2.1},
+	"s120": {"n": "Three-decker, 120 guns", "g": 120, "decks": [[16, 36], [17, 24], [17, 12], [10, 8]], "men": 1100, "hull": 300.0, "way": 5.0, "helm": 2.0},
+	"s140": {"n": "Four-decker, 136 guns", "g": 136, "decks": [[15, 36], [16, 24], [16, 12], [15, 8], [6, 6]], "men": 1050, "hull": 315.0, "way": 4.0, "helm": 1.7},
+	"trader": {"n": "Merchantman", "g": 8, "decks": [[4, 6]], "men": 60, "hull": 60.0, "way": 4.8, "helm": 2.6}}
+# paint: the strakes along the guns, the trim. After common colours of 1805; single ships differed
+const PAINT := {"gb": [Color(0.82, 0.62, 0.22), Color(0.10, 0.10, 0.10)], "fr": [Color(0.52, 0.16, 0.10), Color(0.14, 0.18, 0.30)], "es": [Color(0.74, 0.52, 0.30), Color(0.45, 0.10, 0.08)], "ru": [Color(0.78, 0.74, 0.62), Color(0.12, 0.22, 0.18)], "dk": [Color(0.78, 0.58, 0.24), Color(0.40, 0.08, 0.07)], "se": [Color(0.80, 0.64, 0.24), Color(0.10, 0.16, 0.32)], "tr": [Color(0.55, 0.14, 0.10), Color(0.12, 0.30, 0.16)], "ba": [Color(0.76, 0.56, 0.22), Color(0.14, 0.20, 0.34)], "pt": [Color(0.78, 0.60, 0.26), Color(0.12, 0.18, 0.34)]}
+static var store := {}
+
+var kind := "s74"
+var nat := "gb"
+var title := ""
+var side := 0
+var d := {}                          # her line of KIND
+var gear := {}                       # what the builder wrote about her
+var mats := []
+var hull_m: ShaderMaterial
+var sail_m: ShaderMaterial
+var flag_m: ShaderMaterial
+var wake: MeshInstance3D
+var wake_m: ShaderMaterial
+var flag_: MeshInstance3D
+var long := 30.0                     # half her length
+var beam := 6.0
+var tall := 8.0                      # height of her side
+var muzzles := [[], []]              # port (+x), starboard (-x)
+var feet := PackedVector4Array()
+var fell := PackedVector4Array()
+
+static func has() -> bool:
+	if not store.has("has"): store.has = OS.get_environment("OLD_MEN") == "" and FileAccess.file_exists("res://ntw/ships_paint.dat") and FileAccess.file_exists("res://ntw/ship_s74.dat")
+	return store.has
+
+static func webp(b: PackedByteArray, srgb := true) -> Image:
+	var im := Image.new()
+	im.load_webp_from_buffer(b)
+	im.convert(Image.FORMAT_RGBA8 if srgb else Image.FORMAT_RGB8)
+	im.generate_mipmaps()
+	return im
+
+static func paint_() -> Array:
+	if not store.has("paint"):
+		var o: Dictionary = FileAccess.open("res://ntw/ships_paint.dat", FileAccess.READ).get_var()
+		var l := []
+		for k in ["col", "nor"]:
+			var a := Texture2DArray.new()
+			var im: Array[Image] = []
+			for b in o[k]: im.append(webp(b, k == "col"))
+			a.create_from_images(im)
+			l.append(a)
+		for q in 2:
+			var a := Texture2DArray.new()
+			var im: Array[Image] = [webp(o.side[q], q == 0), webp(o.side[q + 2], q == 0)]
+			a.create_from_images(im)
+			l.append(a)
+		for n in ["sailsa", "sailsb"]: l.append(ImageTexture.create_from_image(webp(FileAccess.get_file_as_bytes("res://ntw/ships_%s.dat" % n))))
+		store.paint = l
+	return store.paint
+
+static func ensign(n: String) -> Texture2D: # the flag at the stern
+	if store.has("ensign" + n): return store["ensign" + n]
+	var im := Image.create(180, 120, false, Image.FORMAT_RGBA8)
+	var red := Color(0.72, 0.06, 0.10)
+	var blue := Color(0.05, 0.11, 0.36)
+	var white := Color(0.93, 0.92, 0.88)
+	var box := func(x: float, y: float, w: float, h: float, c: Color) -> void: im.fill_rect(Rect2i(int(x * 180), int(y * 120), ceili(w * 180), ceili(h * 120)), c)
+	im.fill(white)
+	match n:
+		"gb": # the white ensign, which Nelson ordered for Trafalgar
+			box.call(0.44, 0, 0.12, 1, red)
+			box.call(0, 0.41, 1, 0.18, red)
+			for y in 56: for x in 82: # the union in the corner
+				var u := x / 81.0
+				var v := y / 55.0
+				var c := blue
+				var dd: float = minf(absf(u - v), absf(u + v - 1.0))
+				if dd < 0.13: c = white
+				if dd < 0.045: c = red
+				if absf(u - 0.5) < 0.12 or absf(v - 0.5) < 0.17: c = white
+				if absf(u - 0.5) < 0.065 or absf(v - 0.5) < 0.10: c = red
+				im.set_pixel(x, y, c)
+		"fr", "it":
+			box.call(0, 0, 0.334, 1, blue if n == "fr" else Color(0.05, 0.36, 0.16))
+			box.call(0.667, 0, 0.334, 1, red)
+		"es":
+			im.fill(Color(0.90, 0.68, 0.12))
+			box.call(0, 0, 1, 0.25, red)
+			box.call(0, 0.75, 1, 0.25, red)
+			box.call(0.27, 0.36, 0.10, 0.28, red)
+			box.call(0.37, 0.36, 0.10, 0.28, white)
+		"ru":
+			for y in 120: for x in 180: if minf(absf(x / 180.0 - y / 120.0), absf(x / 180.0 + y / 120.0 - 1.0)) < 0.085: im.set_pixel(x, y, blue.lightened(0.15))
+		"dk", "se":
+			im.fill(red if n == "dk" else blue.lightened(0.12))
+			var c := white if n == "dk" else Color(0.92, 0.75, 0.14)
+			box.call(0.30, 0, 0.12, 1, c)
+			box.call(0, 0.41, 1, 0.18, c)
+		"ba":
+			box.call(0, 0, 1, 0.334, red)
+			box.call(0, 0.667, 1, 0.334, blue)
+		"tr":
+			im.fill(red)
+			for y in 120: for x in 180:
+				var p := Vector2(x, y)
+				if p.distance_to(Vector2(78, 60)) < 32 and p.distance_to(Vector2(88, 60)) > 26 or p.distance_to(Vector2(112, 60)) < 9: im.set_pixel(x, y, white)
+		"na", "pt":
+			box.call(0.38, 0.22, 0.24, 0.5, red if n == "pt" else blue)
+			box.call(0.43, 0.30, 0.14, 0.34, white if n == "pt" else Color(0.9, 0.7, 0.2))
+		_:
+			im.fill(Color(0.5, 0.45, 0.35))
+	im.generate_mipmaps()
+	store["ensign" + n] = ImageTexture.create_from_image(im)
+	return store["ensign" + n]
+
+# ---------- building her ----------
+
+static func model(k: String) -> Dictionary: # meshes of one kind, shared by all of them
+	if store.has("m" + k): return store["m" + k]
+	var f := FileAccess.open_compressed("res://ntw/ship_%s.dat" % k, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	var o: Dictionary = f.get_var()
+	var cs := PackedColorArray()
+	for q in o.l.size(): cs.append(Color(o.l[q] / 32.0, 0, 0, o.own[q]))
+	var iron := 9.0 / 32.0
+	var add := func(a: Vector3, b: Vector3, ra: float, rb: float, col: Color, sides := 8, tile := 1.0) -> void: # a round stick
+		var z := (b - a).normalized()
+		var x := z.cross(Vector3.RIGHT if absf(z.x) < 0.8 else Vector3.UP).normalized()
+		var y := z.cross(x)
+		var from: int = o.v.size()
+		for q in sides + 1:
+			var w := q * TAU / sides
+			var n := x * cos(w) + y * sin(w)
+			for e in 2:
+				o.v.append((b if e else a) + n * (rb if e else ra))
+				o.n.append(n)
+				o.t.append_array([z.x, z.y, z.z, 1.0])
+				o.u.append(Vector2(q / float(sides) * 2.0, (a.distance_to(b) if e else 0.0) * 0.25 * tile))
+				o.u2.append(Vector2.ZERO)
+				cs.append(col)
+		for q in sides:
+			var i := from + q * 2
+			o.i.append_array([i, i + 1, i + 2, i + 1, i + 3, i + 2])
+	var guns := [[], []]
+	for p in o.ports:
+		if absf(p.x) < 2.6: continue
+		var s := signf(p.x)
+		guns[0 if s > 0 else 1].append(p + Vector3(s * 0.6, -0.12, 0))
+		add.call(p + Vector3(-s * 0.7, -0.12, 0), p + Vector3(s * 0.75, -0.08, 0), 0.24, 0.17, Color(iron, 0, 0), 7)
+		add.call(p + Vector3(s * 0.62, -0.085, 0), p + Vector3(s * 0.78, -0.08, 0), 0.21, 0.21, Color(iron, 0, 0), 7)
+	for g in guns: g.sort_custom(func(a, b): return a.z > b.z)
+	var wood := 20.0 / 32.0
+	for p in o.poles: add.call(p[0], p[1], p[2], p[3], Color(wood, (p[4] + 1) / 8.0, p[5]), 9 if p[2] > 0.3 else 6)
+	for p in o.poles: if p.size() > 6 and p[6] and p[4] >= 0: # the platform where one length stands on the other
+		add.call(p[1] - Vector3(0, 2.2, 0), p[1] - Vector3(0, 2.0, 0), 1.5, 1.6, Color(wood, (p[4] + 1) / 8.0, 0), 8)
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = o.v
+	a[Mesh.ARRAY_NORMAL] = o.n
+	a[Mesh.ARRAY_TANGENT] = o.t
+	a[Mesh.ARRAY_TEX_UV] = o.u
+	a[Mesh.ARRAY_TEX_UV2] = o.u2
+	a[Mesh.ARRAY_COLOR] = cs
+	a[Mesh.ARRAY_INDEX] = o.i
+	var hull := ArrayMesh.new()
+	hull.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	# the sails, courses with the one picture and the rest with the other. Which stands how high on its mast decides what it is
+	var sails := [[], []]
+	var by := {}
+	for s in o.sails: if s.square and s.m > 0:
+		var top := -1e9
+		for p in s.p: top = maxf(top, p.y)
+		s.top = top
+		by.get_or_add(s.m, []).append(s)
+	for m in by:
+		by[m].sort_custom(func(x, y): return x.top < y.top)
+		for q in by[m].size(): by[m][q].rank = mini(q, 2)
+	var flag_mesh: ArrayMesh = null
+	var pole := 0.0
+	for s in o.sails:
+		if s.flag:
+			for p in s.p: pole = maxf(pole if pole != 0.0 else -1e9, p.z)
+			flag_mesh = sheet([s], pole)
+		elif s.square and s.m == 0: continue # the sail under the bowsprit had gone out of use
+		else: sails[1 if s.tex == "sailsb" else 0].append(s)
+	var r := []
+	r.resize(Mesh.ARRAY_MAX)
+	var rv := PackedVector3Array()
+	var rn := PackedVector3Array()
+	var ru := PackedVector2Array()
+	var rc := PackedFloat32Array()
+	var ri := PackedInt32Array()
+	for q in o.ropes:
+		var from := rv.size()
+		var dir: Vector3 = (q[1] - q[0]).normalized()
+		for e in 4:
+			rv.append(q[1] if e > 1 else q[0])
+			rn.append(dir)
+			ru.append(Vector2(1 if e % 2 else -1, 0))
+			rc.append_array([(q[4] if e > 1 else q[2]) + 1, q[5] if e > 1 else q[3], 0.035, (q[2] if e > 1 else q[4]) + 1])
+		ri.append_array([from, from + 1, from + 2, from + 1, from + 3, from + 2])
+	r[Mesh.ARRAY_VERTEX] = rv
+	r[Mesh.ARRAY_NORMAL] = rn
+	r[Mesh.ARRAY_TEX_UV] = ru
+	r[Mesh.ARRAY_CUSTOM0] = rc
+	r[Mesh.ARRAY_INDEX] = ri
+	var ropes := ArrayMesh.new()
+	ropes.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, r, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	var feet_ := PackedVector4Array([Vector4.ZERO])
+	for q in 4:
+		if q < o.masts.size():
+			var m: Array = o.masts[q]
+			feet_.append(Vector4(m[0].x, m[0].y, (m[0].z + m[1].z) * 0.5, m[1].y))
+		else: feet_.append(Vector4(0, -100, 0, 0))
+	var ao: Texture2D = ImageTexture.create_from_image(webp(o.ao, false)) if o.has("ao") else null
+	store["m" + k] = {"hull": hull, "sails": [sheet(sails[0]), sheet(sails[1])], "flag": flag_mesh, "ropes": ropes, "feet": feet_, "guns": guns, "low": o.low, "top": o.top, "ao": ao, "masts": o.masts.size()}
+	return store["m" + k]
+
+static func sheet(l: Array, pole := 0.0) -> ArrayMesh: # sails as one mesh, each triangle cut in four
+	if l.is_empty(): return null
+	var v := PackedVector3Array()
+	var u := PackedVector2Array()
+	var c0 := PackedFloat32Array()
+	var c1 := PackedFloat32Array()
+	var ix := PackedInt32Array()
+	var n := 0
+	for s in l:
+		n += 1
+		var low := Vector3.ONE * 1e9
+		var top := -low
+		for p in s.p:
+			low = low.min(p)
+			top = top.max(p)
+		var wide := top.x - low.x if s.square else top.z - low.z
+		var kind_: int = s.get("rank", 3) if s.square else 3
+		var p: Array = s.p.duplicate()
+		var t: Array = s.u.duplicate()
+		var tri: Array = Array(s.i)
+		var mid := {}
+		var half := func(a: int, b: int) -> int:
+			var key := Vector2i(mini(a, b), maxi(a, b))
+			if not mid.has(key):
+				mid[key] = p.size()
+				p.append((p[a] + p[b]) * 0.5)
+				t.append((t[a] + t[b]) * 0.5)
+			return mid[key]
+		var out := []
+		for q in range(0, tri.size(), 3):
+			var a: int = half.call(tri[q], tri[q + 1])
+			var b: int = half.call(tri[q + 1], tri[q + 2])
+			var c: int = half.call(tri[q + 2], tri[q])
+			out.append_array([tri[q], a, c, a, tri[q + 1], b, c, b, tri[q + 2], a, b, c])
+		var from := v.size()
+		for q in p.size():
+			v.append(p[q])
+			u.append(Vector2(t[q].x, 1.0 - t[q].y) if s.flag else t[q])
+			c0.append_array([s.m + 1, 1.0 if s.square else 0.0, kind_, top.y])
+			c1.append_array([wide, top.y - low.y, fposmod(n * 0.37, 1.0), pole])
+		for q in out: ix.append(from + q)
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v
+	var ns := PackedVector3Array()
+	ns.resize(v.size())
+	ns.fill(Vector3(0, 0, 1))
+	a[Mesh.ARRAY_NORMAL] = ns
+	a[Mesh.ARRAY_TEX_UV] = u
+	a[Mesh.ARRAY_CUSTOM0] = c0
+	a[Mesh.ARRAY_CUSTOM1] = c1
+	a[Mesh.ARRAY_INDEX] = ix
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT | Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+	return m
+
+func build(k: String, nation: String, name_: String, wet := true) -> void: # wet: with foam round her
+	kind = k
+	nat = nation
+	title = name_
+	d = KIND[k]
+	fell.resize(5)
+	if not has(): # without the files of NTW a plain box takes her place, so the rules can still run
+		long = {"b": 18.0, "s": 28.0, "f": 21.0, "t": 25.0}[k[0]]
+		feet = PackedVector4Array([Vector4(), Vector4(0, 4, 24, 12), Vector4(0, 2, 14, 45), Vector4(0, 2, -3, 50), Vector4(0, 2, -18, 40)])
+		for q in 2: for i in d.g / 2: muzzles[q].append(Vector3(beam if q == 0 else -beam, 4, long * (0.8 - 1.6 * i / (d.g / 2.0))))
+		var b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(12, 14, long * 2.0)
+		b.mesh = bm
+		add_child(b)
+		return
+	gear = model(k)
+	feet = gear.feet
+	muzzles = gear.guns
+	long = (gear.top.z - gear.low.z) * 0.5
+	beam = gear.top.x
+	tall = gear.top.y * 0.72
+	var pic := paint_()
+	var col: Array = PAINT.get(nat, PAINT.gb)
+	hull_m = mat("hull", {"col": pic[0], "nor": pic[1], "side": pic[2], "side_n": pic[3], "ao": gear.ao, "band": Vector3(col[0].srgb_to_linear().r, col[0].srgb_to_linear().g, col[0].srgb_to_linear().b) * 1.5, "trim": Vector3(col[1].srgb_to_linear().r, col[1].srgb_to_linear().g, col[1].srgb_to_linear().b) * 1.5})
+	put(gear.hull, hull_m, 0.0)
+	sail_m = mat("sail", {"cloth": pic[4]})
+	var other := mat("sail", {"cloth": pic[5]})
+	if gear.sails[0]: put(gear.sails[0], sail_m, 0.0)
+	if gear.sails[1]: put(gear.sails[1], other, 0.0)
+	var r := put(gear.ropes, mat("rope", {}), 900.0)
+	r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if gear.flag:
+		flag_m = mat("sail", {"cloth": ensign(nat), "flag": true})
+		flag_ = put(gear.flag, flag_m, 0.0)
+	if wet:
+		wake = MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(150, long * 2.0 + 330.0)
+		pm.subdivide_width = 24
+		pm.subdivide_depth = 60
+		pm.center_offset = Vector3(0, 0, -150.0)
+		wake.mesh = pm
+		wake_m = ShaderMaterial.new()
+		wake_m.shader = load("res://wake.gdshader")
+		wake_m.set_shader_parameter("half_", long * 0.9)
+		wake_m.set_shader_parameter("wide", beam * 0.93)
+		wake_m.set_shader_parameter("spots", Sea.spots())
+		wake.material_override = wake_m
+		wake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wake.top_level = true
+		wake.custom_aabb = AABB(Vector3(-80, -10, -400), Vector3(160, 20, 520))
+		add_child(wake)
+	told("foot", feet)
+	told("fell", fell)
+
+func mat(sh: String, p: Dictionary) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://%s.gdshader" % sh)
+	for k in p: m.set_shader_parameter(k, p[k])
+	mats.append(m)
+	return m
+
+func put(mesh: Mesh, m: Material, far: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.visibility_range_end = far
+	mi.custom_aabb = AABB(Vector3(-40, -40, -70), Vector3(80, 120, 140))
+	add_child(mi)
+	return mi
+
+func told(k: String, v) -> void: # to everything that moves with the masts
+	for m in mats: m.set_shader_parameter(k, v)

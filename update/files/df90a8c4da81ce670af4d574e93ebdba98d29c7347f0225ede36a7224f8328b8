@@ -1,0 +1,227 @@
+class_name Fog
+# What each side can see of the other. A regiment is seen when somebody of the other side is near enough and no hill or wood lies between.
+# seen on a Battalion or Suite is always the view of the other side. Without fog it stays true. Only static functions. All distances are ours
+
+const FOOT := 520.0                  # how far infantry and gunners make out a regiment in the open
+const HORSE := 700.0                 # men on horseback see further, and scouts live from it
+const CHIEF := 760.0                 # a general has a telescope
+const WOOD := 90.0                   # how near one must come to see men among trees
+const SMOKE := 950.0                 # powder smoke gives everybody away
+const KEEP := 5.0                    # how long they stay in view after the last glimpse
+const FORGET := 120.0                # how long the last place is remembered
+
+static func tick(b: Battle, all := false) -> void: # an eighth of the regiments every tenth of a second
+	if b.fog_k < 0: all = true # the first look round
+	b.fog_k = (b.fog_k + 1) % 8
+	for i in b.units.size():
+		if not all and i % 8 != b.fog_k: continue
+		var u := b.units[i]
+		if u.men <= 0 and u.d.k != "art": continue
+		if spotted(b, u):
+			if not u.seen and u.side == 1 and b.now - u.seen_at > 60.0: sighted(b, u)
+			u.seen_at = b.now
+			u.seen = true
+		elif u.seen and (b.now - u.seen_at > KEEP or all): u.seen = false
+		if u.seen: u.seen_spot = u.mid if u.state != "gone" else u.gun_line
+		if u.side == 1 and (u.state != "gone" or u.d.k == "art"): u.visible = u.seen
+		if b.started and u.state == "ready" and u.order == "attack" and u.target != null and is_instance_valid(u.target) and not u.target.seen and u.target.seen_at > 0.0 and b.now - u.target.seen_at > 9.0: # they go on to where they saw him last
+			var to: Vector2 = u.target.seen_spot
+			var way := to - u.pos2()
+			if u.side == 0 and not u.led and not u.ally: b.say("%s has lost sight of the enemy" % u.title, false)
+			if way.length() > 30.0: u.go(to, atan2(way.x, way.y), 0.0, false)
+			else: u.halt()
+	for s in b.suites:
+		if s.gone: continue
+		var in_view := false
+		for o in b.units:
+			if o.side != s.side and o.state == "ready" and o.men > 0 and o.mid.distance_to(s.at()) < 420.0 and clear(b, o.mid, s.at(), 2.4): in_view = true
+			if in_view: break
+		s.seen = in_view
+		if s.side == 1: s.visible = in_view
+	if b.started and b.fog_k == 0:
+		for side in b.ai_sides: scouts(b, side)
+
+static func spotted(b: Battle, u: Battalion) -> bool:
+	var to := u.mid if u.state != "gone" else u.gun_line
+	if to == Vector2.ZERO and b.now < 0.1: to = u.pos2()
+	var shoots: bool = b.now - u.volley_at < 7.0 and u.volley_at > 0.0 or u.d.k == "inf" and u.busy_firing()
+	if u.d.k == "art" and not shoots: for q in u.gun_kick: if b.now - q < 9.0 and q > 0.0: shoots = true
+	var wood := b.in_wood(to)
+	var most := (SMOKE if not wood else 260.0) if shoots else WOOD if wood else 1e9
+	if u.form == "loose" and not shoots: most = minf(most, 400.0) # skirmishers know how to lie low
+	var y := Land.h(to.x, to.y)
+	var end := to
+	if u.hx > 30.0 and randf() < 0.6: end = u.body_field((0.8 if randf() < 0.5 else -0.8) * u.hx, 0.0) # a wing may stick out behind the hill
+	if u.watcher != null and is_instance_valid(u.watcher) and looks(b, u.watcher, u, to, end, y, most, shoots): return true
+	for o in b.units:
+		if o.side == u.side or o.state != "ready" or o.men <= 0 or o == u.watcher: continue
+		if looks(b, o, u, to, end, y, most, shoots):
+			u.watcher = o
+			return true
+	u.watcher = null
+	for s in b.suites:
+		if s.side == u.side or s.gone: continue
+		var from: Vector2 = s.at()
+		if from.distance_to(to) < minf(CHIEF, most) and clear(b, from, end, 2.8): return true
+	return false
+
+static func looks(b: Battle, o: Battalion, u: Battalion, to: Vector2, end: Vector2, y: float, most: float, shoots: bool) -> bool:
+	if o.state != "ready" or o.men <= 0: return false
+	var l := o.mid.distance_to(to) - (o.hx + u.hx) * 0.4
+	if l < 60.0 or l < 100.0 and o.mid.distance_to(to) < 130.0: return true
+	var far := HORSE if o.is_cav() else FOOT
+	far += clampf((Land.h(o.mid.x, o.mid.y) - y) * 9.0, -80.0, 260.0) # who stands high sees far
+	if shoots: far = SMOKE
+	if l > minf(far, most): return false
+	return clear(b, o.mid, end, 2.9 if o.is_cav() else 2.2)
+
+static func clear(b: Battle, from: Vector2, to: Vector2, eye: float) -> bool: # no hill and no wood between
+	var l := from.distance_to(to)
+	var n := ceili(l / 32.0)
+	var y0 := Land.h(from.x, from.y) + eye
+	var y1 := Land.h(to.x, to.y) + 1.9
+	for i in range(1, n):
+		var f := float(i) / n
+		var p := from.lerp(to, f)
+		if Land.h(p.x, p.y) > lerpf(y0, y1, f): return false
+	var way := (to - from) / maxf(l, 0.1)
+	for w in b.woods:
+		var c := Vector2(w.x, w.y) - from
+		var t := c.dot(way)
+		if t < w.z * 0.5 or t > l - w.z * 0.5: continue
+		if absf(c.cross(way)) > w.z * 0.75: continue
+		var p := from + way * t
+		if lerpf(y0, y1, t / l) < Land.h(p.x, p.y) + 9.0: return false # one can look over the trees from a height
+	return true
+
+static func sighted(b: Battle, u: Battalion) -> void:
+	if not b.started or b.now - b.sight_at < 25.0: return
+	b.sight_at = b.now
+	b.say("Enemy %s in sight" % {"inf": "infantry", "cav": "cavalry", "art": "guns"}[u.d.k], false)
+
+static func guess(b: Battle, side: int, from: Vector2) -> Dictionary: # nobody in sight: where to look for them. The last place they were seen, or one after the other the places where they may be
+	if not b.fog: return {}
+	var best := Vector2.INF
+	var bd := 1e9
+	for e in b.units:
+		if e.side == side or not e.alive() or e.seen_at < 0.0 or b.now - e.seen_at > FORGET: continue
+		if looked(b, side, e.seen_spot, 110.0): continue
+		var l := from.distance_to(e.seen_spot)
+		if l < bd:
+			bd = l
+			best = e.seen_spot
+	if best == Vector2.INF:
+		var way := 1.0 if side == 0 else -1.0
+		for q in [Vector2(0, 220), Vector2(330, 260), Vector2(-330, 260), Vector2(0, 480), Vector2(560, 60), Vector2(-560, 60), Vector2(450, -300), Vector2(-450, -300), Vector2(0, -320)]:
+			var p: Vector2 = q * Vector2(way, way)
+			if not looked(b, side, p, 210.0) and (best == Vector2.INF or p.distance_to(from) < best.distance_to(from) - 260.0): best = p
+	if best == Vector2.INF: best = Vector2(randf_range(-600, 600), randf_range(-400, 400))
+	return {"at": best, "all": [], "first": null, "guess": true}
+
+static func looked(b: Battle, side: int, p: Vector2, near: float) -> bool: # our own men stand there and see nobody
+	for u in b.units: if u.side == side and u.alive() and u.mid.distance_to(p) < near: return true
+	return false
+
+static func search(b: Battle, u: Battalion) -> void: # a regiment without a corps and without an enemy goes looking
+	if u.order != "none" or u.role == "back" and b.now < 200.0: return
+	var g := guess(b, u.side, u.pos2())
+	if g.is_empty(): return
+	var way: Vector2 = g.at - u.pos2()
+	if way.length() > 20.0: u.go(u.pos2() + way.normalized() * minf(90.0, way.length()), atan2(way.x, way.y))
+
+# ---------- scouts: light horse rides out until it knows where they are ----------
+
+static func scouts(b: Battle, side: int) -> void:
+	if b.now < b.scout_at[side]: return
+	b.scout_at[side] = b.now + 7.0
+	var known := 0
+	var all := 0
+	for e in b.units:
+		if e.side == side or not e.alive(): continue
+		all += e.men
+		if e.seen or e.seen_at > 0.0 and b.now - e.seen_at < 60.0: known += e.men
+	var out := b.units.filter(func(u): return u.side == side and u.has_meta("scout"))
+	if known > all * 0.6:
+		for u in out: u.remove_meta("scout")
+		return
+	if out.size() >= 2: return
+	var free := b.units.filter(func(u): return u.side == side and u.state == "ready" and u.is_cav() and u.d.mass < 1.1 and u.fighting.is_empty() and u.order != "attack" and u.tired < Data.TIRED * 0.6 and not u.has_meta("scout") and b.now - float(u.get_meta("rode", -999.0)) > 90.0 and (u.led or side in b.ai_sides) and not u.ally)
+	if free.is_empty(): return
+	var u: Battalion = free.pick_random()
+	var g := guess(b, side, u.pos2())
+	var way: Vector2 = (g.at - u.pos2()).normalized()
+	u.set_meta("scout", g.at + Vector2(way.y, -way.x) * (90.0 if u.pos2().x > g.at.x == (side == 0) else -90.0))
+	u.set_meta("rode", b.now)
+
+static func ride(b: Battle, u: Battalion) -> bool: # true: he is busy scouting
+	var to: Vector2 = u.get_meta("scout")
+	if not u.fighting.is_empty() or b.now - float(u.get_meta("rode", 0.0)) > 100.0 or u.pos2().distance_to(to) < 45.0:
+		u.remove_meta("scout")
+		return false
+	var e := b.nearest(u, 270.0)
+	if e != null: # he has seen enough
+		u.remove_meta("scout")
+		var way := (u.pos2() - e.centre()).normalized()
+		u.go(u.pos2() + way * 130.0, atan2(-way.x, -way.y), 0.0, true)
+		return true
+	if u.order != "move" or u.goal.distance_to(to) > 30.0:
+		var way := to - u.pos2()
+		u.go(to, atan2(way.x, way.y), 0.0, u.tired < Data.TIRED * 0.4)
+	return true
+
+# ---------- how a computer general reads the field ----------
+
+static func weak_spot(b: Battle, k: int, c: Dictionary, from: Vector2) -> Vector2: # where their line is easiest to break
+	var best := Vector2.INF
+	var top := -1e9
+	for e in b.units:
+		if e.side == c.side or not e.alive() or not e.seen or e.is_cav() or e.left: continue
+		var at := e.centre()
+		var l := from.distance_to(at)
+		if l > 750.0: continue
+		var s := -l * 0.12 + clampf(6.0 - e.mor, -3.0, 8.0) * 2.0 - (Land.h(at.x, at.y) - Land.h(from.x, from.y)) * 0.7
+		var along := e.fwd().orthogonal()
+		var hands := [false, false]
+		for o in b.units:
+			if o == e or o.side != e.side or not o.alive(): continue
+			var q := o.centre() - at
+			if q.length() < 150.0:
+				s -= 1.5
+				if absf(q.dot(along)) > absf(q.cross(along)): hands[int(q.dot(along) > 0.0)] = true
+		s += (0.0 if hands[0] else 7.0) + (0.0 if hands[1] else 7.0) # the end of a line, or a hole beside them
+		if e.men < e.n0 * 0.6: s += 6.0
+		if e.form in ["march", "attack"]: s += 5.0
+		if e.square(): s += 4.0
+		if b.in_wood(at): s -= 12.0
+		for j in b.corps.size(): if j != k and b.corps[j].side == c.side and b.corps[j].order in ["attack", "left", "right"] and not b.corps[j].fallen and b.corps[j].aim.distance_to(at) < 130.0: s -= 9.0 # that is another man's business
+		if s > top:
+			top = s
+			best = at
+	return best
+
+static func strain(b: Battle, k: int) -> float: # how hard pressed a corps is: 0 fresh, 1 at its end
+	var own := General.of(b, k)
+	if own.is_empty(): return 1.0
+	var men := 0
+	var mood := 0.0
+	for u in own:
+		men += u.men
+		mood += u.mor / own.size()
+	return clampf((1.0 - men / maxf(1.0, b.corps[k].men0)) * 1.2 + clampf(6.0 - mood, 0.0, 8.0) * 0.06, 0.0, 1.0)
+
+static func waits(b: Battle, side: int) -> bool: # the weaker army lets the other one come, for five minutes at most, or until the fight is on
+	if b.now > 300.0 or b.might(side) > b.might(1 - side) * 0.8: return false
+	return not b.corps.any(func(c): return c.side == side and not c.fallen and c.phase == "fight")
+
+static func outer(b: Battle, k: int, line: Array, ahead: Vector2) -> String: # does this corps stand at the end of the line, and at which?
+	if line.size() < 2: return ""
+	var side := Vector2(ahead.y, -ahead.x)
+	var mine := General.middle(General.of(b, k)).dot(side)
+	var left := true
+	var right := true
+	for q in line:
+		if q == k: continue
+		var x := General.middle(General.of(b, q)).dot(side)
+		if x > mine: left = false
+		else: right = false
+	return "left" if left else "right" if right else ""

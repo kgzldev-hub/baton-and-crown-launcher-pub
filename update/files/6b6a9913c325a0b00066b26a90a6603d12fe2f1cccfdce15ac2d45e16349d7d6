@@ -1,0 +1,757 @@
+class_name Meshes
+# Builds the men, horses and guns from rounded shapes. What a man wears comes from Nations.DRESS.
+# level 0 is for close by, 1 for the middle distance, 2 for far away.
+# COLOR.a = how much light reaches the spot (creases are darker). UV.x = colour rule: 0 as painted, 1 coat, 2 facings, 3 horse, 9 blue mark
+# UV.y = which leg: 1 and -1 a man's, 2 to 5 a horse's (left fore, right fore, left hind, right hind)
+# UV2.x = part: 1 upper arm, 5 forearm and hand, 2 weapon, 6 ramrod, 3 below the knee, 4 the horse's neck and head, 7 head and hat, 8 cloth that swings
+# A man's right hand is on the -x side. Arms hang straight down from the shoulder here; the shader puts the hands where they belong.
+# The weapon is built around the right hand's grip, its muzzle along +y, its underside towards +z.
+
+const WHITE := Color(0.84, 0.82, 0.76)
+const BLACK := Color(0.13, 0.12, 0.13)
+const SKIN := Color(0.76, 0.57, 0.46)
+const HAIR := Color(0.25, 0.17, 0.11)
+const WOOD := Color(0.36, 0.21, 0.12)
+const STEEL := Color(0.70, 0.73, 0.78)
+const BRASS := Color(0.82, 0.64, 0.24)
+const LEATHER := Color(0.42, 0.29, 0.19)
+const SHOULDER := 1.40
+
+var st: SurfaceTool
+var lvl := 0
+var n_ := 12
+var up := 0.0    # a rider sits this much higher
+var back := 0.0
+var w: Dictionary # what he wears
+var neck_part := 4.0
+
+func begin(l: int) -> void:
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	lvl = l
+	n_ = [12, 7, 4][l]
+	up = 0.0
+	back = 0.0
+
+func tri(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, col: Color, uv: Vector2, uv2: Vector2) -> void:
+	var l := [[a, na], [b, nb], [c, nc]]
+	if (b - a).cross(c - a).dot(na + nb + nc) > 0.0: l = [[a, na], [c, nc], [b, nb]] # the front of a face is the side its normals point to
+	for q in l:
+		st.set_color(col)
+		st.set_uv(uv)
+		st.set_uv2(uv2)
+		st.set_normal(q[1])
+		st.add_vertex(q[0])
+
+# a smooth skin over rings. ring = [centre, half width, half depth, light (optional), [colour, rule] (optional: from here on)]
+func loft(rings: Array, col: Color, pal := 0.0, part := 0.0, leg := 0.0, joint := 0.0, n := 0, caps := true) -> void:
+	if n == 0: n = n_
+	if lvl == 2: # far away: fewer rings, fewer sides
+		n = mini(n, 4)
+		if rings.size() > 3:
+			var few := []
+			for i in rings.size():
+				if i == 0 or i == rings.size() - 1 or i % 2 == 0 or rings[i].size() > 4: few.append(rings[i])
+			rings = few
+	var rows := []
+	var last := rings.size() - 1
+	for i in rings.size():
+		var g: Array = rings[i]
+		var t: Vector3 = (rings[mini(i + 1, last)][0] - rings[maxi(i - 1, 0)][0]).normalized()
+		var side := Vector3.RIGHT if absf(t.x) < 0.9 else Vector3.FORWARD
+		side = (side - t * side.dot(t)).normalized()
+		var o := side.cross(t)
+		var far: float = maxf(0.001, (rings[mini(i + 1, last)][0] - rings[maxi(i - 1, 0)][0]).length())
+		var slope: float = -((rings[mini(i + 1, last)][1] + rings[mini(i + 1, last)][2]) - (rings[maxi(i - 1, 0)][1] + rings[maxi(i - 1, 0)][2])) * 0.5 / far
+		var row := []
+		for k in n:
+			var a := TAU * k / n
+			var out: Vector3 = (side * sin(a) * g[2] + o * cos(a) * g[1]).normalized()
+			row.append([g[0] + side * sin(a) * g[1] + o * cos(a) * g[2], (out + t * slope).normalized()])
+		rows.append(row)
+	var c := col
+	var pp := pal
+	for i in last:
+		if rings[i].size() > 4:
+			c = rings[i][4][0]
+			pp = rings[i][4][1]
+		var la: float = rings[i][3] if rings[i].size() > 3 else 1.0
+		var lb: float = rings[i + 1][3] if rings[i + 1].size() > 3 else 1.0
+		var cc := Color(c.r, c.g, c.b, (la + lb) * 0.5)
+		for k in n:
+			var q := (k + 1) % n
+			tri(rows[i][k][0], rows[i + 1][k][0], rows[i + 1][q][0], rows[i][k][1], rows[i + 1][k][1], rows[i + 1][q][1], cc, Vector2(pp, leg), Vector2(part, joint))
+			tri(rows[i][k][0], rows[i + 1][q][0], rows[i][q][0], rows[i][k][1], rows[i + 1][q][1], rows[i][q][1], cc, Vector2(pp, leg), Vector2(part, joint))
+	if caps:
+		for e in [0, last]:
+			if maxf(rings[e][1], rings[e][2]) < [0.014, 0.022, 0.05][lvl]: continue
+			var away: Vector3 = (rings[e][0] - rings[1 if e == 0 else last - 1][0]).normalized()
+			var cc := Color(c.r, c.g, c.b, 0.9)
+			for k in n: tri(rings[e][0], rows[e][k][0], rows[e][(k + 1) % n][0], away, away, away, cc, Vector2(pp, leg), Vector2(part, joint))
+
+func limb(a: Vector3, b: Vector3, ra: Vector2, rb: Vector2, col: Color, pal := 0.0, part := 0.0, leg := 0.0, joint := 0.0, n := 0) -> void:
+	loft([[a, ra.x, ra.y], [b, rb.x, rb.y]], col, pal, part, leg, joint, n)
+
+func quad(p: Array, out: Vector3, col: Color, pal := 0.0, part := 0.0, leg := 0.0, joint := 0.0) -> void:
+	tri(p[0], p[1], p[2], out, out, out, col, Vector2(pal, leg), Vector2(part, joint))
+	tri(p[0], p[2], p[3], out, out, out, col, Vector2(pal, leg), Vector2(part, joint))
+
+func spot(k: float) -> void: # the blue mark a selected man stands on. UV.x = 9
+	var out := [Vector2(0, 0.56), Vector2(0.25, 0.30), Vector2(0.33, 0.0), Vector2(0.26, -0.26), Vector2(0, -0.42), Vector2(-0.26, -0.26), Vector2(-0.33, 0.0), Vector2(-0.25, 0.30)]
+	for i in 8:
+		var a: Vector2 = out[i] * k
+		var b: Vector2 = out[(i + 1) % 8] * k
+		if k > 1.5: # a horse is longer than it is wide
+			a.x *= 0.62
+			b.x *= 0.62
+		var u := Vector3.UP
+		var uv := Vector2(9, 0)
+		var v := func(p: Vector2, q: float) -> Vector3: return Vector3(p.x * q, 0, p.y * q)
+		tri(v.call(a, 1.0), v.call(b, 1.0), v.call(a, 0.72), u, u, u, WHITE, uv, Vector2.ZERO)
+		tri(v.call(b, 1.0), v.call(b, 0.72), v.call(a, 0.72), u, u, u, WHITE, uv, Vector2.ZERO)
+		tri(v.call(a, 0.72), v.call(b, 0.72), Vector3.ZERO, u, u, u, BLACK, uv, Vector2.ZERO)
+
+func r(x: float, y := -1.0) -> Vector2:
+	return Vector2(x, x if y < 0 else y)
+
+func pt(c: String) -> Color:
+	return Nations.paint(c)
+
+# ---------- the body ----------
+
+const TORSO := [[0.80, 0.070, 0.075, 0.0], [0.90, 0.158, 0.116, 0.0], [1.00, 0.152, 0.114, 0.0], [1.08, 0.150, 0.113, 0.004], [1.20, 0.172, 0.128, 0.010], [1.31, 0.186, 0.132, 0.010], [1.39, 0.182, 0.118, 0.004], [1.445, 0.125, 0.092, 0.0], [1.49, 0.066, 0.068, 0.0]]
+
+func girth(y: float) -> Array: # half width, half depth and middle of the trunk at a height
+	for i in TORSO.size() - 1:
+		if y <= TORSO[i + 1][0] or i == TORSO.size() - 2:
+			var k := clampf((y - TORSO[i][0]) / (TORSO[i + 1][0] - TORSO[i][0]), 0.0, 1.0)
+			return [lerpf(TORSO[i][1], TORSO[i + 1][1], k), lerpf(TORSO[i][2], TORSO[i + 1][2], k), lerpf(TORSO[i][3], TORSO[i + 1][3], k)]
+	return [0.1, 0.1, 0.0]
+
+func skin(a: float, y: float, off: float) -> Vector3: # a point on the trunk; angle 0 is straight ahead, positive to his left
+	var g := girth(y)
+	return Vector3(sin(a) * (g[0] + off), y + up, g[2] + cos(a) * (g[1] + off) + back)
+
+func strap(a0: float, y0: float, a1: float, y1: float, half: float, off: float, col: Color, pal := 0.0, half1 := -1.0, light := 1.0) -> void: # a band laid over the trunk
+	if half1 < 0.0: half1 = half
+	var steps: int = maxi(1, int(ceilf((absf(a1 - a0) * 0.16 + absf(y1 - y0)) / [0.09, 0.14, 0.40][lvl])))
+	var way := Vector2((a1 - a0) * 0.16, y1 - y0).normalized()
+	var c := Color(col.r, col.g, col.b, light)
+	var prev := []
+	for i in steps + 1:
+		var k := float(i) / steps
+		var a := lerpf(a0, a1, k)
+		var y := lerpf(y0, y1, k)
+		var h := lerpf(half, half1, k)
+		var l := skin(a - way.y * h / 0.16, y + way.x * h, off)
+		var q := skin(a + way.y * h / 0.16, y - way.x * h, off)
+		var nn := Vector3(sin(a), 0.1, cos(a)).normalized()
+		if i > 0:
+			tri(prev[0], l, q, prev[2], nn, nn, c, Vector2(pal, 0), Vector2.ZERO)
+			tri(prev[0], q, prev[1], prev[2], nn, prev[2], c, Vector2(pal, 0), Vector2.ZERO)
+		prev = [l, q, nn]
+
+func trunk(rides := false) -> void:
+	var rows := []
+	for g in TORSO: rows.append([Vector3(0, g[0] + up, g[3] + back), g[1], g[2], 0.72 if g[0] < 0.85 else 0.92 if g[0] < 1.1 else 1.0])
+	if lvl == 2: rows = [rows[0], rows[2], rows[5], rows[6], rows[8]]
+	rows[1 if lvl == 2 else 2].append([WHITE, 1.0]) # breeches up to the waist, the coat above
+	loft(rows, pt(w.l), 0)
+	loft([[Vector3(0, 1.452 + up, 0.002 + back), 0.088, 0.090], [Vector3(0, 1.535 + up, 0.008 + back), 0.066, 0.072]], WHITE, 2, 0, 0, 0, 0, false) # collar
+	var lap: String = w.lap
+	var belt := pt(w.b)
+	var tape := pt("white")
+	match lap: # the front of the coat
+		"-": 
+			if lvl == 0: for i in 7: strap(-0.05, 1.04 + i * 0.058, 0.05, 1.04 + i * 0.058, 0.009, 0.007, BRASS)
+		"but":
+			if lvl < 2: for s in [-1.0, 1.0]: for i in (6 if lvl == 0 else 4): strap(0.42 * s - 0.05, 1.05 + i * (0.062 if lvl == 0 else 0.095), 0.42 * s + 0.05, 1.05 + i * (0.062 if lvl == 0 else 0.095), 0.010, 0.007, BRASS)
+		"lace":
+			for i in ([7, 5, 3][lvl]): strap(-0.50, 1.04 + i * [0.058, 0.082, 0.14][lvl], 0.50, 1.04 + i * [0.058, 0.082, 0.14][lvl], 0.011 if lvl < 2 else 0.016, 0.006, tape)
+		"cord":
+			for i in ([10, 6, 3][lvl]): strap(-0.62, 1.03 + i * [0.040, 0.068, 0.14][lvl], 0.62, 1.03 + i * [0.040, 0.068, 0.14][lvl], 0.008 if lvl < 2 else 0.014, 0.008, pt("straw"))
+		_:
+			var col := Color.WHITE if lap == "face" else pt(lap)
+			var pal := 2.0 if lap == "face" else 0.0
+			if lap != "blue" or w.c != "blue":
+				for s in [-1.0, 1.0]: strap(0.27 * s, 1.00, 0.37 * s, 1.40, 0.036, 0.006, col, pal, 0.056, 0.94)
+			strap(0.0, 0.955, 0.0, 1.07, 0.050, 0.010, pt("white"), 0.0, 0.026, 0.86) # the waistcoat shows below
+			if lvl == 0: for s in [-1.0, 1.0]: for i in 6: strap(0.52 * s - 0.03, 1.07 + i * 0.06, 0.52 * s + 0.03, 1.07 + i * 0.06, 0.008, 0.011, BRASS)
+	if not rides and w.skirt == "-":
+		for s in [-1.0, 1.0]: # the tails, their lining turned back
+			var low := 0.53 if w.tails == "long" else 0.70
+			loft([[Vector3(0.085 * s, 0.98, -0.075), 0.080, 0.045], [Vector3(0.078 * s, 0.78, -0.125), 0.070, 0.030, 0.9], [Vector3(0.062 * s, low, -0.135), 0.045, 0.014, 0.8]], WHITE, 1, 8, 0, 0, 5 if lvl == 2 else 6)
+			if lvl < 2: quad([Vector3(0.025 * s, 0.92, -0.146), Vector3(0.060 * s, 0.86, -0.158), Vector3(0.070 * s, low + 0.01, -0.155), Vector3(0.022 * s, low + 0.01, -0.152)], Vector3.BACK * -1.0, WHITE, 2, 8)
+	elif w.skirt == "robe":
+		loft([[Vector3(0, 1.02, 0), 0.165, 0.128], [Vector3(0, 0.78, 0), 0.205, 0.185, 0.95], [Vector3(0, 0.36, -0.01), 0.250, 0.235, 0.8]], WHITE, 1, 8, 0, 0, 0, false)
+	elif w.skirt == "kilt":
+		loft([[Vector3(0, 1.02, 0), 0.165, 0.128], [Vector3(0, 0.86, 0), 0.225, 0.200, 0.95], [Vector3(0, 0.52, 0), 0.270, 0.245, 0.82]], pt("white") if w.c != "red" else pt("tartan"), 0, 8, 0, 0, 0, false)
+	if w.skirt != "-" or w.g == "yellow": loft([[Vector3(0, 0.97 + up, back), 0.170, 0.132], [Vector3(0, 1.06 + up, 0.004 + back), 0.170, 0.134]], pt("crimson") if w.c != "crimson" else pt("gold"), 0, 0, 0, 0, 0, false) # sash
+	if w.plate == "steel":
+		var shell := []
+		for g in [[0.965, 0.022], [1.02, 0.026], [1.14, 0.028], [1.27, 0.026], [1.38, 0.016], [1.425, 0.004]]:
+			var q := girth(g[0])
+			shell.append([Vector3(0, g[0] + up, q[2] + back), q[0] * (1.0 if g[0] < 1.3 else 0.90) + g[1], q[1] + g[1]])
+		loft(shell, STEEL, 0, 0, 0, 0, n_ + 2 if lvl < 2 else 6, false)
+	elif w.plate != "-": # steel worn front and back, the Austrians only in front
+		var metal := pt("steel") if w.plate == "steel" else Color(0.22, 0.22, 0.25)
+		var both: bool = w.plate == "steel"
+		for g in ([0.0, PI] if both else [0.0]):
+			for i in (6 if lvl < 2 else 3):
+				var k := (6 if lvl < 2 else 3)
+				strap(g - 1.35 + 2.7 * (i + 0.5) / k, 0.98, g - 1.20 + 2.4 * (i + 0.5) / k, 1.41, 2.7 * 0.16 / k * 0.52, 0.024, metal, 0.0, 2.4 * 0.16 / k * 0.52, 1.0 - 0.10 * absf(i - (k - 1) * 0.5))
+	# belts over both shoulders, or one for the cavalry
+	if lvl == 0: # the shadow a belt throws
+		strap(0.62, 1.430, -0.95, 0.985, 0.027, 0.0125, pt("grey"), 0, -1, 0.35)
+		if not rides: strap(-0.62, 1.430, 0.95, 0.985, 0.027, 0.0105, pt("grey"), 0, -1, 0.35)
+	var lie: float = [0.0, 0.008, 0.020][lvl] # coarser figures need the belts a little prouder
+	strap(0.62, 1.435, -0.95, 0.99, 0.021 if lvl < 2 else 0.028, 0.014 + lie, belt)
+	if lvl < 2: strap(PI - 0.62, 1.435, PI + 0.95, 0.99, 0.021, 0.014, belt)
+	if not rides and w.pack != "-" or not rides and w.b == "white":
+		strap(-0.62, 1.435, 0.95, 0.99, 0.021 if lvl < 2 else 0.028, 0.012 + lie, belt)
+		if lvl == 0: strap(-0.05, 1.185, 0.05, 1.185, 0.026, 0.020, BRASS) # plate where they cross
+	if rides: return
+	if w.pack != "-":
+		loft([[Vector3(0, 1.08, -0.195), 0.150, 0.070, 0.8], [Vector3(0, 1.36, -0.190), 0.152, 0.068]], pt("dkbrown") if w.c in ["white", "green"] else LEATHER, 0, 0, 0, 0, 4 if lvl == 2 else 6)
+		loft([[Vector3(-0.185, 1.415, -0.185), 0.062, 0.062, 0.9], [Vector3(0.185, 1.415, -0.185), 0.062, 0.062, 0.9]], Color(0.50, 0.49, 0.46), 0, 0, 0, 0, 5 if lvl == 2 else 7)
+	if lvl < 2:
+		loft([[Vector3(-0.12, 0.88, -0.130), 0.085, 0.040, 0.8], [Vector3(-0.12, 1.00, -0.130), 0.090, 0.045]], BLACK, 0, 0, 0, 0, 5) # cartridge box
+		limb(Vector3(0.175, 0.98, -0.03), Vector3(0.20, 0.52, -0.16), r(0.018, 0.026), r(0.012, 0.018), BLACK, 0, 0, 0, 0, 5) # bayonet or sabre on his left
+		if lvl == 0: loft([[Vector3(0.150, 0.86, -0.12), 0.045, 0.062, 0.8], [Vector3(0.150, 1.01, -0.10), 0.045, 0.060]], Color(0.62, 0.58, 0.48), 0, 0, 0, 0, 6) # bread bag
+
+func arms(rides := false) -> void: # hanging down; the shader bends them
+	var y := SHOULDER + up
+	var z := back
+	for s in [-1.0, 1.0]:
+		var x: float = 0.200 * s
+		loft([[Vector3(x, y + 0.045, z), 0.030, 0.034], [Vector3(x, y + 0.02, z), 0.058, 0.062], [Vector3(x, y - 0.08, z), 0.061, 0.066], [Vector3(x, y - 0.20, z), 0.052, 0.056, 0.95], [Vector3(x, y - 0.30, z), 0.047, 0.050, 0.9]], WHITE, 1, 1, 0, 0, [9, 7, 4][lvl])
+		loft([[Vector3(x, y - 0.27, z), 0.047, 0.050, 0.9], [Vector3(x, y - 0.36, z), 0.049, 0.052], [Vector3(x, y - 0.445, z), 0.042, 0.044, 1.0, [WHITE, 2.0]], [Vector3(x, y - 0.455, z), 0.051, 0.053, 1.0, [WHITE, 2.0]], [Vector3(x, y - 0.520, z), 0.049, 0.051, 0.9]], WHITE, 1, 5, 0, 0, [9, 7, 4][lvl])
+		if lvl < 2: # fingers closed round something
+			loft([[Vector3(x, y - 0.505, z), 0.026, 0.030, 0.8], [Vector3(x, y - 0.555, z + 0.004), 0.034, 0.042], [Vector3(x, y - 0.600, z + 0.012), 0.030, 0.036, 0.9], [Vector3(x, y - 0.625, z + 0.014), 0.012, 0.016, 0.8]], SKIN, 0, 5, 0, 0, 6)
+		else: limb(Vector3(x, y - 0.51, z), Vector3(x, y - 0.61, z), r(0.032), r(0.024), SKIN, 0, 5, 0, 0, 3)
+		if w.ep != "-": loft([[Vector3(x * 1.02, y + 0.052, z), 0.070, 0.066], [Vector3(x * 1.10, y + 0.030, z), 0.088, 0.080], [Vector3(x * 1.14, y - 0.045, z), 0.080, 0.078, 0.8]], pt(w.ep), 0, 0, 0, 0, [8, 6, 4][lvl])
+		elif lvl == 0: strap(1.05 * s, 1.436, 1.45 * s, 1.418, 0.024, 0.030, WHITE, 2)
+
+func legs() -> void:
+	var k: int = [10, 7, 4][lvl]
+	var l := pt(w.l)
+	var g := pt(w.g)
+	var full: bool = w.g == "yellow" and w.skirt == "-" # Ottoman breeches, wide to the knee
+	for s in [-1.0, 1.0]:
+		var x: float = 0.086 * s
+		loft([[Vector3(x, 0.93, 0), 0.088, 0.105, 0.6], [Vector3(x * 1.02, 0.80, 0.002), 0.095 if not full else 0.13, 0.106 if not full else 0.135, 0.85], [Vector3(x * 1.04, 0.62, 0.008), 0.077 if not full else 0.125, 0.085 if not full else 0.13, 0.95], [Vector3(x * 1.05, 0.47, 0.012), 0.062, 0.068], [Vector3(x * 1.05, 0.43, 0.012), 0.058, 0.064]], l, 0, 0, s, 0.88, k)
+		loft([[Vector3(x * 1.05, 0.50, 0.014), 0.062, 0.068, 1.0, [g, 0.0]], [Vector3(x * 1.05, 0.43, 0.010), 0.060, 0.065], [Vector3(x * 1.07, 0.32, -0.010), 0.063, 0.072], [Vector3(x * 1.09, 0.20, -0.004), 0.047, 0.052, 0.95], [Vector3(x * 1.10, 0.10, 0.0), 0.040, 0.046, 0.9], [Vector3(x * 1.10, 0.05, 0.0), 0.046, 0.055, 0.8]], g, 0, 3, s, 0.88, k)
+		if lvl < 2: loft([[Vector3(x * 1.10, 0.042, -0.060), 0.040, 0.034, 0.8], [Vector3(x * 1.12, 0.050, 0.03), 0.046, 0.044, 0.85], [Vector3(x * 1.18, 0.038, 0.13), 0.048, 0.032, 0.85], [Vector3(x * 1.20, 0.028, 0.185), 0.030, 0.018, 0.8]], BLACK, 0, 3, s, 0.88, 6)
+		else: limb(Vector3(x * 1.1, 0.045, -0.05), Vector3(x * 1.15, 0.035, 0.17), r(0.045, 0.040), r(0.040, 0.025), BLACK, 0, 3, s, 0.88, 3)
+
+func head(level_hair := true) -> void:
+	var y := up
+	var z := back
+	var k: int = [12, 8, 5][lvl]
+	loft([[Vector3(0, 1.46 + y, 0.004 + z), 0.056, 0.060, 0.6], [Vector3(0, 1.55 + y, 0.012 + z), 0.055, 0.060, 0.7]], SKIN, 0, 7, 0, 0, k, false)
+	if lvl == 2: loft([[Vector3(0, 1.535 + y, 0.03 + z), 0.050, 0.055], [Vector3(0, 1.62 + y, 0.015 + z), 0.076, 0.092], [Vector3(0, 1.74 + y, 0.005 + z), 0.080, 0.095]], SKIN, 0, 7, 0, 0, k)
+	else:
+		loft([[Vector3(0, 1.530 + y, 0.045 + z), 0.026, 0.030, 0.75], [Vector3(0, 1.545 + y, 0.036 + z), 0.046, 0.054, 0.8], [Vector3(0, 1.585 + y, 0.022 + z), 0.063, 0.075, 0.92], [Vector3(0, 1.635 + y, 0.012 + z), 0.074, 0.090], [Vector3(0, 1.690 + y, 0.006 + z), 0.079, 0.095, 0.95], [Vector3(0, 1.750 + y, 0.0 + z), 0.080, 0.096], [Vector3(0, 1.805 + y, -0.004 + z), 0.056, 0.068]], SKIN, 0, 7, 0, 0, k)
+		var f := 0.105 + z # the plane of his face
+		tri(Vector3(0, 1.700 + y, f - 0.004), Vector3(-0.016, 1.640 + y, f - 0.006), Vector3(0, 1.645 + y, f + 0.026), Vector3(-1, 0.2, 0.7).normalized(), Vector3(-1, 0.2, 0.7).normalized(), Vector3(-0.5, 0.3, 1).normalized(), SKIN * Color(1, 1, 1, 0.95), Vector2.ZERO, Vector2(7, 0)) # nose
+		tri(Vector3(0, 1.700 + y, f - 0.004), Vector3(0.016, 1.640 + y, f - 0.006), Vector3(0, 1.645 + y, f + 0.026), Vector3(1, 0.2, 0.7).normalized(), Vector3(1, 0.2, 0.7).normalized(), Vector3(0.5, 0.3, 1).normalized(), SKIN * Color(1, 1, 1, 0.95), Vector2.ZERO, Vector2(7, 0))
+		tri(Vector3(-0.016, 1.640 + y, f - 0.006), Vector3(0.016, 1.640 + y, f - 0.006), Vector3(0, 1.645 + y, f + 0.026), Vector3.DOWN, Vector3.DOWN, Vector3.DOWN, SKIN * Color(0.8, 0.75, 0.7, 0.7), Vector2.ZERO, Vector2(7, 0))
+		for s in [-1.0, 1.0]:
+			var e := Vector3(0.031 * s, 1.690 + y, f - 0.0085)
+			quad([e + Vector3(-0.014, -0.007, 0), e + Vector3(0.014, -0.007, 0), e + Vector3(0.014, 0.007, 0), e + Vector3(-0.014, 0.007, 0)], Vector3(0.3 * s, 0, 1).normalized(), Color(0.16, 0.10, 0.08), 0, 7)
+			if lvl == 0:
+				quad([e + Vector3(-0.018, 0.013, 0.003), e + Vector3(0.018, 0.013, 0.003), e + Vector3(0.018, 0.021, 0.004), e + Vector3(-0.018, 0.021, 0.004)], Vector3(0.3 * s, 0.3, 1).normalized(), HAIR, 0, 7)
+				limb(Vector3(0.077 * s, 1.650 + y, 0.0 + z), Vector3(0.084 * s, 1.695 + y, -0.008 + z), r(0.008, 0.014), r(0.010, 0.020), SKIN, 0, 7, 0, 0, 5) # ear
+		var m := Vector3(0, 1.605 + y, f - 0.010)
+		quad([m + Vector3(-0.022, -0.005, 0), m + Vector3(0.022, -0.005, 0), m + Vector3(0.022, 0.005, 0), m + Vector3(-0.022, 0.005, 0)], Vector3(0, 0, 1), Color(0.42, 0.20, 0.17), 0, 7)
+		if w.hat in ["bearskin", "grencap", "draghelm", "cuihelm", "mirliton", "busby", "turban", "bork", "fez", "furcap", "turhelm", "tallfur", "bostanci", "kiwer", "klobuk"]: # a moustache
+			for s in [-1.0, 1.0]: tri(m + Vector3(0.0, 0.026, 0.012), m + Vector3(0.0, 0.008, 0.012), m + Vector3(0.045 * s, 0.004, -0.004), Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0.4 * s, 0, 1).normalized(), HAIR * 0.9, Vector2.ZERO, Vector2(7, 0))
+	if level_hair: loft([[Vector3(0, 1.545 + y, -0.052 + z), 0.045, 0.030, 0.7], [Vector3(0, 1.62 + y, -0.052 + z), 0.074, 0.052, 0.85], [Vector3(0, 1.72 + y, -0.034 + z), 0.084, 0.076], [Vector3(0, 1.78 + y, -0.02 + z), 0.070, 0.074]], HAIR, 0, 7, 0, 0, maxi(5, k - 3))
+
+func plume(x: float, y: float, z: float, tall: float, c: Color, fat := 0.030, tip = null) -> void:
+	loft([[Vector3(x, y, z), 0.010, 0.010], [Vector3(x * 1.03, y + tall * 0.25, z), fat * 0.8, fat * 0.8], [Vector3(x * 1.06, y + tall * 0.7, z - 0.004), fat, fat, 1.0, [tip if tip != null else c, 0.0]], [Vector3(x * 1.08, y + tall, z - 0.008), fat * 0.4, fat * 0.4]], c, 0, 7, 0, 0, [8, 5, 4][lvl])
+
+func peak(y: float, z: float, wide := 0.085, out := 0.075, c := BLACK) -> void: # the leather that shades his eyes
+	if lvl == 2: return
+	for i in 4:
+		var a := -0.95 + 0.475 * i
+		var b := a + 0.475
+		var p := Vector3(sin(a) * wide, y, z + cos(a) * 0.095)
+		var q := Vector3(sin(b) * wide, y, z + cos(b) * 0.095)
+		quad([p, q, Vector3(sin(b) * (wide + 0.012), y - 0.022, z + cos(b) * (0.095 + out)), Vector3(sin(a) * (wide + 0.012), y - 0.022, z + cos(a) * (0.095 + out))], Vector3(0, 1, 0.4).normalized(), c, 0, 7)
+
+func disc(at: Vector3, big: float, c: Color, out := Vector3(0, 0, 1)) -> void: # cockade, badge
+	if lvl == 2: big *= 1.2
+	var u := out.cross(Vector3.UP).normalized()
+	var v := u.cross(out)
+	for i in 6: tri(at, at + (u * cos(TAU * i / 6) + v * sin(TAU * i / 6)) * big, at + (u * cos(TAU * (i + 1) / 6) + v * sin(TAU * (i + 1) / 6)) * big, out, out, out, c, Vector2.ZERO, Vector2(7, 0))
+
+func hat(cockade: Color) -> void:
+	var y := 1.715 + up
+	var z := back
+	var pc := pt(w.p)
+	var has: bool = w.p != "-"
+	var k: int = [12, 8, 6][lvl]
+	var tube := func(rows: Array, c: Color) -> void: # rows: height, half width, half depth, forward
+		var l := []
+		for q in rows: l.append([Vector3(0, y + q[0], z + (q[3] if q.size() > 3 else 0.0)), q[1], q[2]])
+		loft(l, c, 0, 7, 0, 0, k)
+	match w.hat:
+		"bonnet": # the Highlanders' cap, covered with black ostrich feathers over a diced band
+			tube.call([[-0.015, 0.092, 0.108], [0.045, 0.094, 0.110]], pt("crimson"))
+			if lvl < 2: tube.call([[0.008, 0.095, 0.111], [0.026, 0.095, 0.111]], pt("white"))
+			loft([[Vector3(0, y + 0.03, z), 0.110, 0.125], [Vector3(0.01, y + 0.13, z), 0.150, 0.155], [Vector3(0.02, y + 0.24, z), 0.140, 0.140], [Vector3(0.03, y + 0.31, z), 0.07, 0.07]], Color(0.08, 0.08, 0.09), 0, 7, 0, 0, k)
+			loft([[Vector3(-0.11, y + 0.20, z), 0.05, 0.05], [Vector3(-0.155, y + 0.06, z), 0.045, 0.05], [Vector3(-0.15, y - 0.03, z), 0.012, 0.014]], Color(0.08, 0.08, 0.09), 0, 7, 0, 0, 5)
+			plume(0.115, y + 0.12, z + 0.03, 0.24, pc)
+		"bicorne": # worn across, the brim turned up before and behind
+			tube.call([[0.0, 0.092, 0.108], [0.075, 0.085, 0.100], [0.115, 0.05, 0.06]], BLACK)
+			var up_ := [0.020, 0.085, 0.140, 0.165, 0.140, 0.085, 0.020]
+			for face_ in [1.0, -1.0]:
+				for i in 6:
+					var xa := -0.245 + 0.49 * i / 6.0
+					var xb := -0.245 + 0.49 * (i + 1) / 6.0
+					var za: float = face_ * 0.128 * sqrt(maxf(0.02, 1.0 - pow(xa / 0.25, 2.0)))
+					var zb: float = face_ * 0.128 * sqrt(maxf(0.02, 1.0 - pow(xb / 0.25, 2.0)))
+					var ya := 0.030 * pow(absf(xa) / 0.245, 2.0)
+					var yb := 0.030 * pow(absf(xb) / 0.245, 2.0)
+					quad([Vector3(xa, y + ya - 0.012, z + za), Vector3(xb, y + yb - 0.012, z + zb), Vector3(xb, y + up_[i + 1] * 1.05 + 0.02, z + zb * 0.80), Vector3(xa, y + up_[i] * 1.05 + 0.02, z + za * 0.80)], Vector3(0, 0.25, face_).normalized(), Color(BLACK, 1.0 if face_ > 0 else 0.85), 0, 7)
+			disc(Vector3(-0.085, y + 0.125, z + 0.116), 0.030, cockade)
+			if has: plume(-0.090, y + 0.13, z + 0.095, 0.22 if not w.p in ["red", "green", "orange", "yellow", "ltblue"] else 0.12, pc)
+		"shako": 
+			tube.call([[-0.015, 0.089, 0.106], [0.02, 0.090, 0.106], [0.18, 0.108, 0.122], [0.195, 0.110, 0.124]], BLACK)
+			peak(y - 0.005, z)
+			if lvl < 2:
+				disc(Vector3(0, y + 0.085, z + 0.122), 0.036, BRASS)
+				disc(Vector3(0, y + 0.150, z + 0.126), 0.018, cockade)
+			if has: plume(0.0 if lvl == 0 else 0.0, y + 0.17, z + 0.118, 0.26, pc if w.p != "black" else pt("red"))
+		"kiwer": # the Russian cap of 1805: a cylinder with a cockade and a pompon, the grenadiers' tall black plume
+			tube.call([[-0.015, 0.090, 0.106], [0.20, 0.094, 0.108], [0.21, 0.080, 0.094]], BLACK)
+			peak(y - 0.005, z)
+			disc(Vector3(0, y + 0.145, z + 0.112), 0.024, pt("orange"))
+			if w.p == "busch": plume(0.0, y + 0.19, z + 0.085, 0.46, BLACK, 0.055)
+			elif has: plume(0.0, y + 0.19, z + 0.095, 0.30, pc)
+			else: plume(0.0, y + 0.19, z + 0.095, 0.06, pt("white"), 0.028)
+		"stovepipe":
+			tube.call([[-0.015, 0.088, 0.104], [0.235, 0.086, 0.100], [0.245, 0.075, 0.090]], BLACK)
+			peak(y - 0.005, z)
+			if lvl < 2: loft([[Vector3(0, y + 0.050, z + 0.106), 0.036, 0.004], [Vector3(0, y + 0.175, z + 0.104), 0.036, 0.004]], BRASS if w.p != "green" else BLACK, 0, 7, 0, 0, 5)
+			plume(0.0, y + 0.215, z + 0.100, 0.17, pt("white") if w.p == "red" else pc, 0.026, pt("red") if w.p == "red" else null)
+		"round": # a round hat, the brim up on his left with a plume (Danes and Swedes)
+			tube.call([[0.0, 0.090, 0.106], [0.15, 0.085, 0.100], [0.165, 0.070, 0.085]], BLACK)
+			tube.call([[-0.004, 0.155, 0.165], [0.012, 0.155, 0.165]], BLACK)
+			quad([Vector3(0.110, y, z - 0.10), Vector3(0.110, y, z + 0.10), Vector3(0.118, y + 0.135, z + 0.07), Vector3(0.118, y + 0.135, z - 0.07)], Vector3(1, 0.1, 0), BLACK, 0, 7)
+			if has: plume(0.105, y + 0.09, z + 0.03, 0.26, pc)
+			if lvl < 2: tube.call([[0.014, 0.093, 0.109], [0.034, 0.092, 0.108]], pt("white"))
+		"corsican": # black felt, the left side turned up
+			tube.call([[0.0, 0.090, 0.106], [0.10, 0.084, 0.098], [0.13, 0.055, 0.068]], BLACK)
+			tube.call([[-0.004, 0.160, 0.170], [0.010, 0.160, 0.170]], BLACK)
+			quad([Vector3(0.112, y, z - 0.12), Vector3(0.112, y, z + 0.12), Vector3(0.120, y + 0.155, z + 0.06), Vector3(0.120, y + 0.155, z - 0.06)], Vector3(1, 0.1, 0), BLACK, 0, 7)
+			if has: plume(0.110, y + 0.12, z + 0.02, 0.17, pc)
+		"slouch":
+			tube.call([[0.0, 0.090, 0.106], [0.085, 0.086, 0.100], [0.115, 0.052, 0.066]], Color(0.20, 0.16, 0.12))
+			tube.call([[-0.018, 0.180, 0.185], [0.006, 0.165, 0.175]], Color(0.18, 0.14, 0.11))
+		"bearskin":
+			tube.call([[-0.02, 0.096, 0.112], [0.05, 0.118, 0.130], [0.17, 0.135, 0.140], [0.28, 0.118, 0.120, -0.004], [0.345, 0.060, 0.066, -0.006]], Color(0.11, 0.09, 0.08))
+			if lvl < 2: loft([[Vector3(0, y + 0.02, z + 0.122), 0.052, 0.006], [Vector3(0, y + 0.10, z + 0.143), 0.040, 0.006], [Vector3(0, y + 0.15, z + 0.148), 0.012, 0.004]], BRASS, 0, 7, 0, 0, 5)
+			if lvl == 0: limb(Vector3(-0.10, y + 0.26, z + 0.09), Vector3(0.11, y + 0.10, z + 0.12), r(0.008), r(0.008), pt("white"), 0, 7, 0, 0, 4)
+			if has: plume(-0.105, y + 0.13, z + 0.04, 0.30, pc)
+		"grencap": # lower fur cap with a large plate (Austrians, Saxons)
+			tube.call([[-0.02, 0.094, 0.110], [0.05, 0.112, 0.125], [0.14, 0.112, 0.120], [0.22, 0.070, 0.080, -0.01]], Color(0.13, 0.10, 0.08))
+			loft([[Vector3(0, y - 0.005, z + 0.122), 0.070, 0.008], [Vector3(0, y + 0.12, z + 0.138), 0.066, 0.008], [Vector3(0, y + 0.235, z + 0.140), 0.020, 0.006]], BRASS, 0, 7, 0, 0, 5)
+			if has: plume(0.090, y + 0.10, z + 0.02, 0.24, pc)
+		"prcap": # the Prussian grenadier cap of 1799
+			tube.call([[-0.01, 0.090, 0.106], [0.10, 0.092, 0.104], [0.16, 0.070, 0.085]], BLACK)
+			loft([[Vector3(0, y - 0.005, z + 0.110), 0.088, 0.008], [Vector3(0, y + 0.10, z + 0.124), 0.078, 0.008], [Vector3(0, y + 0.205, z + 0.122), 0.022, 0.006]], BRASS, 0, 7, 0, 0, 5)
+			loft([[Vector3(0, y + 0.16, z + 0.05), 0.035, 0.03], [Vector3(0, y + 0.18, z - 0.02), 0.040, 0.05], [Vector3(0, y + 0.10, z - 0.115), 0.035, 0.03]], pt("white"), 0, 7, 0, 0, 5)
+			plume(0.085, y + 0.09, z + 0.03, 0.20, pc)
+		"athelm": # Austrian leather helmet of 1798 with its crest
+			tube.call([[-0.015, 0.090, 0.107], [0.09, 0.089, 0.104], [0.15, 0.058, 0.074], [0.165, 0.02, 0.04]], BLACK)
+			peak(y - 0.005, z)
+			if lvl < 2: loft([[Vector3(0, y + 0.02, z + 0.106), 0.050, 0.005], [Vector3(0, y + 0.115, z + 0.098), 0.034, 0.005], [Vector3(0, y + 0.15, z + 0.085), 0.008, 0.004]], BRASS, 0, 7, 0, 0, 5)
+			var cr := BLACK if w.plate == "-" else pt("gold")
+			loft([[Vector3(0, y + 0.13, z + 0.125), 0.016, 0.022], [Vector3(0, y + 0.225, z + 0.085), 0.024, 0.032, 1.0, [cr, 0.0]], [Vector3(0, y + 0.235, z - 0.005), 0.024, 0.034], [Vector3(0, y + 0.165, z - 0.095), 0.022, 0.030], [Vector3(0, y + 0.05, z - 0.130), 0.012, 0.018]], pt("gold"), 0, 7, 0, 0, 5)
+		"klobuk":
+			tube.call([[-0.015, 0.090, 0.106], [0.21, 0.096, 0.110], [0.22, 0.080, 0.094]], BLACK)
+			if lvl < 2: disc(Vector3(0, y + 0.17, z + 0.112), 0.020, pt("yellow"))
+		"raupen": # Bavarian leather helmet with its woollen caterpillar
+			tube.call([[-0.015, 0.090, 0.107], [0.11, 0.088, 0.103], [0.175, 0.062, 0.080], [0.19, 0.03, 0.05]], BLACK)
+			peak(y - 0.005, z)
+			if lvl < 2: loft([[Vector3(0, y + 0.015, z + 0.107), 0.046, 0.004], [Vector3(0, y + 0.075, z + 0.104), 0.030, 0.004]], BRASS, 0, 7, 0, 0, 5)
+			loft([[Vector3(0, y + 0.075, z + 0.150), 0.026, 0.024], [Vector3(0, y + 0.185, z + 0.140), 0.050, 0.046], [Vector3(0, y + 0.255, z + 0.055), 0.055, 0.048], [Vector3(0, y + 0.235, z - 0.055), 0.052, 0.046], [Vector3(0, y + 0.125, z - 0.130), 0.036, 0.034]], Color(0.10, 0.09, 0.09), 0, 7, 0, 0, [8, 6, 5][lvl])
+			if has: plume(0.095, y + 0.07, z + 0.02, 0.27, pc)
+		"tarleton":
+			tube.call([[-0.015, 0.090, 0.107], [0.08, 0.090, 0.104], [0.145, 0.058, 0.078]], BLACK)
+			peak(y - 0.005, z)
+			tube.call([[0.0, 0.094, 0.111], [0.045, 0.094, 0.109]], pt("crimson") if w.c != "red" else pt("dkblue"))
+			loft([[Vector3(0, y + 0.10, z + 0.145), 0.028, 0.026], [Vector3(0, y + 0.18, z + 0.105), 0.046, 0.042], [Vector3(0, y + 0.20, z + 0.0), 0.048, 0.044], [Vector3(0, y + 0.13, z - 0.115), 0.036, 0.034]], Color(0.10, 0.09, 0.09), 0, 7, 0, 0, [8, 6, 5][lvl])
+			plume(0.095, y + 0.05, z + 0.02, 0.25, pc, 0.028, pt("red") if w.p == "white" else null)
+		"rucrest": # Russian leather helmet of 1803: a tall brush of black horsehair
+			tube.call([[-0.015, 0.090, 0.107], [0.09, 0.088, 0.103], [0.16, 0.055, 0.075]], BLACK)
+			peak(y - 0.005, z)
+			if lvl < 2: loft([[Vector3(0, y + 0.01, z + 0.107), 0.060, 0.005], [Vector3(0, y + 0.12, z + 0.098), 0.030, 0.005]], BRASS, 0, 7, 0, 0, 5)
+			loft([[Vector3(0, y + 0.18, z + 0.155), 0.012, 0.03], [Vector3(0, y + 0.26, z + 0.085), 0.020, 0.080], [Vector3(0, y + 0.235, z - 0.035), 0.020, 0.075], [Vector3(0, y + 0.11, z - 0.125), 0.014, 0.045]], Color(0.09, 0.08, 0.08), 0, 7, 0, 0, 6)
+		"draghelm":
+			tube.call([[-0.015, 0.092, 0.110], [0.02, 0.093, 0.110]], pt("dkbrown"))
+			tube.call([[0.018, 0.090, 0.108], [0.10, 0.082, 0.098], [0.155, 0.045, 0.062]], BRASS)
+			peak(y - 0.005, z)
+			loft([[Vector3(0, y + 0.12, z + 0.105), 0.012, 0.020], [Vector3(0, y + 0.215, z + 0.075), 0.016, 0.030], [Vector3(0, y + 0.185, z - 0.04), 0.016, 0.024], [Vector3(0, y + 0.13, z - 0.09), 0.014, 0.018]], BRASS, 0, 7, 0, 0, 5)
+			loft([[Vector3(0, y + 0.18, z - 0.06), 0.024, 0.026], [Vector3(0, y + 0.10, z - 0.135), 0.036, 0.030], [Vector3(0, y - 0.09, z - 0.165), 0.034, 0.026], [Vector3(0, y - 0.24, z - 0.170), 0.012, 0.012]], BLACK, 0, 7, 0, 0, 6)
+			if has: plume(0.10, y + 0.03, z + 0.03, 0.26, pc)
+		"cuihelm":
+			tube.call([[-0.018, 0.096, 0.114], [0.055, 0.096, 0.112]], Color(0.11, 0.09, 0.08))
+			tube.call([[0.050, 0.088, 0.106], [0.11, 0.080, 0.096], [0.165, 0.045, 0.062]], STEEL)
+			peak(y - 0.005, z)
+			loft([[Vector3(0, y + 0.13, z + 0.110), 0.012, 0.020], [Vector3(0, y + 0.235, z + 0.085), 0.017, 0.034], [Vector3(0, y + 0.205, z - 0.035), 0.017, 0.026], [Vector3(0, y + 0.14, z - 0.09), 0.014, 0.018]], BRASS, 0, 7, 0, 0, 5)
+			loft([[Vector3(0, y + 0.20, z - 0.05), 0.024, 0.026], [Vector3(0, y + 0.10, z - 0.140), 0.036, 0.030], [Vector3(0, y - 0.10, z - 0.170), 0.034, 0.026], [Vector3(0, y - 0.25, z - 0.175), 0.012, 0.012]], BLACK, 0, 7, 0, 0, 6)
+			if has: plume(0.10, y + 0.03, z + 0.03, 0.30, pc)
+		"mirliton":
+			tube.call([[-0.015, 0.089, 0.106], [0.24, 0.100, 0.112], [0.25, 0.085, 0.098]], BLACK)
+			loft([[Vector3(0.092, y + 0.18, z + 0.03), 0.012, 0.05], [Vector3(0.115, y + 0.02, z + 0.0), 0.008, 0.045]], pt(w.f), 0, 7, 0, 0, 5)
+			if has: plume(-0.03, y + 0.21, z + 0.10, 0.26, pc)
+		"busby":
+			tube.call([[-0.015, 0.094, 0.110], [0.08, 0.112, 0.124], [0.19, 0.112, 0.122], [0.21, 0.09, 0.10]], Color(0.13, 0.10, 0.08))
+			loft([[Vector3(0.09, y + 0.20, z), 0.03, 0.06], [Vector3(0.135, y + 0.06, z), 0.012, 0.05]], pt("red"), 0, 7, 0, 0, 5)
+			if has: plume(0.0, y + 0.18, z + 0.11, 0.26, pc)
+		"czapka":
+			tube.call([[-0.015, 0.090, 0.106], [0.08, 0.086, 0.100]], BLACK)
+			loft([[Vector3(0, y + 0.075, z), 0.080, 0.090], [Vector3(0, y + 0.13, z), 0.075, 0.080], [Vector3(0, y + 0.225, z), 0.135, 0.135], [Vector3(0, y + 0.235, z), 0.130, 0.130]], pt(w.p), 0, 7, 0, 0, 4)
+			peak(y - 0.005, z)
+			plume(0.085, y + 0.19, z + 0.06, 0.26, BLACK)
+		"furcap":
+			tube.call([[-0.015, 0.098, 0.115], [0.07, 0.112, 0.125], [0.17, 0.108, 0.118], [0.18, 0.08, 0.09]], Color(0.12, 0.10, 0.09))
+			loft([[Vector3(0.05, y + 0.19, z), 0.06, 0.06], [Vector3(0.125, y + 0.10, z), 0.014, 0.05]], pt("red"), 0, 7, 0, 0, 5)
+		"bork": # the Janissary's white felt cap, its sleeve hanging behind
+			tube.call([[-0.015, 0.093, 0.110], [0.045, 0.094, 0.110]], pt("gold"))
+			tube.call([[0.045, 0.088, 0.104], [0.24, 0.086, 0.076, -0.01], [0.31, 0.080, 0.040, -0.05]], pt("white"))
+			loft([[Vector3(0, y + 0.30, z - 0.05), 0.080, 0.030], [Vector3(0, y + 0.18, z - 0.135), 0.092, 0.018], [Vector3(0, y - 0.16, z - 0.170), 0.100, 0.014]], pt("white"), 0, 7, 0, 0, 6)
+		"turban":
+			tube.call([[0.05, 0.075, 0.09], [0.15, 0.065, 0.075], [0.175, 0.03, 0.04]], pt("red"))
+			tube.call([[-0.02, 0.090, 0.106], [0.015, 0.128, 0.140], [0.06, 0.135, 0.145], [0.10, 0.100, 0.112]], pt("white"))
+		"turhelm":
+			tube.call([[0.0, 0.090, 0.106], [0.09, 0.080, 0.095], [0.17, 0.035, 0.045], [0.25, 0.006, 0.006]], STEEL)
+			tube.call([[-0.03, 0.100, 0.116], [0.015, 0.125, 0.138], [0.05, 0.105, 0.120]], pt("white"))
+			plume(0.05, y + 0.12, z + 0.08, 0.22, pc)
+		"fez":
+			tube.call([[-0.005, 0.088, 0.104], [0.11, 0.074, 0.086], [0.125, 0.060, 0.072]], pt("red"))
+			tube.call([[-0.018, 0.096, 0.112], [0.035, 0.104, 0.118], [0.05, 0.088, 0.104]], pt("tan"))
+		"bostanci": # the tall red cap of the Nizam-i Cedid
+			tube.call([[-0.01, 0.092, 0.108], [0.10, 0.090, 0.102], [0.24, 0.088, 0.092, -0.01], [0.29, 0.060, 0.050, -0.04]], pt("red"))
+			loft([[Vector3(0, y + 0.27, z - 0.05), 0.070, 0.030], [Vector3(0, y + 0.10, z - 0.130), 0.075, 0.020]], pt("red"), 0, 7, 0, 0, 6)
+		"tallfur":
+			tube.call([[-0.015, 0.094, 0.110], [0.20, 0.090, 0.104], [0.40, 0.080, 0.092], [0.41, 0.06, 0.07]], Color(0.12, 0.10, 0.09))
+	if lvl == 0 and w.hat in ["shako", "raupen", "athelm", "tarleton", "stovepipe", "draghelm", "cuihelm", "rucrest", "kiwer"]: # chin strap
+		for s in [-1.0, 1.0]: limb(Vector3(0.085 * s, y, z + 0.02), Vector3(0.030 * s, 1.545 + up, z + 0.085), r(0.005, 0.009), r(0.005, 0.009), BLACK, 0, 7, 0, 0, 4)
+
+func musket() -> void:
+	var m: int = [6, 5, 3][lvl]
+	var rifle: bool = w.arm == "rifle"
+	var k := 0.80 if rifle else 1.0
+	loft([[Vector3(0, -0.385, 0.055), 0.020, 0.058], [Vector3(0, -0.30, 0.046), 0.020, 0.050], [Vector3(0, -0.12, 0.016), 0.018, 0.030], [Vector3(0, 0.0, 0.004), 0.018, 0.022], [Vector3(0, 0.12, 0.0), 0.022, 0.028], [Vector3(0, 0.40 * k, 0.004), 0.019, 0.022], [Vector3(0, 1.02 * k, 0.006), 0.014, 0.016]], WOOD, 0, 2, 0, 0, m)
+	limb(Vector3(0, 0.08, -0.016), Vector3(0, 1.13 * k, -0.010), r(0.012), r(0.010), STEEL if not rifle else Color(0.30, 0.24, 0.20), 0, 2, 0, 0, maxi(4, m - 1) if lvl < 2 else 3)
+	if lvl < 2:
+		loft([[Vector3(-0.020, 0.02, -0.004), 0.006, 0.016], [Vector3(-0.022, 0.13, -0.006), 0.006, 0.018]], STEEL, 0, 2, 0, 0, 4)
+		limb(Vector3(-0.024, 0.05, -0.015), Vector3(-0.024, 0.075, -0.052), r(0.007), r(0.005), STEEL, 0, 2, 0, 0, 4)
+		for y in ([0.45, 0.80, 1.00] if lvl == 0 else [0.80]): limb(Vector3(0, y * k, 0.0), Vector3(0, y * k + 0.025, 0.0), r(0.021, 0.026), r(0.020, 0.025), BRASS if rifle else STEEL, 0, 2, 0, 0, 5)
+		limb(Vector3(0, 0.40 * k, 0.040), Vector3(0, -0.24, 0.092), r(0.010, 0.003), r(0.010, 0.003), pt(w.b), 0, 2, 0, 0, 4) # sling
+	if not rifle: loft([[Vector3(0.016, 1.09, -0.006), 0.010, 0.010], [Vector3(0.022, 1.16, -0.006), 0.012, 0.016], [Vector3(0.022, 1.54, -0.006), 0.002, 0.003]], STEEL, 0, 2, 0, 0, 3)
+	if lvl < 2: limb(Vector3(0, -0.52, 0), Vector3(0, 0.46, 0), r(0.005), r(0.007), STEEL, 0, 6, 0, 0, 3) # the ramrod, only seen while he loads
+
+func soldier(l: int, cockade: Color) -> ArrayMesh:
+	begin(l)
+	legs()
+	trunk()
+	arms()
+	head()
+	hat(cockade)
+	musket()
+	spot(1.0)
+	st.index() # corners shared by triangles are worked out once
+	return st.commit()
+
+func gunner(l: int, cockade: Color) -> ArrayMesh:
+	begin(l)
+	legs()
+	w = w.duplicate()
+	w.pack = "-"
+	trunk()
+	arms()
+	head()
+	hat(cockade)
+	spot(1.0)
+	st.index() # corners shared by triangles are worked out once
+	return st.commit()
+
+# ---------- horses ----------
+
+const MANE := Color(0.09, 0.07, 0.06)
+
+func horse(x: float, z: float) -> void:
+	var hc := Color(0.95, 0.95, 0.95)
+	var k: int = [12, 8, 5][lvl]
+	var body := []
+	for q in [[-0.93, 1.27, 0.06, 0.07, 0.8], [-0.88, 1.25, 0.17, 0.19], [-0.72, 1.23, 0.255, 0.285], [-0.45, 1.20, 0.265, 0.295], [-0.12, 1.15, 0.280, 0.325, 0.95], [0.20, 1.16, 0.265, 0.335, 0.95], [0.45, 1.20, 0.225, 0.325], [0.62, 1.24, 0.165, 0.265], [0.74, 1.27, 0.07, 0.13]]: body.append([Vector3(x, q[1], z + q[0]), q[2], q[3], q[4] if q.size() > 4 else 1.0])
+	if lvl == 2: body = [body[1], body[2], body[4], body[6], body[7]]
+	loft(body, hc, 3, 0, 0, 0, k)
+	loft([[Vector3(x, 1.16, z + 0.20), 0.10, 0.18, 0.95], [Vector3(x, 1.27, z + 0.44), 0.150, 0.265], [Vector3(x, 1.44, z + 0.61), 0.115, 0.195], [Vector3(x, 1.66, z + 0.76), 0.080, 0.135], [Vector3(x, 1.84, z + 0.86), 0.070, 0.105], [Vector3(x, 1.92, z + 0.90), 0.045, 0.06]], hc, 3, neck_part, 0, 1.30, k)
+	loft([[Vector3(x, 1.93, z + 0.82), 0.045, 0.06, 0.9], [Vector3(x, 1.86, z + 0.93), 0.088, 0.115], [Vector3(x, 1.77, z + 1.06), 0.078, 0.095], [Vector3(x, 1.65, z + 1.19), 0.055, 0.064], [Vector3(x, 1.575, z + 1.27), 0.054, 0.056, 0.75], [Vector3(x, 1.545, z + 1.30), 0.034, 0.034, 0.6]], hc, 3, neck_part, 0, 1.30, k)
+	loft([[Vector3(x, 1.95, z + 0.92), 0.018, 0.03], [Vector3(x, 1.93, z + 0.74), 0.026, 0.05], [Vector3(x, 1.70, z + 0.585), 0.026, 0.065], [Vector3(x, 1.50, z + 0.36), 0.020, 0.05]], MANE, 0, neck_part, 0, 1.30, 5 if lvl < 2 else 3)
+	loft([[Vector3(x, 1.40, z - 0.88), 0.040, 0.040], [Vector3(x, 1.30, z - 1.01), 0.055, 0.060], [Vector3(x, 1.00, z - 1.08), 0.070, 0.075, 0.9], [Vector3(x, 0.58, z - 1.06), 0.030, 0.030, 0.8]], MANE, 0, 0, 0, 0, 6 if lvl < 2 else 3)
+	if lvl == 2: return
+	for s in [-1.0, 1.0]:
+		loft([[Vector3(x + 0.045 * s, 1.92, z + 0.875), 0.024, 0.018], [Vector3(x + 0.056 * s, 1.98, z + 0.885), 0.022, 0.014], [Vector3(x + 0.058 * s, 2.04, z + 0.895), 0.004, 0.004]], hc, 3, neck_part, 0, 1.30, 5)
+		disc_horse(Vector3(x + 0.082 * s, 1.835, z + 0.985), s)
+		# bridle and rein
+		limb(Vector3(x + 0.080 * s, 1.92, z + 0.89), Vector3(x + 0.060 * s, 1.63, z + 1.17), r(0.006, 0.010), r(0.006, 0.010), BLACK, 0, neck_part, 0, 1.30, 4)
+		limb(Vector3(x + 0.062 * s, 1.63, z + 1.17), Vector3(x + 0.075 * s, 1.60, z + 0.46), r(0.004, 0.010), r(0.004, 0.010), BLACK, 0, neck_part, 0, 1.30, 4)
+	loft([[Vector3(x - 0.066, 1.70, z + 1.13), 0.012, 0.012], [Vector3(x + 0.066, 1.70, z + 1.13), 0.012, 0.012]], BLACK, 0, neck_part, 0, 1.30, 4)
+
+func disc_horse(at: Vector3, s: float) -> void: # the eye
+	quad([at + Vector3(0, -0.014, -0.014), at + Vector3(0, -0.014, 0.014), at + Vector3(0, 0.014, 0.014), at + Vector3(0, 0.014, -0.014)], Vector3(s, 0, 0), Color(0.05, 0.04, 0.04), 0, neck_part, 0, 1.30)
+
+func horse_legs(x: float, z0: float) -> void:
+	var hc := Color(0.95, 0.95, 0.95)
+	var q: int = [9, 6, 4][lvl]
+	var k := 2
+	for z in [0.46, -0.66]:
+		for s in [1.0, -1.0]:
+			var fore: bool = z > 0
+			var zk: float = z0 + z + (0.03 if fore else -0.10)
+			var a: float = x + 0.15 * s
+			if fore: loft([[Vector3(a * 1.0, 1.28, z0 + z), 0.085, 0.13, 0.9], [Vector3(a, 1.05, z0 + z + 0.01), 0.085, 0.115], [Vector3(a, 0.84, z0 + z + 0.02), 0.062, 0.075], [Vector3(a, 0.66, zk), 0.046, 0.050], [Vector3(a, 0.58, zk), 0.046, 0.052]], hc, 3, 0, k, 1.10, q)
+			else: loft([[Vector3(a, 1.30, z0 + z + 0.02), 0.115, 0.19, 0.9], [Vector3(a, 1.08, z0 + z + 0.03), 0.105, 0.165], [Vector3(a, 0.88, z0 + z - 0.02), 0.070, 0.100], [Vector3(a, 0.70, zk + 0.01), 0.044, 0.056], [Vector3(a, 0.58, zk), 0.040, 0.052]], hc, 3, 0, k, 1.10, q)
+			loft([[Vector3(a, 0.63, zk), 0.044, 0.052], [Vector3(a, 0.54, zk), 0.036, 0.044], [Vector3(a, 0.32, z0 + z + (zk - z0 - z) * 0.4), 0.028, 0.032], [Vector3(a, 0.18, z0 + z), 0.036, 0.040, 0.9], [Vector3(a, 0.10, z0 + z + 0.025), 0.030, 0.034, 0.85, [MANE, 0.0]], [Vector3(a, 0.075, z0 + z + 0.03), 0.046, 0.054], [Vector3(a, 0.0, z0 + z + 0.045), 0.056, 0.070, 0.8]], hc, 3, 3, k, 1.10, q)
+			k += 1
+
+func rider(l: int, cockade: Color) -> ArrayMesh:
+	begin(l)
+	horse(0.0, 0.0)
+	horse_legs(0.0, 0.0)
+	var k: int = [10, 7, 4][lvl]
+	# saddle cloth with a border, saddle, holsters and rolled cloak
+	loft([[Vector3(0, 1.235, -0.66), 0.285, 0.315], [Vector3(0, 1.21, -0.45), 0.300, 0.328], [Vector3(0, 1.17, -0.10), 0.312, 0.352], [Vector3(0, 1.18, 0.12), 0.305, 0.366]], WHITE, 2, 0, 0, 0, maxi(k, 6), false)
+	if lvl < 2:
+		loft([[Vector3(0, 1.238, -0.685), 0.284, 0.314], [Vector3(0, 1.232, -0.63), 0.292, 0.321]], pt("white"), 0, 0, 0, 0, k + 2, false)
+		for s in [-1.0, 1.0]: loft([[Vector3(0.17 * s, 1.56, 0.20), 0.05, 0.06], [Vector3(0.26 * s, 1.28, 0.34), 0.035, 0.045]], BLACK, 0, 0, 0, 0, 5)
+		loft([[Vector3(-0.26, 1.56, -0.42), 0.075, 0.075, 0.9], [Vector3(0.26, 1.56, -0.42), 0.075, 0.075, 0.9]], pt("grey") if w.c != "white" else pt("white"), 0, 0, 0, 0, 7)
+	loft([[Vector3(0, 1.50, -0.34), 0.20, 0.06], [Vector3(0, 1.505, 0.18), 0.18, 0.05]], LEATHER, 0, 0, 0, 0, 6)
+	up = 0.64
+	back = -0.06
+	var l_ := pt(w.l)
+	var boot := pt(w.g)
+	for s in [-1.0, 1.0]:
+		loft([[Vector3(0.09 * s, 1.56, -0.09), 0.105, 0.105, 0.8], [Vector3(0.21 * s, 1.50, 0.06), 0.092, 0.095], [Vector3(0.315 * s, 1.36, 0.20), 0.070, 0.074], [Vector3(0.335 * s, 1.28, 0.21), 0.062, 0.066]], l_, 0, 0, 0, 0, k)
+		loft([[Vector3(0.330 * s, 1.36, 0.215), 0.072, 0.078], [Vector3(0.340 * s, 1.22, 0.18), 0.064, 0.070], [Vector3(0.348 * s, 1.05, 0.11), 0.062, 0.070], [Vector3(0.350 * s, 0.88, 0.07), 0.044, 0.050]], boot, 0, 0, 0, 0, k)
+		loft([[Vector3(0.350 * s, 0.865, -0.01), 0.038, 0.036], [Vector3(0.355 * s, 0.875, 0.09), 0.044, 0.042], [Vector3(0.365 * s, 0.868, 0.225), 0.030, 0.020]], BLACK, 0, 0, 0, 0, 6 if lvl < 2 else 3)
+	trunk(true)
+	if w.tails == "long" and w.lap != "cord": 
+		for s in [-1.0, 1.0]: loft([[Vector3(0.09 * s, 1.62, -0.14), 0.09, 0.05], [Vector3(0.14 * s, 1.50, -0.28), 0.085, 0.03, 0.9], [Vector3(0.19 * s, 1.40, -0.38), 0.05, 0.02, 0.8]], WHITE, 1, 0, 0, 0, 5)
+	if w.fur != "-" and lvl < 2: # the hussar's second jacket slung on his left
+		loft([[Vector3(0.10, 2.06, -0.17), 0.075, 0.05], [Vector3(0.20, 1.92, -0.20), 0.11, 0.06], [Vector3(0.23, 1.66, -0.22), 0.10, 0.05, 0.85]], pt(w.fur), 0, 0, 0, 0, 7)
+		loft([[Vector3(0.02, 2.085, -0.15), 0.03, 0.03], [Vector3(0.20, 2.075, -0.13), 0.035, 0.03]], Color(0.16, 0.12, 0.10), 0, 0, 0, 0, 5)
+	arms(true)
+	head()
+	hat(cockade)
+	var m: int = [6, 5, 3][lvl]
+	if w.arm == "lance":
+		limb(Vector3(0, -0.70, 0), Vector3(0, 1.85, 0), r(0.016), r(0.014), WOOD, 0, 2, 0, 0, m)
+		loft([[Vector3(0, 1.83, 0), 0.014, 0.014], [Vector3(0, 1.93, 0), 0.020, 0.008], [Vector3(0, 2.10, 0), 0.002, 0.002]], STEEL, 0, 2, 0, 0, 4)
+		if w.hat == "czapka": 
+			quad([Vector3(0, 1.80, 0), Vector3(0, 1.66, 0), Vector3(0, 1.62, -0.42), Vector3(0, 1.74, -0.46)], Vector3(1, 0, 0), BLACK, 0, 2)
+			quad([Vector3(0, 1.66, 0), Vector3(0, 1.52, 0), Vector3(0, 1.54, -0.40), Vector3(0, 1.62, -0.42)], Vector3(1, 0, 0), pt("yellow"), 0, 2)
+	else: # sabre: curved for light horse, straight for the heavies
+		var bend := 0.0 if w.plate != "-" or w.hat in ["draghelm", "rucrest", "bicorne"] else 0.07
+		loft([[Vector3(0, -0.07, 0), 0.013, 0.016], [Vector3(0, 0.055, 0), 0.013, 0.016]], BLACK, 0, 2, 0, 0, 4)
+		loft([[Vector3(0, -0.05, 0.035), 0.012, 0.006], [Vector3(0, 0.05, 0.045), 0.030, 0.010], [Vector3(0, 0.068, 0.0), 0.030, 0.030]], BRASS if w.plate == "-" else STEEL, 0, 2, 0, 0, 4)
+		loft([[Vector3(0, 0.06, 0), 0.005, 0.018], [Vector3(0, 0.40, -bend * 0.2), 0.004, 0.017], [Vector3(0, 0.72, -bend * 0.7), 0.003, 0.015], [Vector3(0, 0.95, -bend * 1.5), 0.001, 0.003]], STEEL * 1.12, 0, 2, 0, 0, 4)
+	spot(2.1)
+	st.index() # corners shared by triangles are worked out once
+	return st.commit()
+
+# ---------- guns ----------
+
+func team(paint: Color) -> ArrayMesh: # limber, two pairs of horses and their drivers
+	begin(1)
+	n_ = 6
+	for s in [-1.0, 1.0]: wheel(0.70 * s, 0.55, -2.6, 0.55, paint)
+	limb(Vector3(-0.70, 0.55, -2.6), Vector3(0.70, 0.55, -2.6), r(0.06), r(0.06), paint)
+	limb(Vector3(0, 0.62, -3.2), Vector3(0, 0.72, 0.2), r(0.05), r(0.04), paint)
+	limb(Vector3(0, 0.95, -2.95), Vector3(0, 0.95, -2.25), r(0.45, 0.24), r(0.45, 0.24), paint, 0, 0, 0, 0, 4)
+	neck_part = 0.0
+	for pair in [0.0, 3.0]:
+		for q in [-0.55, 0.55]:
+			var z: float = pair - 0.6
+			lvl = 1
+			horse(q, z)
+			lvl = 2
+			horse_legs(q, z)
+			if q > 0:
+				for s in [-1.0, 1.0]: limb(Vector3(q + 0.12 * s, 1.60, z - 0.05), Vector3(q + 0.31 * s, 1.0, z + 0.14), r(0.095), r(0.06), Color(0.40, 0.38, 0.34))
+				loft([[Vector3(q, 1.52, z - 0.08), 0.15, 0.115], [Vector3(q, 1.90, z - 0.05), 0.185, 0.13], [Vector3(q, 2.06, z - 0.03), 0.16, 0.10], [Vector3(q, 2.14, z - 0.03), 0.06, 0.06]], WHITE, 1)
+				limb(Vector3(q - 0.19, 2.02, z - 0.03), Vector3(q - 0.10, 1.74, z + 0.30), r(0.055), r(0.04), WHITE, 1)
+				limb(Vector3(q + 0.19, 2.02, z - 0.03), Vector3(q + 0.10, 1.74, z + 0.30), r(0.055), r(0.04), WHITE, 1)
+				loft([[Vector3(q, 2.12, z - 0.02), 0.055, 0.06], [Vector3(q, 2.27, z - 0.01), 0.078, 0.095], [Vector3(q, 2.40, z - 0.02), 0.075, 0.09]], SKIN)
+				loft([[Vector3(q, 2.36, z - 0.02), 0.17, 0.13], [Vector3(q, 2.40, z - 0.02), 0.10, 0.11], [Vector3(q, 2.52, z - 0.02), 0.08, 0.08]], BLACK)
+	neck_part = 4.0
+	st.index() # corners shared by triangles are worked out once
+	return st.commit()
+
+func wheel(x: float, y: float, z: float, rad: float, col: Color) -> void:
+	var n := 16
+	for i in n:
+		var a := TAU * i / n
+		var b := TAU * (i + 1) / n
+		limb(Vector3(x, y + cos(a) * rad, z + sin(a) * rad), Vector3(x, y + cos(b) * rad, z + sin(b) * rad), r(0.045, 0.045), r(0.045, 0.045), col, 0, 0, 0, 0, 4)
+		if i % 2 == 0: limb(Vector3(x, y, z), Vector3(x, y + cos(a) * rad, z + sin(a) * rad), r(0.03), r(0.022), col, 0, 0, 0, 0, 3)
+	limb(Vector3(x - 0.10, y, z), Vector3(x + 0.10, y, z), r(0.085), r(0.085), BLACK, 0, 0, 0, 0, 7)
+
+func gun(paint: Color) -> ArrayMesh:
+	begin(0)
+	var metal := Color(0.66, 0.48, 0.20)
+	loft([[Vector3(0, 0.985, -0.50), 0.03, 0.03], [Vector3(0, 0.99, -0.44), 0.065, 0.065], [Vector3(0, 0.995, -0.38), 0.05, 0.05], [Vector3(0, 1.0, -0.35), 0.158, 0.158], [Vector3(0, 1.03, 0.0), 0.150, 0.150], [Vector3(0, 1.07, 0.52), 0.137, 0.137], [Vector3(0, 1.073, 0.56), 0.150, 0.150], [Vector3(0, 1.077, 0.60), 0.130, 0.130], [Vector3(0, 1.135, 1.34), 0.100, 0.100], [Vector3(0, 1.14, 1.40), 0.128, 0.128], [Vector3(0, 1.147, 1.50), 0.118, 0.118]], metal)
+	loft([[Vector3(0, 1.147, 1.502), 0.055, 0.055], [Vector3(0, 1.147, 1.506), 0.055, 0.055]], BLACK)
+	limb(Vector3(-0.22, 1.04, 0.30), Vector3(0.22, 1.04, 0.30), r(0.05), r(0.05), metal, 0, 0, 0, 0, 7)
+	for s in [-1.0, 1.0]:
+		wheel(0.72 * s, 0.70, 0.10, 0.70, paint)
+		limb(Vector3(0.19 * s, 0.95, 0.40), Vector3(0.13 * s, 0.22, -2.0), r(0.05, 0.13), r(0.05, 0.09), paint, 0, 0, 0, 0, 4)
+	limb(Vector3(-0.72, 0.70, 0.10), Vector3(0.72, 0.70, 0.10), r(0.07), r(0.07), paint, 0, 0, 0, 0, 6)
+	limb(Vector3(-0.13, 0.22, -1.95), Vector3(0.13, 0.22, -1.95), r(0.08), r(0.08), paint)
+	limb(Vector3(0.24, 0.90, 0.2), Vector3(0.24, 0.52, -1.7), r(0.025), r(0.025), WOOD, 0, 0, 0, 0, 5) # sponge
+	st.index() # corners shared by triangles are worked out once
+	return st.commit()
+
+# ---------- the fallen, painted by body.gdshader ----------
+
+func fallen(is_horse: bool) -> ArrayMesh:
+	begin(1)
+	var C := Color.WHITE
+	if is_horse:
+		n_ = 7
+		horse(0, 0)
+		horse_legs(0, 0)
+	else:
+		for s in [-1.0, 1.0]:
+			var x: float = 0.086 * s
+			loft([[Vector3(x, 0.93, 0), 0.088, 0.105], [Vector3(x, 0.78, 0.002), 0.093, 0.104], [Vector3(x * 1.04, 0.60, 0.008), 0.075, 0.083], [Vector3(x * 1.05, 0.45, 0.012), 0.060, 0.066]], C, 4, 0, s, 0.88, 6)
+			loft([[Vector3(x * 1.05, 0.50, 0.014), 0.062, 0.068], [Vector3(x * 1.07, 0.32, -0.010), 0.062, 0.071], [Vector3(x * 1.10, 0.10, 0), 0.042, 0.048], [Vector3(x * 1.10, 0.05, 0), 0.046, 0.055]], C, 5, 3, s, 0.88, 6)
+			limb(Vector3(x * 1.1, 0.045, -0.05), Vector3(x * 1.18, 0.035, 0.17), r(0.045, 0.040), r(0.038, 0.022), C, 5, 3, s, 0.88, 5)
+			loft([[Vector3(0.200 * s, 1.43, 0), 0.055, 0.060], [Vector3(0.205 * s, 1.32, 0), 0.061, 0.065], [Vector3(0.222 * s, 1.14, 0.03), 0.049, 0.052], [Vector3(0.205 * s, 0.95, 0.12), 0.044, 0.046]], C, 1, 1, 0, 1.40, 6)
+			limb(Vector3(0.20 * s, 0.95, 0.12), Vector3(0.195 * s, 0.84, 0.15), r(0.036, 0.040), r(0.022, 0.026), C, 6, 1, 0, 1.40, 5)
+			limb(Vector3(0.21 * s, 1.00, 0.095), Vector3(0.20 * s, 0.94, 0.122), r(0.052), r(0.050), C, 2, 1, 0, 1.40, 6)
+			limb(Vector3(0.06 * s, 1.06, 0.112), Vector3(0.075 * s, 1.40, 0.116), r(0.038, 0.012), r(0.055, 0.012), C, 2, 0, 0, 0, 4)
+			loft([[Vector3(0.085 * s, 0.98, -0.075), 0.080, 0.045], [Vector3(0.078 * s, 0.78, -0.125), 0.070, 0.030], [Vector3(0.062 * s, 0.56, -0.135), 0.045, 0.014]], C, 1, 0, 0, 0, 5)
+		var rows := []
+		for g in TORSO: rows.append([Vector3(0, g[0], g[3]), g[1], g[2]])
+		loft(rows, C, 1)
+		limb(Vector3(0, 1.452, 0), Vector3(0, 1.535, 0.008), r(0.088, 0.090), r(0.066, 0.072), C, 2)
+		limb(Vector3(-0.15, 1.43, 0.06), Vector3(0.14, 1.0, 0.118), r(0.024, 0.012), r(0.024, 0.012), C, 4, 0, 0, 0, 4)
+		limb(Vector3(0.15, 1.43, 0.06), Vector3(-0.14, 1.0, 0.118), r(0.024, 0.012), r(0.024, 0.012), C, 4, 0, 0, 0, 4)
+		limb(Vector3(0, 1.08, -0.19), Vector3(0, 1.38, -0.19), r(0.15, 0.07), r(0.15, 0.065), C, 9, 0, 0, 0, 6)
+		loft([[Vector3(0, 1.48, 0.01), 0.055, 0.06], [Vector3(0, 1.56, 0.03), 0.052, 0.062], [Vector3(0, 1.64, 0.012), 0.075, 0.091], [Vector3(0, 1.75, 0.0), 0.080, 0.096], [Vector3(0, 1.81, -0.004), 0.05, 0.06]], C, 6, 4, 0, 0, 8)
+		loft([[Vector3(0, 1.60, -0.045), 0.074, 0.056], [Vector3(0, 1.73, -0.020), 0.086, 0.088], [Vector3(0, 1.80, -0.006), 0.068, 0.082], [Vector3(0, 1.83, -0.006), 0.03, 0.04]], C, 7, 4, 0, 0, 7)
+		loft([[Vector3(0, 1.70, 0.0), 0.092, 0.108], [Vector3(0, 1.86, 0.0), 0.092, 0.108], [Vector3(0, 1.88, 0.0), 0.07, 0.085]], C, 5, 5, 0, 0, 7)
+		loft([[Vector3(0.17, 0.80, 0.24), 0.020, 0.055], [Vector3(0.17, 1.08, 0.20), 0.018, 0.030], [Vector3(0.17, 1.30, 0.19), 0.021, 0.027], [Vector3(0.17, 2.20, 0.150), 0.014, 0.016]], C, 7, 6, 0, 0, 4)
+		limb(Vector3(0.18, 2.20, 0.155), Vector3(0.18, 2.68, 0.140), r(0.012, 0.014), r(0.003), C, 8, 6, 0, 0, 3)
+	var n := 10 # the blood under him
+	for i in n:
+		var a := TAU * i / n
+		var b := TAU * (i + 1) / n
+		var q := 0.75 + 0.25 * sin(i * 2.4)
+		var v := 0.75 + 0.25 * sin((i + 1) % n * 2.4)
+		tri(Vector3(0, 0.03, 0), Vector3(cos(a) * q, 0.03, sin(a) * q), Vector3(cos(b) * v, 0.03, sin(b) * v), Vector3.UP, Vector3.UP, Vector3.UP, Color.WHITE, Vector2.ZERO, Vector2(0, 9))
+	st.index() # corners shared by triangles are worked out once
+	return st.commit()
+
+# ---------- flags ----------
+
+static func field(nat: String, x: float, y: float) -> Color: # x: 0 at the pole to 1, y: 0 at the bottom to 1. As carried about 1805, simplified
+	var a := x - 0.5
+	var b := y - 0.5
+	var P := func(c: String) -> Color: return Nations.paint(c)
+	var cross := absf(a) < 0.10 or absf(b) < 0.12
+	var diag := absf(absf(a) - absf(b))
+	var mid := Vector2(a, b * 0.85).length()
+	match nat:
+		"fr": # 1804: a white lozenge, corners red and blue by turns
+			if absf(a) + absf(b) < 0.5: return P.call("gold") if absf(absf(a) + absf(b) - 0.40) < 0.03 or mid < 0.10 else P.call("white")
+			return P.call("red") if (a > 0) != (b > 0) else P.call("blue")
+		"at": # a two-headed eagle on yellow, flames round the edge
+			var e := minf(minf(x, 1 - x), minf(y, 1 - y))
+			if e < 0.10: return [P.call("black"), P.call("yellow"), P.call("red"), P.call("white")][int((x + y) * 14.0) % 4]
+			if absf(a) < 0.06 and absf(b) < 0.26 or absf(b - 0.08 + absf(a) * 0.3) < 0.13 and absf(a) < 0.27 or absf(absf(a) - 0.08) < 0.04 and b > 0.15 and b < 0.30: return P.call("black")
+			return P.call("yellow")
+		"ru":
+			if mid < 0.17: return P.call("black") if absf(a) < 0.04 and absf(b) < 0.12 or absf(b - 0.03) < 0.035 and absf(a) < 0.11 else P.call("orange")
+			if diag < 0.09: return P.call("dkgreen")
+			return P.call("white") if absf(a) < 0.5 - 0.0 and (absf(a) > absf(b)) == (absf(a) > 0.0) and absf(absf(a) - absf(b)) >= 0.09 else P.call("white")
+		"gb":
+			if absf(a) < 0.06 or absf(b) < 0.08: return P.call("red")
+			if absf(a) < 0.10 or absf(b) < 0.13: return P.call("white")
+			if diag < 0.028: return P.call("red")
+			return P.call("white") if diag < 0.085 else P.call("dkblue")
+		"pr":
+			if mid < 0.16: return P.call("black") if absf(b - absf(a) * 0.4) < 0.05 or absf(a) < 0.03 else P.call("orange")
+			if mid < 0.20: return P.call("gold")
+			return P.call("white") if diag < 0.13 * (0.4 + mid * 1.6) else P.call("dkblue")
+		"es":
+			if absf(diag) < 0.045 + 0.022 * signf(sin((absf(a) + absf(b)) * 60.0)): return P.call("red")
+			return P.call("white")
+		"pt":
+			if mid < 0.17: return P.call("red") if absf(a) < 0.09 and absf(b) < 0.11 and not (absf(a) < 0.05 and absf(b) < 0.06) else P.call("white")
+			return [P.call("blue"), P.call("yellow"), P.call("red"), P.call("green")][int((atan2(b, a) / TAU + 0.5) * 16.0) % 4]
+		"dk": return P.call("white") if absf(x - 0.36) < 0.08 or absf(b) < 0.10 else P.call("red")
+		"se": return P.call("yellow") if absf(x - 0.36) < 0.08 or absf(b) < 0.10 else P.call("blue")
+		"tr":
+			var d := Vector2(a + 0.05, b * 0.8)
+			if d.length() < 0.22 and (d - Vector2(0.075, 0)).length() > 0.175: return P.call("white")
+			return P.call("white") if (d - Vector2(0.17, 0)).length() < 0.055 else P.call("red")
+		"na":
+			if mid < 0.17: return P.call("blue") if mid < 0.10 else P.call("gold")
+			return P.call("red") if diag < 0.035 else P.call("white")
+		"bv":
+			var i := floori((x * 1.3 + y) * 5.0) + floori((x * 1.3 - y) * 5.0)
+			return P.call("white") if i % 2 == 0 else P.call("ltblue")
+		"wu": return P.call("black") if b > 0 else P.call("yellow")
+		"bd": return P.call("yellow") if absf(a + b * 0.8) > 0.13 else P.call("red")
+		"sa":
+			if absf(a + b) < 0.045: return P.call("green")
+			return P.call("gold") if mid < 0.2 and mid > 0.15 else P.call("white") if mid < 0.2 or absf(b) > 0.40 or absf(a) > 0.42 else P.call("green") if absf(b) > 0.35 or absf(a) > 0.37 else P.call("white")
+		"it": # a green field inside a white lozenge on red
+			if absf(a) < 0.17 and absf(b) < 0.19: return P.call("green")
+			return P.call("white") if absf(a) + absf(b) < 0.5 else P.call("red")
+		"ba": return P.call("red") if b > 0.17 else P.call("white") if b > -0.17 else P.call("blue")
+		"ch":
+			if cross: return P.call("white")
+			return P.call("red") if int((atan2(b, a) / TAU + 0.5) * 20.0) % 2 == 0 else P.call("blue")
+		"pa":
+			if mid < 0.17 and diag < 0.05: return P.call("white")
+			return P.call("crimson") if a < 0 else P.call("yellow")
+		"sd":
+			if absf(a) < 0.24 and absf(b) < 0.28: return P.call("white") if absf(a) < 0.05 or absf(b) < 0.06 else P.call("red")
+			return P.call("blue")
+		"im":
+			return P.call("black") if absf(a) < 0.05 and absf(b) < 0.28 or absf(b - 0.08) < 0.10 and absf(a) < 0.24 else P.call("yellow")
+	return Color(0.30, 0.24, 0.18)
+
+func flag(nat: String) -> ArrayMesh:
+	begin(1)
+	limb(Vector3(0, 0, 0), Vector3(0, 3.6, 0), r(0.025), r(0.02), WOOD)
+	loft([[Vector3(0, 3.58, 0), 0.02, 0.02], [Vector3(0, 3.63, 0), 0.045, 0.045], [Vector3(0, 3.70, 0), 0.035, 0.02], [Vector3(0, 3.82, 0), 0.004, 0.004]], BRASS)
+	for i in 14: # the cloth. Its picture comes from paint_flag(); UV.x counts from 5
+		for j in 5:
+			var p := []
+			for q in [[0, 0], [1, 0], [1, 1], [0, 1]]: p.append(Vector2((i + q[0]) / 14.0, (j + q[1]) / 5.0))
+			for q in [0, 1, 2, 0, 2, 3]:
+				st.set_normal(Vector3.BACK)
+				st.set_color(Color.WHITE)
+				st.set_uv2(Vector2.ZERO)
+				st.set_uv(Vector2(5.0 + p[q].x, p[q].y))
+				st.add_vertex(Vector3(-1.35 * p[q].x, 2.35 + 1.15 * p[q].y, 0))
+	st.index() # corners shared by triangles are worked out once
+	return st.commit()
+
+static func paint_flag(nat: String) -> ImageTexture:
+	var img := Image.create(160, 136, false, Image.FORMAT_RGB8)
+	for x in 160:
+		for y in 136: img.set_pixel(x, 135 - y, field(nat, (x + 0.5) / 160.0, (y + 0.5) / 136.0))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)

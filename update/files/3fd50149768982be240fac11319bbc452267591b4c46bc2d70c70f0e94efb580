@@ -1,0 +1,256 @@
+class_name Scenery
+extends RefCounted
+# What fills the land of the campaign map: ploughed fields round every place, farms, windmills, orchards, smoke from chimneys,
+# towers in the manner of each country, columns on the march and camps at rest, names of seas and mountains. Only to look at: the rules know nothing of it.
+
+const OFF := Vector2(2030.9475, 1429.8309)
+const SEAS := [ # name, longitude, latitude, how far apart the letters stand (km), slope, letters bigger or smaller
+	["Atlantic Ocean", -10.5, 47.2, 62.0, -0.35, 1.3], ["Bay of Biscay", -4.6, 45.2, 26.0, -0.2, 1.0], ["English Channel", -2.2, 49.95, 24.0, 0.32, 0.85], ["North Sea", 3.2, 55.6, 44.0, -0.5, 1.2],
+	["Irish Sea", -4.9, 53.75, 16.0, -0.9, 0.75], ["Baltic Sea", 18.6, 56.2, 30.0, -0.8, 1.0], ["Gulf of Bothnia", 19.6, 61.4, 20.0, -1.1, 0.8], ["Mediterranean Sea", 5.8, 38.6, 46.0, 0.08, 1.25],
+	["Tyrrhenian Sea", 12.0, 39.9, 21.0, 0.6, 0.9], ["Adriatic Sea", 15.4, 42.9, 25.0, 0.72, 0.9], ["Ionian Sea", 18.6, 37.9, 25.0, 0.5, 0.9], ["Aegean Sea", 25.1, 38.7, 19.0, 0.9, 0.8], ["Black Sea", 34.3, 43.3, 52.0, 0.05, 1.25], ["Sea of Azov", 36.7, 46.1, 9.0, -0.2, 0.7]]
+const PEAKS := [["The Alps", 9.6, 46.55, 44.0, -0.12, 1.1], ["Pyrenees", 0.5, 42.75, 28.0, 0.12, 0.9], ["Carpathians", 24.7, 47.7, 30.0, 0.85, 1.0], ["Apennines", 13.0, 43.0, 27.0, 0.75, 0.9], ["Balkan Mountains", 25.0, 42.8, 18.0, 0.02, 0.8], ["Dinaric Alps", 17.3, 43.9, 21.0, 0.6, 0.8], ["Caucasus", 43.4, 42.9, 32.0, 0.35, 1.0]]
+
+static func xy(lo: float, la: float) -> Vector2: # the same as in tools/europe/build.gd
+	var a := deg_to_rad(la)
+	var a0 := deg_to_rad(50.0)
+	var l := deg_to_rad(lo - 13.0)
+	var k := 6371.0 * sqrt(2.0 / maxf(0.02, 1.0 + sin(a0) * sin(a) + cos(a0) * cos(a) * cos(l)))
+	return OFF + Vector2(k * cos(a) * sin(l), -k * (cos(a0) * sin(a) - sin(a0) * cos(a) * cos(l)))
+
+# ---------- fields ----------
+
+const DOT := 4.0 # kilometres to a dot of the picture that says where people farm
+
+static func tilled(r: Realm) -> Image: # red: how much is under the plough, green: vines and olives, blue: burnt or stripped by war
+	var w := int(r.W / DOT)
+	var h := int(r.H / DOT)
+	var im := Image.create(w, h, false, Image.FORMAT_RGB8)
+	for i in r.map.towns.size():
+		var t: Dictionary = r.map.towns[i]
+		var at := r.town_pos(i) / DOT
+		var reach := (19.0 if r.small[i] == 1 else 20.0 + 3.0 * float(t.w)) / DOT
+		var vine: float = 0.75 if t.g == "wine" else 0.22 if at.y * DOT > 1900.0 else 0.0
+		var hurt: float = r.towns[i].get("scar", 0.0) if i < r.towns.size() else 0.0
+		for y in range(maxi(0, int(at.y - reach)), mini(h, int(at.y + reach) + 1)):
+			for x in range(maxi(0, int(at.x - reach)), mini(w, int(at.x + reach) + 1)):
+				var k := clampf(1.25 - Vector2(x + 0.5, y + 0.5).distance_to(at) / reach * 1.25, 0.0, 1.0)
+				if k <= 0.0: continue
+				var c := im.get_pixel(x, y)
+				im.set_pixel(x, y, Color(1.0 - (1.0 - c.r) * (1.0 - k), maxf(c.g, vine * minf(1.0, k * 1.6)), maxf(c.b, hurt * minf(1.0, k * 1.5))))
+	return im
+
+static func season(r: Realm) -> Vector3: # ripe corn, golden leaves, fresh green: each 0 to 1
+	var d := r.date()
+	var m: float = float(d.month) + float(d.day) / 31.0
+	return Vector3(smoothstep(6.2, 7.3, m) * (1.0 - smoothstep(8.6, 9.5, m)), smoothstep(9.3, 10.4, m) * (1.0 - smoothstep(11.8, 12.6, m)), smoothstep(3.2, 4.4, m) * (1.0 - smoothstep(5.8, 6.9, m)))
+
+# ---------- meshes ----------
+
+static func quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, mark := 0.0) -> void:
+	st.set_normal((b - a).cross(c - a).normalized() * -1.0)
+	for v in [a, b, c, a, c, d]:
+		st.set_color(col)
+		st.set_uv(Vector2(mark, 0.0))
+		st.add_vertex(v)
+
+static func turned(st: SurfaceTool, line: Array, sides: int, at := Vector3.ZERO) -> void: # a shape from the lathe: [radius, height, colour of the piece below]
+	for i in range(1, line.size()):
+		for s in sides:
+			var a := s * TAU / sides + PI / sides
+			var b := a + TAU / sides
+			var p: Array = line[i - 1]
+			var q: Array = line[i]
+			quad(st, at + Vector3(cos(b) * p[0], p[1], sin(b) * p[0]), at + Vector3(cos(a) * p[0], p[1], sin(a) * p[0]), at + Vector3(cos(a) * q[0], q[1], sin(a) * q[0]), at + Vector3(cos(b) * q[0], q[1], sin(b) * q[0]), q[2])
+
+static func tower(style: String) -> ArrayMesh: # the church of the place, as they build them there
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wall := Color(1, 1, 1)
+	var green := Color(0.36, 0.50, 0.44)
+	match style:
+		"onion": turned(st, [[0.40, 0.0, wall], [0.40, 1.9, wall], [0.20, 2.05, green], [0.40, 2.35, green], [0.36, 2.6, green], [0.08, 2.95, green], [0.02, 3.5, Color(0.8, 0.66, 0.3)]], 8)
+		"russian":
+			for q in [[Vector3.ZERO, 1.0], [Vector3(0.55, 0, 0.45), 0.6], [Vector3(-0.55, 0, 0.45), 0.6], [Vector3(0.5, 0, -0.5), 0.6], [Vector3(-0.5, 0, -0.5), 0.6]]:
+				var k: float = q[1]
+				var gilt := Color(0.86, 0.68, 0.26) if k == 1.0 else Color(0.30, 0.46, 0.50)
+				turned(st, [[0.30 * k + 0.05, 0.0, wall], [0.30 * k + 0.05, 1.9 * k + 0.2, wall], [0.22 * k, 2.0 * k + 0.2, gilt], [0.42 * k, 2.35 * k + 0.2, gilt], [0.30 * k, 2.7 * k + 0.2, gilt], [0.02, 3.2 * k + 0.2, gilt]], 8, q[0])
+		"mosque":
+			turned(st, [[0.75, 0.0, wall], [0.75, 0.8, wall], [0.66, 0.95, Color(0.5, 0.54, 0.56)], [0.48, 1.3, Color(0.5, 0.54, 0.56)], [0.05, 1.52, Color(0.5, 0.54, 0.56)]], 10)
+			for x in [-0.95, 0.95]: turned(st, [[0.12, 0.0, wall], [0.10, 2.5, wall], [0.16, 2.55, wall], [0.09, 2.75, wall], [0.0, 3.3, Color(0.42, 0.46, 0.5)]], 6, Vector3(x, 0, 0.4))
+		"campanile": turned(st, [[0.42, 0.0, wall], [0.42, 2.5, wall], [0.50, 2.55, wall], [0.50, 2.62, wall], [0.02, 3.0, Color(0.70, 0.42, 0.28)]], 4)
+		"square": turned(st, [[0.46, 0.0, wall], [0.46, 1.9, wall], [0.52, 1.92, wall], [0.52, 2.1, wall], [0.40, 2.1, wall], [0.02, 2.2, Color(0.5, 0.5, 0.5)]], 4)
+		_: return Campaign.house_mesh(true)
+	return st.commit()
+
+static func mill() -> ArrayMesh: # UV.x is 1 on the sails: they turn in the shader
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	turned(st, [[0.52, 0.0, Color(0.9, 0.86, 0.76)], [0.36, 1.35, Color(0.9, 0.86, 0.76)], [0.42, 1.36, Color(0.42, 0.30, 0.20)], [0.05, 1.85, Color(0.42, 0.30, 0.20)]], 8)
+	for q in 4:
+		var b := Basis(Vector3.BACK, q * PI * 0.5)
+		var z := 0.52
+		var arm := func(x: float, y: float) -> Vector3: return b * Vector3(x, y, 0.0) + Vector3(0, 1.4, z)
+		quad(st, arm.call(-0.03, 0.0), arm.call(0.03, 0.0), arm.call(0.03, 1.25), arm.call(-0.03, 1.25), Color(0.30, 0.21, 0.14), 1.0)
+		quad(st, arm.call(0.03, 0.25), arm.call(0.30, 0.25), arm.call(0.30, 1.22), arm.call(0.03, 1.22), Color(0.88, 0.83, 0.70), 1.0)
+	return st.commit()
+
+static func tent() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c := Color(0.86, 0.82, 0.70)
+	quad(st, Vector3(-0.8, 0, 1.0), Vector3(-0.8, 0, -1.0), Vector3(0, 1.1, -0.8), Vector3(0, 1.1, 0.8), c)
+	quad(st, Vector3(0.8, 0, -1.0), Vector3(0.8, 0, 1.0), Vector3(0, 1.1, 0.8), Vector3(0, 1.1, -0.8), c)
+	quad(st, Vector3(-0.8, 0, 1.0), Vector3(0.8, 0, 1.0), Vector3(0, 1.1, 0.8), Vector3(0, 1.1, 0.8), c.darkened(0.35))
+	quad(st, Vector3(0.8, 0, -1.0), Vector3(-0.8, 0, -1.0), Vector3(0, 1.1, -0.8), Vector3(0, 1.1, -0.8), c.darkened(0.35))
+	return st.commit()
+
+# ---------- how each country builds ----------
+
+static func style(r: Realm, i: int) -> Array: # [tower, colour of the walls from, to, tint of the whole house]
+	var o: String = r.map.towns[i].o
+	var y: float = r.pos[i].y
+	if o == "TR": return ["mosque" if not r.region(i) in ["Serbia", "Wallachia", "Moldavia", "Morea", "Attica"] else "russian", Color(0.92, 0.88, 0.78), Color(0.78, 0.68, 0.54)]
+	if o in ["RU", "7I"] or r.region(i) in ["Wallachia", "Moldavia", "Serbia"]: return ["russian" if not r.region(i) in ["Livonia", "Estonia", "Courland", "Finland", "Old Finland"] else "spire", Color(0.66, 0.54, 0.40), Color(0.86, 0.80, 0.64)]
+	if o in ["ES", "PT", "NA", "IT", "PA", "LI", "ET", "SD"] or y > 1960.0: return ["campanile", Color(0.94, 0.86, 0.68), Color(0.86, 0.70, 0.50)]
+	if o in ["AT", "BV", "SZ"] or r.region(i) in ["Bavaria", "Swabia", "Upper Palatinate"]: return ["onion", Color(0.90, 0.83, 0.62), Color(0.80, 0.76, 0.68)]
+	if o == "GB": return ["square", Color(0.70, 0.52, 0.42), Color(0.66, 0.63, 0.56)]
+	if o in ["DK", "SE"]: return ["spire", Color(0.66, 0.36, 0.26), Color(0.82, 0.74, 0.58)]
+	return ["spire", Color(0.80, 0.74, 0.62), Color(0.66, 0.60, 0.52)]
+
+static func outskirts(c, only: Array) -> void: # farms, mills, orchards
+	var r: Realm = c.realm
+	var rng := RandomNumberGenerator.new()
+	var farms := []
+	var mills := []
+	var trees := []
+	for i in only:
+		var t: Dictionary = r.map.towns[i]
+		var at := r.town_pos(i)
+		rng.seed = i * 131 + 9
+		var s := style(r, i)
+		var core := (3.4 if r.small[i] == 1 else 5.4 + float(t.w) * 0.75)
+		for q in (4 if r.small[i] == 1 else 6 + int(t.w)):
+			var p := at + Vector2.from_angle(rng.randf() * TAU) * (core + rng.randf_range(1.5, 13.0))
+			if not flat(c, p): continue
+			var way := rng.randf() * TAU
+			for k in rng.randi_range(2, 3): # a farm: two or three houses round a yard
+				var z := p + Vector2.from_angle(way + k * 1.7) * 0.95
+				var big := rng.randf_range(0.5, 0.72)
+				farms.append([Transform3D(Basis(Vector3.UP, -way - k * 1.7).scaled(Vector3(big, big, big)), c.on(z)), (s[1] as Color).lerp(s[2], rng.randf())])
+			var a := Vector2.from_angle(way + 0.4)
+			for y in 3: for x in 4: # the orchard stands in rows
+				var o: Vector2 = p + a * (1.6 + x * 0.62) + a.orthogonal() * (y * 0.62 - 0.6)
+				if flat(c, o): trees.append([Transform3D(Basis(Vector3.UP, x + y).scaled(Vector3.ONE * rng.randf_range(0.8, 1.1)), c.on(o)), Color(0.24, 0.32, 0.13).lerp(Color(0.34, 0.38, 0.17), rng.randf())])
+		if t.g in ["grain", "flour"] or rng.randf() < 0.4:
+			for q in rng.randi_range(1, 2):
+				var p := at + Vector2.from_angle(rng.randf() * TAU) * (core + rng.randf_range(1.5, 5.0))
+				if flat(c, p): mills.append([Transform3D(Basis(Vector3.UP, rng.randf_range(-0.7, 0.7)).scaled(Vector3.ONE * 1.05), c.on(p)), Color.WHITE])
+	var brick := ShaderMaterial.new()
+	brick.shader = load("res://house.gdshader")
+	if not farms.is_empty(): c.crowd(Campaign.house_mesh(), farms, true, 420.0, brick)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://mill.gdshader")
+	if not mills.is_empty(): c.crowd(mill(), mills, true, 520.0, m)
+	if not trees.is_empty(): c.crowd(bush(), trees, false, 240.0)
+
+static func bush() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	turned(st, [[0.03, 0.0, Color(0.5, 0.4, 0.3)], [0.03, 0.14, Color(0.7, 0.55, 0.45)], [0.20, 0.24, Color(0.75, 0.75, 0.75)], [0.22, 0.40, Color(1, 1, 1)], [0.03, 0.60, Color(1.2, 1.2, 1.1)]], 6)
+	return st.commit()
+
+static func flat(c, p: Vector2) -> bool: # open dry ground, no road
+	var r: Realm = c.realm
+	if p.x < 4.0 or p.y < 4.0 or p.x > r.W - 4.0 or p.y > r.H - 4.0: return false
+	var px := r.relief.get_pixel(int(p.x), int(p.y))
+	return px.b > 0.62 and px.r < 0.22 and px.a < 0.12 and not (c.grove and c.grove.roads.has(Vector2i(p)))
+
+# ---------- smoke ----------
+
+static func smoke(c, only: Array) -> void: # thin smoke over the roofs. One cross of puffs climbs again and again, on the graphics card
+	var r: Realm = c.realm
+	var spots := []
+	var rng := RandomNumberGenerator.new()
+	for i in only:
+		rng.seed = i * 17 + 3
+		for q in (2 if r.small[i] == 1 else 3 + int(r.map.towns[i].w)):
+			var p := r.town_pos(i) + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.6, 2.4 + 0.5 * float(r.map.towns[i].w))
+			for k in 6: spots.append([Transform3D(Basis(), c.on(p, 0.9)), Color(rng.randf() if k == 0 else spots[-1][1].r, k / 6.0, rng.randf(), 1.0)])
+	if not spots.is_empty(): c.crowd(puff(), spots, false, 300.0, haze())
+
+static func puff() -> QuadMesh:
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	return q
+
+static var haze_: ShaderMaterial
+static func haze() -> ShaderMaterial:
+	if haze_ == null:
+		haze_ = ShaderMaterial.new()
+		haze_.shader = load("res://chimney.gdshader")
+	return haze_
+
+# ---------- a camp ----------
+
+static func camp(men: int) -> Node3D: # tents in rows and two fires: what an army looks like when it rests
+	var n := Node3D.new()
+	var many := clampi(2 + int(sqrt(men) / 8.0), 3, 14)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = tent()
+	mm.instance_count = many
+	for i in many: mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, 0.12 * sin(i * 2.3)), Vector3((i % 4 - 1.5) * 2.3 + (0.7 if i % 4 > 1 else -0.7), 0, -3.4 - (i / 4) * 2.7)))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	n.add_child(mi)
+	var s := MultiMesh.new()
+	s.transform_format = MultiMesh.TRANSFORM_3D
+	s.use_colors = true
+	s.mesh = puff()
+	s.instance_count = 12
+	for i in 12:
+		s.set_instance_transform(i, Transform3D(Basis(), Vector3(0.0 if i < 6 else 4.6, 0.2, -4.4 if i < 6 else -2.2)))
+		s.set_instance_color(i, Color(0.3 if i < 6 else 0.7, (i % 6) / 6.0, fposmod(i * 0.37, 1.0), 1.0))
+	var si := MultiMeshInstance3D.new()
+	si.multimesh = s
+	si.material_override = haze()
+	si.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(si)
+	return n
+
+# ---------- names of seas and mountains, as on an old map ----------
+
+static func names(c, f: Font) -> void:
+	var cam: Camera3D = c.cam
+	var far := smoothstep(260.0, 420.0, c.dist)
+	if far <= 0.0: return
+	for l in [[SEAS, Color(0.80, 0.88, 0.92, 0.75), true], [PEAKS, Color(0.20, 0.14, 0.09, 0.80), false]]:
+		if not l[2] and c.dist < 700.0: continue
+		for q in l[0]:
+			var mid := xy(q[1], q[2])
+			if mid.distance_to(c.look) > c.dist * 2.2 + 300.0: continue
+			var t: String = q[0]
+			var step: float = q[3]
+			var s := clampi(int(step * 520.0 * q[5] / c.dist), 0, 46)
+			if s < 9: continue
+			var way := Vector2.from_angle(q[4])
+			for k in t.length():
+				var x := k - (t.length() - 1) * 0.5
+				var bend := x * x * step * 0.022 # the line is curved
+				var p := mid + way * x * step + way.orthogonal() * -bend * (-1.0 if q[4] < 0 else 1.0)
+				var a := on_screen(c, p)
+				var b := on_screen(c, p + (way + way.orthogonal() * -2.0 * x * 0.022 * (-1.0 if q[4] < 0 else 1.0)) * step * 0.5)
+				if a == Vector2.INF or b == Vector2.INF or not Rect2(Vector2.ZERO, c.over.size).grow(40).has_point(a): continue
+				var w := f.get_string_size(t[k], HORIZONTAL_ALIGNMENT_LEFT, -1, s).x
+				c.over.draw_set_transform(a, (b - a).angle(), Vector2.ONE)
+				c.over.draw_string(f, Vector2(-w * 0.5, s * 0.3), t[k], HORIZONTAL_ALIGNMENT_LEFT, -1, s, Color(l[1] if not l[2] or c.dist < 800.0 else Color(0.13, 0.20, 0.24, 0.85), l[1].a * far))
+	c.over.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+static func on_screen(c, p: Vector2) -> Vector2:
+	var v := Vector3(p.x, 0.5, p.y)
+	return Vector2.INF if c.cam.is_position_behind(v) else c.cam.unproject_position(v)

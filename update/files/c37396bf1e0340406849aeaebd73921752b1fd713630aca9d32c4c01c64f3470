@@ -1,0 +1,171 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled, cull_disabled;
+// The campaign map. relief: r height, g forest, b land (0.5 is the shore), a rivers. realm: colour of the country
+uniform sampler2D relief : filter_linear_mipmap, repeat_disable;
+uniform sampler2D zones : filter_nearest, repeat_disable; // number of the town each bit of land belongs to
+uniform sampler2D lords : filter_nearest, repeat_disable; // for each town: colour of its country, number of its region
+uniform vec2 size = vec2(4760.0, 3140.0);
+uniform float away = 0.0; // 1 when he looks at the map from high up
+uniform float drop = 0.0; // the rough land under the fine one lies a little lower
+uniform float high = 26.0;
+uniform float snow = 0.0;
+uniform float fine = 0.0; // 1 when the pictures of the ground from NTW are there
+uniform sampler2D green : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D worn : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tilled : filter_linear, repeat_disable; // red: under the plough, green: vines and olives, blue: burnt or stripped
+uniform vec3 season = vec3(0.0, 0.0, 1.0); // ripe corn, golden leaves, fresh green
+global uniform float game_time;
+varying vec2 at;
+
+float hash(vec2 p) { // exact far from the corner of the map as well, where sines lose their digits
+	uvec2 q = floatBitsToUint(p + 0.0);
+	uint h = q.x * 1597334677u ^ q.y * 3812015801u;
+	h = (h ^ (h >> 15u)) * 2246822519u;
+	h = (h ^ (h >> 13u)) * 3266489917u;
+	return float((h ^ (h >> 16u)) >> 8u) / 16777216.0;
+}
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float tall(vec2 p) { vec4 r = textureLod(relief, p / size, 0.0); return r.r * high + mix(-1.6, 0.4, smoothstep(0.38, 0.62, r.b)); }
+
+vec4 lord(vec2 p) { // whose land this is; w is below zero where it is nobody's
+	vec2 z = texelFetch(zones, ivec2(clamp(p, vec2(0.0), size - 1.0) * 0.5), 0).rg * 255.0;
+	int i = int(z.x + 0.5) + int(z.y + 0.5) * 256;
+	return i == 0 ? vec4(0.0, 0.0, 0.0, -1.0) : texelFetch(lords, ivec2(i - 1, 0), 0);
+}
+
+float smooth_noise(vec2 p) { return noise(p) * 0.6 + noise(p * 2.13 + 7.0) * 0.28 + noise(p * 4.7 + 3.0) * 0.12; }
+
+vec4 parcel(vec2 p, float px, float vine, float south) { // the patchwork round towns and villages: colour, and how dark its hedges are
+	vec2 c = p / 8.5, i = floor(c), near_ = vec2(0.0);
+	float d1 = 9.0, d2 = 9.0;
+	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { // villages divide their land in blocks, each block in strips
+		vec2 g = i + vec2(float(x), float(y));
+		vec2 o = g + 0.15 + 0.7 * vec2(hash(g), hash(g + 31.7));
+		float d = distance(c, o);
+		if (d < d1) { d2 = d1; d1 = d; near_ = g; } else if (d < d2) d2 = d;
+	}
+	float turn = hash(near_ + 5.0) * 3.14159;
+	vec2 q = mat2(vec2(cos(turn), -sin(turn)), vec2(sin(turn), cos(turn))) * p;
+	float wide = mix(1.1, 2.0, hash(near_ + 9.0));
+	float row = floor(q.x / wide);
+	float len = mix(3.0, 6.0, hash(vec2(row, near_.x)));
+	float shift = hash(vec2(row, near_.y + 3.0)) * len;
+	float k = hash(vec2(row, floor((q.y + shift) / len)) + near_ * 3.1);
+	vec3 corn = mix(mix(vec3(0.38, 0.40, 0.19), vec3(0.72, 0.58, 0.25), season.x), vec3(0.55, 0.46, 0.27), season.y);
+	vec3 young = mix(mix(vec3(0.35, 0.36, 0.18), vec3(0.32, 0.42, 0.15), season.z), vec3(0.60, 0.52, 0.24), season.x * 0.8);
+	vec3 col = k < 0.30 ? corn : k < 0.52 ? young : k < 0.70 ? vec3(0.37, 0.28, 0.19) : k < 0.86 ? vec3(0.32, 0.36, 0.17) : vec3(0.49, 0.44, 0.27);
+	float fine_ = 1.0 - smoothstep(0.03, 0.16, px);
+	col *= 1.0 - 0.13 * fine_ * smoothstep(0.2, 0.8, abs(fract(q.x * 5.5) - 0.5) * 2.0) * step(k, 0.70); // furrows
+	if (k < vine) { // rows of vines, olives on red earth in the south
+		vec3 earth = mix(vec3(0.47, 0.38, 0.24), vec3(0.54, 0.38, 0.24), south);
+		float line = smoothstep(0.35, 0.65, abs(fract(q.x * 2.6) - 0.5) * 2.0);
+		col = mix(earth, vec3(0.24, 0.31, 0.13), mix(0.5, line, 1.0 - smoothstep(0.08, 0.3, px)));
+	}
+	float e = min(min(fract(q.x / wide), 1.0 - fract(q.x / wide)) * wide, min(fract((q.y + shift) / len), 1.0 - fract((q.y + shift) / len)) * len);
+	e = min(e, (d2 - d1) * 4.0);
+	float hedge = (1.0 - smoothstep(0.05, 0.14 + px, e)) * (0.35 + 0.65 * noise(p * 1.9)) * (1.0 - smoothstep(0.25, 1.0, px));
+	return vec4(col, hedge);
+}
+
+void vertex() {
+	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	VERTEX.y = tall(at) - drop;
+}
+
+void fragment() {
+	vec4 r = texture(relief, at / size);
+	float px = max(length(dFdx(at)), length(dFdy(at)) * 0.7);
+	float e = max(1.5, px);
+	vec3 n = normalize(vec3(tall(at - vec2(e, 0)) - tall(at + vec2(e, 0)), 2.0 * e, tall(at - vec2(0, e)) - tall(at + vec2(0, e))));
+	float a = noise(at * 0.035), b = noise(at * 0.35), c = noise(at * 1.7);
+	vec3 field = mix(vec3(0.31, 0.36, 0.16), vec3(0.45, 0.42, 0.23), a);
+	float south = smoothstep(1770.0, 2110.0, at.y);
+	float steppe = smoothstep(3050.0, 3500.0, at.x + 0.25 * (at.y - 1500.0) + 160.0 * (noise(at * 0.006) - 0.5)) * smoothstep(1150.0, 1500.0, at.y);
+	float north = 1.0 - smoothstep(600.0, 1050.0, at.y + 120.0 * (noise(at * 0.008 + 3.0) - 0.5));
+	field = mix(field, vec3(0.55, 0.46, 0.25), south * (0.45 + 0.35 * a)); // dry golden south
+	field = mix(field, vec3(0.57, 0.54, 0.33), steppe * 0.75); // pale grass of the steppe
+	field = mix(field, vec3(0.29, 0.32, 0.19), north * 0.6); // moor and heath
+	field = mix(field, field * vec3(0.90, 1.03, 0.86), season.z * (1.0 - south) * 0.5);
+	field = mix(field, field * vec3(1.18, 1.00, 0.72), max(season.x * 0.6, season.y * 0.8));
+	float steep = r.r + 0.10 * (b - 0.5);
+	vec4 farmed = texture(tilled, at / size);
+	float open = (1.0 - smoothstep(0.10, 0.26, steep)) * (1.0 - smoothstep(0.25, 0.6, r.g));
+	float under = smoothstep(0.16, 0.34, farmed.r + 0.40 * (smooth_noise(at * 0.09) - 0.5)) * open;
+	if (under > 0.01 && away < 1.0) {
+		vec4 k = parcel(at, px, farmed.g * 0.7, south);
+		vec3 land_ = mix(mix(k.rgb, field, 0.22), vec3(0.16, 0.20, 0.09), k.a * 0.75);
+		land_ = mix(land_, mix(vec3(0.44, 0.41, 0.21), vec3(0.55, 0.46, 0.25), south), smoothstep(1.2, 3.2, px) * 0.7); // from high up they run together
+		field = mix(field, land_, under * (1.0 - away * 0.6));
+	}
+	field = mix(field, vec3(0.17, 0.14, 0.11), smoothstep(0.25, 0.9, farmed.b * (0.6 + 0.8 * noise(at * 0.5 + 21.0))) * 0.6);
+	vec3 wood = mix(mix(vec3(0.17, 0.25, 0.11), vec3(0.15, 0.21, 0.13), north), vec3(0.42, 0.30, 0.12), season.y * 0.7 * noise(at * 0.12 + 13.0));
+	vec3 col = mix(field, wood, r.g * 0.85);
+	// mountains: meadows, dark woods on the lower slopes, bare rock where it is steep, snow where it lies
+	float flat_ = n.y;
+	float rough = smooth_noise(at * 0.45);
+	float veins = noise(vec2(at.x * 0.9 + at.y * 0.5, at.y * 0.25) + 3.0 * rough);
+	vec3 rock = mix(vec3(0.27, 0.26, 0.25), vec3(0.54, 0.52, 0.49), smoothstep(0.25, 0.75, 0.55 * rough + 0.45 * veins));
+	rock = mix(rock, vec3(0.58, 0.50, 0.38), south * 0.5);
+	col = mix(col, mix(vec3(0.17, 0.24, 0.12), vec3(0.33, 0.33, 0.18), south), smoothstep(0.08, 0.17, steep) * mix(0.55, 0.9, rough));
+	col = mix(col, vec3(0.38, 0.40, 0.21), smoothstep(0.26, 0.36, steep + 0.10 * (rough - 0.5)) * 0.85); // high pastures
+	float bare = smoothstep(0.40, 0.62, steep + 0.16 * (rough - 0.5)) + (1.0 - smoothstep(0.50, 0.72, flat_)) * smoothstep(0.12, 0.25, r.r);
+	col = mix(col, rock, clamp(bare, 0.0, 1.0));
+	float line_ = 0.69 + 0.10 * south - 0.42 * snow - 0.06 * season.z + 0.06 * season.x;
+	float lies = smoothstep(line_, line_ + 0.12, r.r + 0.16 * (rough - 0.5)) * mix(smoothstep(0.52, 0.80, flat_ + 0.12 * (veins - 0.5)), 1.0, 0.25);
+	col = mix(col, vec3(0.84, 0.87, 0.91), lies * 0.92);
+	col = mix(col, vec3(0.80, 0.82, 0.85), snow * 0.55 * smoothstep(0.35, 0.65, noise(at * 0.02 + 9.0) + 0.25 - 0.5 * south));
+	vec2 q = at + vec2(noise(at * 0.45) - 0.5, noise(at * 0.45 + 40.0) - 0.5) * 3.0;
+	vec4 own = lord(q);
+	float near_ = 1.0 - away;
+	if (own.w >= 0.0) col = mix(col, own.rgb, mix(0.09, 0.42, away));
+	else col = mix(col, vec3(0.42, 0.40, 0.36), 0.7); // lands outside the game
+	vec3 det = mix(texture(green, at * 0.055).rgb * texture(green, at * 0.31).rgb * 7.0, texture(worn, at * 0.12).rgb * 1.6, smoothstep(0.45, 0.75, noise(at * 0.09 + 5.0)) * 0.7);
+	vec3 lively = col * det * 1.5 + det * 0.10;
+	lively = mix(vec3(dot(lively, vec3(0.33, 0.5, 0.17))), lively, 0.70) * vec3(0.98, 0.90, 0.80);
+	col = mix(col, lively, mix(0.62, 0.34, under) * fine * near_ * (1.0 - 0.85 * smoothstep(0.16, 0.34, steep)));
+	col *= 0.84 + 0.18 * b + 0.12 * c;
+	float wide = max(1.1, px * 1.1);
+	float line = 0.0, front = 0.0;
+	for (int k = 0; k < 8; k++) {
+		float t = float(k) * 0.7854;
+		vec2 d = vec2(cos(t), sin(t));
+		vec4 o = lord(q + d * wide);
+		if (own.w >= 0.0 && o.w >= 0.0 && abs(o.w - own.w) > 0.002) line += 0.125;
+		o = lord(q + d * wide * 2.2);
+		if (own.w >= 0.0 && o.w >= 0.0 && distance(o.rgb, own.rgb) > 0.01) front += 0.125;
+	}
+	col = mix(col, vec3(0.20, 0.15, 0.10), smoothstep(0.0, 0.4, line) * mix(0.42, 0.55, away));
+	col = mix(col, own.rgb * 0.45, smoothstep(0.0, 0.4, front) * mix(0.60, 0.85, away));
+	col = mix(col, vec3(0.16, 0.26, 0.33), smoothstep(0.30, 0.65, r.a) * 0.95);
+	// soft hills between plain and mountain, only in the light
+	vec2 g0 = vec2(smooth_noise(at * 0.11 + vec2(0.06, 0.0)) - smooth_noise(at * 0.11 - vec2(0.06, 0.0)), smooth_noise(at * 0.11 + vec2(0.0, 0.06)) - smooth_noise(at * 0.11 - vec2(0.0, 0.06)));
+	n = normalize(n + vec3(-g0.x, 0.0, -g0.y) * 1.9 * near_ * (1.0 - smoothstep(2.0, 6.0, px)));
+	// high up it is a drawn map: paper, washed colours
+	float grain = noise(at * 0.012) * 0.6 + noise(at * 0.05) * 0.4;
+	vec3 paper = vec3(0.80, 0.70, 0.52) * (0.90 + 0.16 * grain);
+	vec3 drawn = own.w >= 0.0 ? mix(paper, own.rgb, 0.40) * (0.92 + 0.12 * grain) : paper * 0.86;
+	drawn = mix(drawn, drawn * vec3(0.80, 0.84, 0.74), r.g * 0.55);
+	drawn = mix(drawn, vec3(0.42, 0.33, 0.24), smoothstep(0.28, 0.75, r.r) * 0.35);
+	drawn = mix(drawn, vec3(0.25, 0.18, 0.11), smoothstep(0.0, 0.4, line) * 0.45);
+	drawn = mix(drawn, own.rgb * 0.42, smoothstep(0.0, 0.4, front) * 0.85);
+	drawn = mix(drawn, vec3(0.30, 0.38, 0.42), smoothstep(0.30, 0.65, r.a) * 0.85);
+	col = mix(col, drawn, away * 0.88);
+	// water
+	float deep = 1.0 - smoothstep(0.0, 0.5, r.b);
+	float wave = noise(at * 0.22 + vec2(game_time * 0.12, game_time * 0.05)) * 0.6 + noise(at * 0.6 - game_time * 0.1) * 0.4;
+	vec3 sea = mix(vec3(0.27, 0.40, 0.43), vec3(0.11, 0.20, 0.27), smoothstep(0.2, 1.0, deep)) * (0.88 + 0.24 * wave);
+	vec3 chart = mix(vec3(0.42, 0.52, 0.53), vec3(0.33, 0.44, 0.47), smoothstep(0.1, 0.9, deep)) * (0.92 + 0.14 * grain);
+	float lines = (1.0 - smoothstep(0.10, 0.34, abs(fract(deep * 5.0) - 0.5) * 2.0)) * smoothstep(0.02, 0.1, deep) * (1.0 - smoothstep(0.75, 0.98, deep));
+	chart = mix(chart, vec3(0.20, 0.27, 0.30), lines * 0.45); // lines along the coast, as engravers drew them
+	sea = mix(sea, chart, away * 0.9);
+	float shore = smoothstep(0.47, 0.53, r.b);
+	col = mix(sea, col, shore);
+	col = mix(col, vec3(0.66, 0.60, 0.44), (1.0 - smoothstep(0.0, 0.05, abs(r.b - 0.53))) * 0.6);
+	n = normalize(mix(vec3(0.0, 1.0, 0.0), n, shore));
+	float cloud = smoothstep(0.52, 0.74, smooth_noise(at * 0.011 + vec2(game_time * 0.006, game_time * 0.0025)));
+	col *= 1.0 - 0.26 * cloud * near_; // shadows of clouds drift over the land
+	float edge = smoothstep(0.0, 26.0, min(min(at.x, size.x - at.x), min(at.y, size.y - at.y)));
+	ALBEDO = pow(col, vec3(1.8)) * mix(0.25, 1.0, edge);
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	ROUGHNESS = 1.0;
+}

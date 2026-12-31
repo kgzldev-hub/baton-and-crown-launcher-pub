@@ -1,0 +1,43 @@
+// the colour of the ground, shared by the ground and the grass on it. Textures from NTW
+uniform sampler2D tile : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D worn : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D green : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D dry : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D litter : source_color, repeat_enable, filter_linear_mipmap;
+uniform vec3 woods[24];
+uniform int woods_n = 0;
+uniform sampler2D wear : hint_default_black, repeat_disable, filter_linear; // where feet, hooves and wheels have been (red), and blood (green). 2,048 m from edge to edge
+uniform vec4 crops[8];      // fields: middle, half their size
+uniform vec2 crop_way[8];   // how they lie
+uniform int crops_n = 0;
+uniform vec4 lane = vec4(0.0); // a country road: where it crosses the middle, how it bends, which way (1: along x), 0 none
+
+float road_off(vec2 p) { // metres from the middle of the road
+	if (lane.w == 0.0) return 99.0;
+	if (lane.w > 1.5) p = p.yx;
+	return p.y - lane.x - lane.y * sin(p.x * 0.0052 + lane.z) - 7.0 * sin(p.x * 0.017 + lane.z * 2.0);
+}
+// x: which field (0 none, 1 stubble, 2 ploughed, 3 corn, 4 meadow), y: how far inside, z: across the furrows
+vec3 crop(vec2 p) {
+	for (int i = 0; i < crops_n; i++) {
+		vec2 d = p - crops[i].xy, w = crop_way[i];
+		d = vec2(d.x * w.x + d.y * w.y, d.y * w.x - d.x * w.y);
+		d.x += 5.0 * sin(d.y * 0.021 + float(i));
+		vec2 e = crops[i].zw - abs(d);
+		float in_ = min(e.x, e.y) + 2.2 * sin(p.x * 0.31) * sin(p.y * 0.27) + 1.2 * sin(p.x * 0.83 + p.y * 0.71);
+		if (in_ > 0.0) return vec3(float(i % 4 + 1), in_, d.x);
+	}
+	return vec3(0.0);
+}
+
+// x: worn earth, y: dry field, z: under trees
+vec3 lay(vec2 p) {
+	float a = textureLod(green, p / 610.0 + 0.3, 2.0).g, b = textureLod(dry, p / 260.0, 2.0).r;
+	float leaf = 0.0;
+	for (int i = 0; i < woods_n; i++) leaf = max(leaf, 1.0 - smoothstep(woods[i].z * 0.8, woods[i].z * 1.12, distance(p, woods[i].xy) + b * 30.0 - 4.0));
+	float gone = textureLod(wear, p / 2048.0 + 0.5, 0.0).r;
+	gone = smoothstep(0.12, 0.85, gone * (0.75 + 2.4 * b));
+	float off = abs(road_off(p));
+	gone = max(gone, (1.0 - smoothstep(1.6, 3.4, off + b * 2.5)) * (0.72 + 0.28 * smoothstep(0.55, 0.2, abs(off - 0.8))));
+	return vec3(max(smoothstep(0.13, 0.27, b) * 0.62 * (1.0 - leaf), gone), smoothstep(0.10, 0.20, a) * 0.5, leaf);
+}

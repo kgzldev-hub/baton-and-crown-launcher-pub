@@ -1,0 +1,76 @@
+class_name Marks
+extends MultiMeshInstance3D
+# While Space is held: a blue mark on the ground for every man, where his orders will put him.
+
+const MANY := 20000
+var known := {}                  # unit -> [what it was asked for, its marks]
+var next_look := 0.0
+
+func _ready() -> void:
+	var q := PlaneMesh.new()
+	q.size = Vector2(1, 1)
+	multimesh = MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = q
+	multimesh.instance_count = MANY
+	multimesh.visible_instance_count = 0
+	var m := ShaderMaterial.new()
+	m.shader = load("res://marks.gdshader")
+	material_override = m
+	custom_aabb = AABB(Vector3(-1500, -40, -1500), Vector3(3000, 200, 3000))
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visible = false
+
+func show_all(space: bool, main) -> void:
+	var b: Battle = main.battle
+	var wall := Time.get_ticks_msec() * 0.001
+	var ghosts: Array = main.ghosts
+	var just: bool = main.wall < main.flash_until
+	if b == null or not space and ghosts.is_empty() and not just:
+		visible = false
+		if not known.is_empty(): known.clear()
+		return
+	if visible and wall < next_look and ghosts.is_empty(): return
+	next_look = wall + 0.2
+	var all := PackedFloat32Array()
+	var n := 0
+	var list := []
+	if not ghosts.is_empty():
+		for g in ghosts: list.append([g.u, g.at, g.yaw, g.form, g.w])
+	else:
+		for u in b.units if space else main.chosen:
+			if not is_instance_valid(u) or u.side != 0 or u.ally or u.state != "ready" or u.men <= 0: continue
+			if u.order == "move": list.append([u, u.goal, u.goal_yaw, u.form, u.goal_width if u.goal_width > 0.0 else u.width])
+			elif u.order == "none" and (space or u.lag > 1.0): list.append([u, u.pos2(), u.rotation.y, u.form, u.width])
+	for q in list:
+		var u: Battalion = q[0]
+		var ask := [(q[1] as Vector2).snapped(Vector2(0.2, 0.2)), snappedf(q[2], 0.01), q[3], u.men, roundi(q[4])]
+		if not known.has(u) or known[u][0] != ask: known[u] = [ask, spots(u, q[1], q[2], q[3], q[4])]
+		all.append_array(known[u][1])
+		n += u.men
+	n = mini(n, MANY)
+	all.resize(MANY * 12)
+	multimesh.buffer = all
+	multimesh.visible_instance_count = n
+	visible = n > 0
+
+func spots(u: Battalion, at: Vector2, yaw: float, f: String, wide: float) -> PackedFloat32Array:
+	var o := PackedFloat32Array()
+	o.resize(u.men * 12)
+	var s := sin(yaw)
+	var c := cos(yaw)
+	var w := 1.0 if u.is_cav() else 0.66
+	var l := 2.2 if u.is_cav() else 0.98
+	var k := 0
+	for p in u.layout(f, wide):
+		var a := yaw + p.z
+		o[k] = cos(a) * w
+		o[k + 2] = sin(a) * l
+		o[k + 3] = at.x + p.x * c + p.y * s
+		o[k + 5] = 1.0
+		o[k + 8] = -sin(a) * w
+		o[k + 10] = cos(a) * l
+		o[k + 11] = at.y - p.x * s + p.y * c
+		k += 12
+		if k >= o.size(): break
+	return o

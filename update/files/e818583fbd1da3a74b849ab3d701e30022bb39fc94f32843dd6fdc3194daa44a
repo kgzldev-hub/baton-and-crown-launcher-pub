@@ -1,0 +1,26 @@
+extends Control
+# The only thing inside the launcher's own file: it starts launcher.gd from the game folder, so that the launcher itself can be updated like everything else.
+func _ready() -> void:
+	set_anchors_preset(PRESET_FULL_RECT)
+	var home := OS.get_executable_path().get_base_dir()
+	if OS.get_environment("BC_HOME") != "": home = OS.get_environment("BC_HOME")
+	var s: GDScript = null
+	for f in [home + "/game/launcher/launcher.gd", home + "/launcher.good"]: # the newest one, or else the last one that worked
+		var text := FileAccess.get_file_as_string(f) if FileAccess.file_exists(f) else ""
+		if text == "": continue
+		s = GDScript.new()
+		s.source_code = text
+		if s.reload() == OK: break
+		s = null
+	if s == null:
+		var l := Label.new()
+		l.text = "Part of the game is missing.\nPlease unpack the whole folder again and start it from there."
+		l.set_anchors_preset(PRESET_FULL_RECT)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		add_child(l)
+		return
+	var c := Control.new()
+	c.set_script(s)
+	c.home = home
+	add_child(c)

@@ -1,0 +1,291 @@
+class_name Creator
+extends CanvasLayer
+# The player makes his man: where he comes from and what he did on the left, the man himself in the middle, how he looks and what he can do on the right.
+
+var main
+var l: Dictionary
+var look: Dictionary
+var name_ := ""
+var step := "born"
+var side := "who"
+var turn := 0.25
+var near := false
+var sv: SubViewport
+var man: MultiMeshInstance3D
+var left: Control
+var right: Control
+var stale := false
+
+func _init(m, o: String) -> void:
+	main = m
+	l = Life.fresh(o)
+	look = Figure.plain()
+	name_ = Life.name_of(l.born)
+	layer = 40
+
+func _ready() -> void:
+	var back := ColorRect.new()
+	back.color = Color(0.11, 0.115, 0.13)
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(back)
+	var c := SubViewportContainer.new()
+	c.stretch = true
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(c)
+	sv = Figure.room(Vector2i(1920, 1080), Color(0.17, 0.18, 0.20))
+	c.add_child(sv)
+	var floor_ := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 1.1
+	disc.bottom_radius = 1.15
+	disc.height = 0.08
+	floor_.mesh = disc
+	floor_.position.y = -0.04
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.26, 0.22, 0.17)
+	floor_.material_override = mat
+	sv.add_child(floor_)
+	c.gui_input.connect(func(e):
+		if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			turn += e.relative.x * 0.01
+			if man: man.rotation.y = turn
+		elif e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			near = e.button_index == MOUSE_BUTTON_WHEEL_UP
+			aim())
+	dress()
+	show_left()
+	show_right()
+
+func aim() -> void:
+	var eye: Camera3D = sv.get_node("eye")
+	var k: float = look.tall / Figure.MID
+	eye.fov = 15.0 if near else 28.0
+	eye.look_at_from_position(Vector3(0, (1.80 if near else 1.15) * k, 3.4 if near else 5.6), Vector3(0, (1.77 if near else 0.98) * k, 0))
+
+func dress() -> void: # builds him anew
+	if man: man.queue_free()
+	man = Figure.man(Realm.WEAR.get(l.in, l.in.to_lower()) + "_line", look, near)
+	if man:
+		man.rotation.y = turn
+		sv.add_child(man)
+	aim()
+
+func _process(_dt: float) -> void:
+	if stale: # at most once a picture, however fast he pulls the slider
+		stale = false
+		dress()
+
+func column(at_right: bool) -> VBoxContainer:
+	var old := right if at_right else left
+	if old: old.queue_free()
+	var a: Array = Paper.sheet(470)
+	var f: Control = a[0]
+	f.theme = Paper.theme()
+	add_child(f)
+	f.set_anchors_preset(Control.PRESET_RIGHT_WIDE if at_right else Control.PRESET_LEFT_WIDE)
+	f.offset_top = 24
+	f.offset_bottom = -24
+	if at_right:
+		f.offset_left = -546
+		f.offset_right = -24
+		right = f
+	else:
+		f.offset_left = 24
+		f.offset_right = 546
+		left = f
+	var sc := ScrollContainer.new() # on a low screen the story is longer than the window
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	f.remove_child(a[1])
+	f.add_child(sc)
+	sc.add_child(a[1])
+	a[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	a[1].size_flags_vertical = Control.SIZE_EXPAND_FILL
+	a[1].add_theme_constant_override("separation", 3)
+	if not at_right:
+		var was := rolled
+		sc.get_v_scroll_bar().value_changed.connect(func(x): rolled = x)
+		await_roll(sc, was)
+	return a[1]
+
+var rolled := 0.0
+func await_roll(sc: ScrollContainer, to: float) -> void: # he stays where he had scrolled to
+	await get_tree().process_frame
+	if is_instance_valid(sc): sc.scroll_vertical = int(to)
+
+func set_(k: String, v) -> void:
+	l[k] = v
+	Life.right(l)
+	show_left()
+	show_right()
+
+func head(v: VBoxContainer, id: String, what: String, now_: String) -> bool: # one step of the story. True if it is the open one
+	var b := Paper.item(what, now_, func(): step = id; show_left(), step == id)
+	b.custom_minimum_size.y = 40
+	v.add_child(b)
+	return step == id
+
+func grid(v: VBoxContainer, all: Array, now_, f: Callable, cols := 3) -> void: # all: [text, value]
+	var g := GridContainer.new()
+	g.columns = cols
+	v.add_child(g)
+	for q in all:
+		var on: bool = now_ is Array and q[1] in now_ or typeof(now_) == typeof(q[1]) and now_ == q[1]
+		var b := Paper.button(q[0], func(): f.call(q[1]))
+		b.clip_text = true
+		b.custom_minimum_size = Vector2(462.0 / cols - 4, 32)
+		b.add_theme_font_size_override("font_size", 15)
+		if on: b.add_theme_stylebox_override("normal", Paper.box(Paper.PICK, Paper.TITLE, 1, 6, 3))
+		else: b.add_theme_stylebox_override("normal", Paper.box(Paper.DARK, Color(0.3, 0.27, 0.2), 1, 6, 3))
+		g.add_child(b)
+
+func slide(v: VBoxContainer, t: String, lo: float, hi: float, now_: float, by: float, f: Callable, word: Callable) -> void:
+	var h := HBoxContainer.new()
+	v.add_child(h)
+	var a := Paper.text(t, 16)
+	a.custom_minimum_size.x = 150
+	h.add_child(a)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = by
+	s.value = now_
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(s)
+	var b := Paper.text(word.call(now_), 16, Paper.TITLE)
+	b.custom_minimum_size.x = 118
+	b.autowrap_mode = TextServer.AUTOWRAP_OFF
+	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(b)
+	s.value_changed.connect(func(x):
+		b.text = word.call(x)
+		f.call(x))
+
+func show_left() -> void:
+	var v := column(false)
+	v.add_child(Paper.title("Your story so far", 30))
+	var p: Array = Life.PLACE[l.born]
+	if head(v, "serve", "You serve", Realm.LAND[l.in][0]):
+		grid(v, Realm.CAREER.keys().map(func(o): return [Realm.LAND[o][0], o]), l.in, func(o):
+			l.in = o
+			set_("why", "home")
+			dress())
+	if head(v, "born", "Born", "%s, %s, %d" % [p[0], l.town, l.year]):
+		grid(v, Life.PLACE.keys().map(func(k): return [Life.PLACE[k][0], k]), l.born, func(k):
+			l.born = k
+			l.town = Life.towns(k)[0]
+			name_ = Life.name_of(k)
+			set_("born", k), 4)
+		grid(v, Life.towns(l.born).map(func(t): return [t, t]), l.town, func(t): set_("town", t), 4)
+		slide(v, "Age in 1805", 18, 55, 1805 - l.year, 1, func(x):
+			l.year = 1805 - int(x)
+			Life.right(l)
+			show_right(), func(x): return "%d years" % int(x))
+		v.add_child(Paper.text("The young learn faster. Older men know more to begin with.", 14, Paper.FADED))
+	if head(v, "family", "Family", Life.FAMILY[l.family][0]): grid(v, Life.FAMILY.keys().map(func(k): return [Life.FAMILY[k][0], k]), l.family, func(k): set_("family", k), 2)
+	if head(v, "trade", "First trade", Life.TRADE[l.trade][0]): grid(v, Life.TRADE.keys().map(func(k): return [Life.TRADE[k][0], k]), l.trade, func(k): set_("trade", k))
+	if head(v, "served", "Served before", "nowhere" if l.served == "" else "%s, %s, %d to %d" % [Life.PLACE.get(l.served, [Realm.LAND.get(l.served, ["Poland"])[0]])[0], Life.RANK[l.rank], l.from, l.till]):
+		grid(v, [["Nowhere", ""]] + Life.SERVE.filter(func(k): return k != l.in).map(func(k): return [Life.ARMY[k], k]), l.served, func(k):
+			if k != "" and l.since < l.till: l.since = l.till
+			set_("served", k), 4)
+		if l.served != "":
+			grid(v, range(4).map(func(i): return [Life.RANK[i].capitalize(), i]), l.rank, func(i): set_("rank", i), 4)
+			slide(v, "From", 1788, 1803, l.from, 1, func(x): l.from = int(x); Life.right(l); show_right(), func(x): return str(int(x)))
+			slide(v, "Until", 1788, 1804, l.till, 1, func(x): l.till = int(x); l.since = maxi(l.since, l.till); Life.right(l); show_right(), func(x): return str(int(x)))
+	if head(v, "since", "In %s service" % Realm.LAND[l.in][1], "since %d" % l.since):
+		slide(v, "Since", 1788, 1804, l.since, 1, func(x): l.since = int(x); Life.right(l); show_right(), func(x): return str(int(x)))
+		grid(v, Life.WHY.keys().filter(func(k): return k != "home" or Life.PLACE[l.born][5] == l.in).map(func(k): return [Life.WHY[k][0], k]), l.why, func(k): set_("why", k), 2)
+	if head(v, "fought", "Fought at", "no battle yet" if l.fought.is_empty() else ", ".join(l.fought)):
+		var can := Life.chances(l)
+		if can.is_empty(): v.add_child(Paper.text("There was no great battle you can have been in. Change your age or the years you served.", 15, Paper.FADED))
+		else:
+			v.add_child(Paper.text("Up to four, among those you can have been in:", 15, Paper.FADED))
+			grid(v, can.map(func(f): return ["%s %d" % [f[0].trim_prefix("the "), f[1]], f[0]]), l.fought, func(n):
+				if n in l.fought: l.fought.erase(n)
+				elif l.fought.size() < 4: l.fought.append(n)
+				set_("fought", l.fought))
+	if head(v, "temper", "Character", ", ".join(l.temper.map(func(k): return Life.TEMPER[k])).capitalize() if false else ", ".join(l.temper.map(func(k): return Life.TEMPER[k]))):
+		v.add_child(Paper.text("Two words for you. People will notice when you act differently.", 15, Paper.FADED))
+		grid(v, Life.TEMPER.keys().map(func(k): return [Life.TEMPER[k], k]), l.temper, func(k):
+			if k in l.temper: return
+			l.temper = [l.temper[1], k]
+			set_("temper", l.temper), 4)
+	if head(v, "with", "You begin with", Realm.BEGIN[main.with][0].to_lower()):
+		grid(v, range(Realm.BEGIN.size()).map(func(i): return [Realm.BEGIN[i][0], i]), main.with, func(i): main.with = i; show_left(); show_right())
+
+func show_right() -> void:
+	var v := column(true)
+	var e := LineEdit.new()
+	e.text = name_
+	e.max_length = 28
+	e.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	e.add_theme_font_size_override("font_size", 24)
+	e.text_changed.connect(func(t): name_ = t)
+	v.add_child(e)
+	v.add_child(Paper.text("%d years old, %s in %s service" % [Life.age(l), Realm.RANKS[l.in][main.with].to_lower(), Realm.LAND[l.in][1]], 16, Paper.FADED, false))
+	grid(v, [["Roll a name", "name"], ["Story", "who"], ["Face", "face"], ["Body", "body"]], side, func(k):
+		if k == "name": name_ = Life.name_of(l.born)
+		else:
+			side = k
+			near = k == "face"
+			dress()
+		show_right(), 4)
+	if side == "face":
+		slide(v, "Face", 0, 15, look.face, 1, func(x): look.face = int(x); stale = true, func(x): return str(int(x) + 1))
+		for k in Figure.SLIDE: slide(v, Figure.SLIDE[k], -1, 1, look[k], 0.05, func(x): look[k] = x; stale = true, func(x): return "%+d" % roundi(x * 10))
+		v.add_child(Paper.button("Some other face", func():
+			var f := Figure.roll(randi())
+			for k in ["face"] + Figure.SLIDE.keys(): look[k] = f[k]
+			dress()
+			show_right()))
+		v.add_child(Paper.text("Drag the man to turn him, use the wheel to come closer.", 14, Paper.FADED, false))
+	elif side == "body":
+		slide(v, "Height", 152, 198, look.tall, 1, func(x): look.tall = x; stale = true, func(x): return "%d cm, %d'%d\"" % [int(x), int(roundi(x / 2.54) / 12.0), roundi(x / 2.54) % 12])
+		slide(v, "Shoulders", -1, 1, look.wide, 0.05, func(x): look.wide = x; stale = true, func(x): return "narrow" if x < -0.3 else "broad" if x > 0.3 else "ordinary")
+		slide(v, "Weight", -1, 1, look.fat, 0.05, func(x): look.fat = x; stale = true, func(x): return "slim" if x < -0.3 else "heavy" if x > 0.5 else "ordinary")
+		v.add_child(Paper.text("Most soldiers of the time stood between 160 and 175 cm.", 14, Paper.FADED, false))
+	else:
+		v.add_child(Paper.head("What you can do"))
+		var sk := Life.skills(l)
+		for k in Staff.SKILL:
+			var b := Paper.bar(sk[k] / 60.0, Paper.TITLE, 9)
+			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			Paper.row(v, [Paper.text(Staff.SKILL[k][0], 16), b, Paper.text("%d" % int(sk[k]), 16, Paper.TITLE)], [130, 250, 40], 16)
+		v.add_child(Paper.head("What people will say"))
+		var seen := {}
+		for q in 40: # some officers of that army, and what they make of him
+			var he := Life.roll(l.in, "x%d" % q)
+			for r in Life.remarks(l, he): if not seen.has(r[0]): seen[r[0]] = r[1]
+		var keys := seen.keys()
+		keys.sort_custom(func(a, b): return absi(seen[a]) > absi(seen[b]))
+		for t in keys.slice(0, 3): v.add_child(Paper.text("\"%s\"" % t, 15, Paper.GREEN if seen[t] > 0 else Paper.RED if seen[t] < 0 else Paper.FADED))
+		v.add_child(Paper.head("In your own words"))
+		var w := TextEdit.new()
+		w.text = l.own
+		w.placeholder_text = "If you like, write down who you are."
+		w.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+		w.custom_minimum_size.y = 84
+		w.add_theme_font_size_override("font_size", 16)
+		w.add_theme_stylebox_override("normal", Paper.box(Paper.DARK, Paper.GOLD, 1))
+		w.text_changed.connect(func(): l.own = w.text.left(600))
+		v.add_child(w)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(gap)
+	if side == "who": v.add_child(Paper.text(Life.story(l), 14, Paper.FADED))
+	if FileAccess.file_exists(Realm.SAVE): v.add_child(Paper.text("This replaces the campaign you have saved.", 14, Paper.RED, false))
+	var h := HBoxContainer.new()
+	v.add_child(h)
+	h.add_child(Paper.button("Back", func(): queue_free(); main.show_menu()))
+	var b := Paper.button("Begin, 1 April 1805", begin)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size.y = 48
+	h.add_child(b)
+
+func begin() -> void:
+	main.my_name = name_
+	main.mine = l.in.to_lower()
+	main.life = l
+	main.face_of = look
+	queue_free()
+	main.start_campaign(true)
