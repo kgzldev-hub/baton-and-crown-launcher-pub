@@ -1,0 +1,127 @@
+class_name Unrest
+extends RefCounted
+# Calm by default. Only repeated raids or long hunger bring people into the streets, always with a warning first and ways to make it right.
+# On a town: raids (how often it was robbed, fades), starv (days without bread), un {stage 1 warned, 2 in arms or gone over; since, me, why}, still (day until which it stays quiet)
+
+static func F(k: String): return Data.UNREST[k]
+
+static func wrong(r: Realm, i: int, x: float, o: String, me := false) -> void: # somebody has robbed them. o: whose soldiers
+	var t: Dictionary = r.towns[i]
+	t.raids = t.get("raids", 0.0) + x
+	t.robber = o
+	if me: t.byme = r.day
+	if r.boss[i] >= 0: wrong(r, r.boss[i], x * 0.4, o, me)
+
+static func heat(t: Dictionary) -> float: return t.get("raids", 0.0) + t.get("starv", 0.0) / F("hunger")
+
+static func his(r: Realm, i: int) -> bool: # is it his business?
+	var t: Dictionary = r.towns[i]
+	return r.day - t.get("byme", -999.0) < 150.0 or City.mine(r).has(i) or r.allied(t.o, r.me.o) and r.pos[i].distance_to(r.me.p) < 60.0
+
+static func daily(r: Realm) -> void:
+	if r.me.is_empty(): return
+	var turn := int(r.day) % 3
+	for i in r.towns.size():
+		var t: Dictionary = r.towns[i]
+		if i % 3 == turn and r.small[i] == 0:
+			if t.siege < 0.5 and Trade.bread_days(r, i) < 2.0: t.starv = minf(120.0, t.get("starv", 0.0) + 3.0)
+			elif t.has("starv"):
+				t.starv -= 6.0
+				if t.starv <= 0.0: t.erase("starv")
+		if t.has("raids"):
+			t.raids -= F("fade")
+			if t.raids <= 0.0: t.erase("raids")
+		if t.has("un"): go_on(r, i, t)
+		elif heat(t) >= F("warn") and t.calm < 0.5 and r.day > t.get("still", 0.0) and randf() < 0.15: warn(r, i, t)
+
+static func warn(r: Realm, i: int, t: Dictionary) -> void:
+	var hungry: bool = t.get("starv", 0.0) / F("hunger") > t.get("raids", 0.0)
+	t.un = {"stage": 1, "since": r.day, "me": his(r, i), "why": "hunger" if hungry else "raids"}
+	r.me.unrests = r.me.get("unrests", 0) + 1
+	if not t.un.me: return
+	var n: String = r.map.towns[i].n
+	Staff.file(r, "unrest%d" % i, "Unrest in %s" % n, ("There has been no bread for weeks." if hungry else "Soldiers have taken the grain more than once.") + " Crowds stand in the streets, and somebody is handing out scythes. If nothing changes within %d days, there will be trouble." % int(F("grace")), ["ubread:%d" % i, "upay:%d" % i, "uclear:%d" % i], true)
+
+static func bread(r: Realm, i: int) -> float: return clampf(r.map.towns[i].w * 1300.0, 1300.0, 7000.0) # rations
+
+static func price(r: Realm, i: int) -> int: return 80 + 70 * int(r.map.towns[i].w)
+
+static func answer(r: Realm, what: String, i: int) -> String: # he makes it right, or holds them down
+	var t: Dictionary = r.towns[i]
+	var near: bool = r.pos[i].distance_to(r.me.p) < 40.0
+	var n: String = r.map.towns[i].n
+	match what:
+		"ubread":
+			var d := bread(r, i) / maxf(1.0, r.men(r.me.units))
+			if not near: return "You are too far away to send them bread."
+			if r.me.food < d + 2.0: return "It would take bread for %d days, and you have %d." % [ceili(d), int(r.me.food)]
+			r.me.food -= d
+			Trade.put(r, i, "flour", bread(r, i) * 0.00028)
+			quiet(r, i, 0.18, 2.5)
+			return "Your wagons stop at the market of %s, and the crowd goes home with bread." % n
+		"upay":
+			if r.me.gold < price(r, i): return "It would take %d francs." % price(r, i)
+			r.me.gold -= price(r, i)
+			Trade.put(r, i, "flour", 4.0)
+			quiet(r, i, 0.12, 2.0)
+			return "%d francs are counted out before the town hall of %s. People grumble, and go home." % [price(r, i), n]
+		"uclear":
+			if not near or r.men(r.me.units) < 300: return "You need at least 300 men within 40 km of it."
+			quiet(r, i, -0.08, 0.6)
+			t.grudge = minf(1.0, t.grudge + 0.25)
+			return "Your men clear the square of %s. It is quiet, for now." % n
+	return ""
+
+static func quiet(r: Realm, i: int, calm: float, less: float) -> void:
+	var t: Dictionary = r.towns[i]
+	t.raids = maxf(0.0, t.get("raids", 0.0) - less)
+	t.starv = 0.0
+	t.calm = clampf(t.calm + calm, 0.05, 1.0)
+	t.still = r.day + F("still")
+	t.erase("un")
+	Staff.off(r, "unrest%d" % i)
+
+static func go_on(r: Realm, i: int, t: Dictionary) -> void:
+	var u: Dictionary = t.un
+	if u.stage == 2:
+		if r.day - u.since > F("lasts") or not r.parties.any(func(p): return p.get("mob_of", -1) == i and not p.get("gone", false)):
+			quiet(r, i, 0.1, 9.0)
+			t.still = r.day + 200.0
+		return
+	if heat(t) < F("warn") * 0.7:
+		quiet(r, i, 0.0, 0.0)
+		if u.me: r.say("%s is quiet again." % r.map.towns[i].n)
+		return
+	if not u.me and r.day - u.since > 4.0 and randf() < F("wise"): # their own magistrates open the stores
+		Trade.put(r, i, "flour", 3.0)
+		quiet(r, i, 0.1, 2.0)
+		return
+	if r.day - u.since < F("grace"): return
+	Staff.off(r, "unrest%d" % i)
+	r.me.risings = r.me.get("risings", 0) + 1
+	var to := turns_to(r, i, t)
+	if to != "":
+		t.o = to
+		t.guard = 0.4
+		quiet(r, i, 0.25, 9.0)
+		t.still = r.day + 200.0
+		r.follow_towns()
+		if u.me: Staff.file(r, "rising%d" % i, "%s goes over to the enemy" % r.map.towns[i].n, "The village has had enough. They drove out the tax collector and opened the gates to %s." % Realm.LAND[to][0], [], true)
+		return
+	u.stage = 2
+	u.since = r.day
+	t.calm = 0.1
+	t.guard = minf(t.guard, 0.6)
+	var at: Vector2 = r.pos[i] + Vector2.from_angle(randf() * TAU) * 7.0
+	if not r.dry(at): at = r.gate(i)
+	var hut := r.is_village(i)
+	r.spawn({"kind": "band", "sort": "mob", "stay": F("lasts"), "mob_of": i, "o": "XX", "n": ("Peasants of %s in arms" if hut else "Townspeople of %s in arms") % r.map.towns[i].n, "p": at, "lair": at, "since": r.day, "pace": 0.9,
+		"units": [{"k": "xx_band", "men": clampi(int(r.map.towns[i].w * 60) + randi_range(20, 80), 60, 420), "xp": 5.0, "n": "Townspeople" if not hut else "Peasants", "kills": 0, "fights": 0}]})
+	if u.me: Staff.file(r, "rising%d" % i, "%s is in arms" % r.map.towns[i].n, "They have muskets from the town hall and scythes from the fields. Wagons and small parties are not safe near the town. Drive them apart, or wait until they tire of it.", [], true)
+
+static func turns_to(r: Realm, i: int, t: Dictionary) -> String: # a village robbed by its own side, or held against its will, changes sides
+	if not r.is_village(i): return ""
+	if r.hostile(r.born[i], t.o): return r.born[i]
+	if not r.allied(t.get("robber", "XX"), t.o): return ""
+	var q := r.nearest_town(r.pos[i], func(x): return r.small[x] == 0 and r.hostile(r.towns[x].o, t.o))
+	return r.towns[q].o if q >= 0 and r.pos[q].distance_to(r.pos[i]) < F("near") else ""

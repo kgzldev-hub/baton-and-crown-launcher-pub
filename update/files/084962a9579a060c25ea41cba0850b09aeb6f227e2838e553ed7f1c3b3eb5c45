@@ -1,0 +1,258 @@
+class_name Spies
+extends RefCounted
+# Men in foreign towns who write to him, and riders with letters who can be caught, theirs and his.
+# me.spies: [{i, n, from (day he is there), next (his next letter), risk, last}], me.inbox: letters on the way [{till, i, day, head, t, saw}]
+# A rider of the enemy is a party of kind "mail" with to (the army it is for) and plan (a copy of what their side means to do). me.learned: the plan he has read
+
+static func F(k: String): return Data.SPY[k]
+
+static func his(r: Realm) -> Array: return r.me.get("spies", [])
+
+static func most(r: Realm) -> int: return mini(4, 1 + r.rank() + int(Staff.has(r, "spies")))
+
+static func can(r: Realm, i: int) -> String:
+	if r.small[i] == 1: return "In a village everybody knows everybody"
+	if r.allied(r.towns[i].o, r.me.o): return "They are our friends"
+	if his(r).any(func(q): return q.i == i): return "You have a man there"
+	if his(r).size() >= most(r): return "%d are as many as you can look after" % most(r) if most(r) > 1 else "One man is all you can look after for now"
+	if r.me.gold < F("price"): return "It costs %d francs" % F("price")
+	return ""
+
+static func choices(r: Realm) -> Array: # towns worth it: large ones, and those close to him
+	var l := []
+	for i in r.towns.size():
+		if r.small[i] == 1 or r.allied(r.towns[i].o, r.me.o) or his(r).any(func(q): return q.i == i): continue
+		var d: float = r.pos[i].distance_to(r.me.p)
+		if d < F("far"): l.append([d - 45.0 * r.map.towns[i].w - (60.0 if r.hostile(r.towns[i].o, r.me.o) else 0.0), i])
+	l.sort_custom(func(a, b): return a[0] < b[0])
+	return l.slice(0, 7).map(func(q): return q[1])
+
+static func place(r: Realm, i: int) -> String:
+	if can(r, i) != "": return can(r, i) + "."
+	r.me.gold -= F("price")
+	if not r.me.has("spies"): r.me.spies = []
+	var there: float = r.day + r.pos[i].distance_to(r.me.p) / F("pace") + 1.0
+	r.me.spies.append({"i": i, "n": ["a clockmaker", "a wine merchant", "a music teacher", "a priest", "a horse dealer", "an innkeeper", "a bookseller", "a widow with a salon"][randi() % 8], "from": there, "next": there + randf_range(1.0, 3.0), "risk": 0.0, "last": -99.0})
+	Staff.learn(r, "scout", 0.6)
+	return "%s sets out for %s and will be there in %d days." % [String(r.me.spies[-1].n).capitalize().left(1) + String(r.me.spies[-1].n).substr(1), r.map.towns[i].n, ceili(there - r.day)]
+
+static func back(r: Realm, q: Dictionary) -> void: r.me.spies.erase(q)
+
+static func risk(q: Dictionary) -> String: return "nobody suspects him" if q.risk < 0.25 else "he feels watched" if q.risk < 0.6 else "he is in danger"
+
+static func daily(r: Realm) -> void:
+	var m: Dictionary = r.me
+	if m.is_empty(): return
+	for q in m.get("inbox", []).duplicate():
+		if r.day < q.till: continue
+		m.inbox.erase(q)
+		open(r, q)
+	for q in his(r).duplicate():
+		var t: Dictionary = r.towns[q.i]
+		if r.allied(t.o, m.o): # the town has become ours
+			m.spies.erase(q)
+			Staff.file(r, "spy%d" % q.i, "Our man in %s comes home" % r.map.towns[q.i].n, "The town is in friendly hands, and he is not needed there any more.")
+			continue
+		if r.day < q.from: continue
+		m.gold = maxf(0.0, m.gold - F("keep") / 30.0)
+		q.risk = clampf(q.risk + (F("suspect") if r.hostile(t.o, m.o) else F("suspect") * 0.3) * randf_range(0.0, 2.0) - 0.004, 0.0, 1.0)
+		if randf() < q.risk * F("caught") * (1.2 - 0.06 * Staff.level(r, "scout")):
+			m.spies.erase(q)
+			Staff.file(r, "spy%d" % q.i, "Our man in %s is taken" % r.map.towns[q.i].n, "They came for him at night. He will not write again. Somebody else could go there in a while.", [], true)
+			continue
+		if r.day >= q.next:
+			q.next = r.day + randf_range(F("every") * 0.7, F("every") * 1.3)
+			q.risk = minf(1.0, q.risk + F("letter"))
+			write(r, q)
+	mail(r)
+	watched(r)
+
+static func write(r: Realm, q: Dictionary) -> void: # what he has seen, and how sure he is of it
+	var i: int = q.i
+	var sure := clampi(int(48 + 4.5 * Staff.level(r, "scout") + randf_range(-18.0, 22.0)), 15, 95)
+	var wrong := randf() * 100.0 > sure + 25.0 # an honest mistake
+	var l := []
+	var saw := {}
+	for p in r.parties:
+		if p.kind != "army" or p.get("gone", false) or r.allied(p.o, r.me.o) or p.p.distance_to(r.pos[i]) > F("sees"): continue
+		Staff.note(r, saw, p)
+		var n: Dictionary = saw[p.id]
+		n.men = maxi(50, int(r.men(p.units) * (randf_range(0.5, 1.7) if wrong else 1.0 + randf_range(-0.4, 0.4) * (1.0 - sure / 100.0)) / 50.0) * 50)
+		l.append("%s %s: about %s men." % [p.n, "is in the town" if p.p.distance_to(r.pos[i]) < 9.0 else "stands %d km away" % int(p.p.distance_to(r.pos[i])), Stores.big(n.men)])
+	var g := r.men(Siege.defenders(r, i).units)
+	l.append("The garrison has about %s men%s." % [Stores.big(maxi(50, int(g * (1.0 + randf_range(-0.3, 0.3)) / 50.0) * 50)), ", behind strong walls" if Siege.walls(r, i) >= 3 else ", behind an old wall" if Siege.walls(r, i) > 0 else ", and no walls"])
+	l.append("Bread for %s." % ("months" if Trade.bread_days(r, i) > 60.0 else "about %d days" % (maxi(1, int(Trade.bread_days(r, i) / 5.0)) * 5)))
+	if r.towns[i].calm < 0.25: l.append("The people are bitter.")
+	var plan: Dictionary = r.plans.get(r.bloc(r.towns[i].o), {})
+	var hint := ""
+	if not plan.is_empty() and r.hostile(r.towns[i].o, r.me.o) and randf() < F("hint"):
+		var at: int = plan.meet if plan.meet >= 0 else plan.aim
+		if wrong and at >= 0: at = r.nearest_town(r.pos[at] + Vector2.from_angle(randf() * TAU) * 120.0, func(x): return r.small[x] == 0)
+		if at >= 0: hint = "At the officers' table they speak of %s." % r.map.towns[at].n
+	if hint != "": l.append(hint)
+	if not r.me.has("inbox"): r.me.inbox = []
+	r.me.inbox.append({"till": r.day + r.pos[i].distance_to(r.me.p) / 90.0 + 0.5, "i": i, "day": r.day, "sure": sure, "t": " ".join(l), "saw": saw})
+
+static func open(r: Realm, q: Dictionary) -> void:
+	var age := int(r.day - q.day)
+	for s in his(r): if s.i == q.i: s.last = r.day
+	for id in q.saw: if r.me.news.get(id, {"day": -99.0}).day < q.saw[id].day: r.me.news[id] = q.saw[id]
+	Staff.file(r, "spy%d" % q.i, "From our man in %s, %s" % [r.map.towns[q.i].n, r.date_text(q.day)], "%s How sure: %s. %s" % [q.t, "good" if q.sure > 70 else "fair" if q.sure > 45 else "poor", "Written today." if age < 1 else "%d day%s old." % [age, "" if age == 1 else "s"]])
+	Staff.learn(r, "scout", 0.4)
+
+# ---------- riders with letters ----------
+
+static func post(r: Realm, side: String, plan: Dictionary) -> void: # a new plan: riders bring it to the armies
+	if r.me.is_empty() or r.parties.filter(func(p): return p.kind == "mail").size() > 6: return
+	var l: Array = plan.who.map(func(id): return r.party(id)).filter(func(p): return not p.is_empty())
+	if l.size() < 2: return
+	l.sort_custom(func(a, b): return r.power(a.units) > r.power(b.units))
+	for p in l.slice(1, 4): # from the strongest army to the others
+		if p.p.distance_to(l[0].p) < 25.0: continue
+		var k: String = r.nation(l[0].o) + "_hus"
+		var q := r.spawn({"kind": "mail", "o": l[0].o, "n": "A messenger of %s" % l[0].n, "p": l[0].p, "units": [{"k": k if Data.T.has(k) else "fr_hus", "n": "Messenger", "men": 1, "xp": 30.0, "kills": 0, "fights": 0}], "boss": -1, "to": p.id, "side": side, "since": r.day, "pace": 1.5,
+			"plan": {"side": side, "stage": plan.stage, "meet": plan.meet, "aim": plan.aim, "foe": plan.foe, "day": plan.day, "why": plan.why, "who": plan.who.duplicate(), "read": r.day}})
+		if not r.send(q, p.p): q.gone = true
+
+static func think(r: Realm, p: Dictionary) -> void:
+	var to := r.party(p.to)
+	if to.is_empty() or r.day - p.since > 15.0 or p.p.distance_to(to.p) < 7.0:
+		p.gone = true
+		return
+	if p.path.is_empty() or p.path[-1].distance_to(to.p) > 15.0: r.send(p, to.p)
+	for q in r.parties: # the others catch each other's too, and then an army waits in vain
+		if q.kind in ["army", "van", "fort"] and not q.get("gone", false) and Realm.ours(q) == false and r.hostile(q.o, p.o) and q.p.distance_to(p.p) < 10.0 and randf() < F("catch"):
+			p.gone = true
+			r.plans.get(p.side, {}).get("who", []).erase(p.to)
+			return
+	if not r.hostile(p.o, r.me.o): return
+	var by := "" # does anybody of his catch him?
+	if not r.me.get("sail", false) and not Fate.gone(r) and p.p.distance_to(r.me.p) < 14.0 and Van.has_horse(r.me.units): by = "Our horsemen"
+	for q in r.parties:
+		if by != "" or q.get("gone", false) or q.has("rider") or q.p.distance_to(p.p) > 14.0: continue
+		if q.kind == "scout" and Realm.ours(q): by = "Your patrol"
+		elif q.kind == "van" and q.boss == 0: by = q.n
+		elif q.kind == "fort" and q.boss == 0: by = "The garrison of " + q.n
+		elif q.kind == "patrol" and r.allied(q.o, r.me.o) and p.p.distance_to(r.me.p) < 150.0: by = "A patrol of our friends"
+	for q in r.me.get("camps", []): if by == "" and q.p.distance_to(p.p) < 14.0: by = "The outpost " + q.n
+	if by != "" and randf() < F("catch") * (1.0 + 0.08 * Staff.level(r, "scout")): taken(r, p, by)
+
+static func taken(r: Realm, p: Dictionary, by: String) -> void:
+	p.gone = true
+	r.me.learned = p.plan
+	r.me.learned.read = r.day
+	r.me.learned.to = p.to
+	var people: String = Realm.LAND[p.o][1]
+	Staff.file(r, "letter", "%s %s messenger is caught" % ["An" if people.left(1) in "AEIOU" else "A", people], "%s caught him near %s. His letter says: \"%s\" If you keep it, %s will wait for orders in vain. If you copy it and let him ride on, they will do what it says, and you know it." % [by, r.map.towns[r.nearest_town(p.p)].n, words(r, p.plan), r.party(p.to).get("n", "their general")], ["keep", "pass"], true)
+	Staff.learn(r, "scout", 1.0)
+
+static func words(r: Realm, p: Dictionary) -> String: # the order itself
+	match p.stage:
+		"gather": return "All meet at %s by %s. Nobody gives battle alone before that day." % [r.map.towns[p.meet].n, r.date_text(p.day)]
+		"guard": return "Everybody to %s. The city must be held." % r.map.towns[p.meet].n
+	var f := r.party(p.foe) if p.foe > 0 else {}
+	if not f.is_empty(): return "We fall upon %s near %s together." % [f.n, r.map.towns[p.aim].n]
+	return "The march goes to %s." % r.map.towns[p.aim].n
+
+static func answer(r: Realm, keep: bool) -> String:
+	Staff.off(r, "letter")
+	var p: Dictionary = r.me.get("learned", {})
+	if p.is_empty(): return ""
+	if not keep: return "He rides on, and thinks nobody has read it."
+	var plan: Dictionary = r.plans.get(p.side, {})
+	if not plan.is_empty() and plan.why == p.why and plan.who.has(p.get("to", 0)):
+		plan.who.erase(p.to)
+		return "The letter stays here. %s hears nothing of the plan." % r.party(p.to).get("n", "Their general")
+	return "The letter stays here."
+
+static func known(r: Realm) -> Dictionary: # the plan he has read, as long as it still means something
+	var p: Dictionary = r.me.get("learned", {})
+	if p.is_empty() or r.day > maxf(p.day, p.read + 10.0) + 2.0 or r.plans.get(p.side, {}).get("why", "") != p.why: return {}
+	return p
+
+static func mail(r: Realm) -> void: # his own letters can be lost too
+	for p in r.parties:
+		if not p.has("rider") or p.get("gone", false) or p.o != r.me.o: continue
+		for q in r.parties:
+			if q.kind in ["army", "van", "fort", "patrol"] and r.hostile(q.o, p.o) and q.p.distance_to(p.p) < 12.0 and randf() < F("lost"):
+				p.gone = true
+				r.say("A rider with news for you has fallen into the hands of %s." % q.n)
+				break
+
+static func risky(r: Realm, to: Vector2) -> Dictionary: # who stands on the way of a letter
+	for q in r.parties: if q.kind in ["army", "van", "fort"] and not q.get("gone", false) and r.hostile(q.o, r.me.o) and Geometry2D.get_closest_point_to_segment(q.p, r.me.p, to).distance_to(q.p) < 14.0: return q
+	return {}
+
+static func letter(r: Realm, p: Dictionary) -> String: # a letter to a friendly general: is it caught on the way?
+	var q := risky(r, p.p)
+	if q.is_empty() or randf() > F("lost"): return ""
+	p.erase("follow")
+	var side := "at" if r.bloc(r.me.o) == "fr" else "fr"
+	if r.plans.has(side): r.plans[side].rethink = true
+	return "Your rider did not get through. %s has him, and the letter." % q.n
+
+static func watched(r: Realm) -> void: # and they have their own people among his men
+	var m: Dictionary = r.me
+	if not r.war or r.bloc(m.o) == "" or r.day < m.get("watched", -99.0) + 40.0 or randf() > F("theirs"): return
+	if not r.parties.any(func(p): return p.kind == "army" and r.hostile(p.o, m.o) and p.p.distance_to(m.p) < 160.0): return
+	m.watched = r.day
+	if randf() < 0.35 + 0.05 * Staff.level(r, "scout"):
+		m.watched = r.day - 25.0
+		Staff.file(r, "stranger", "A spy in our camp", "A pedlar who sold needles and thread counted our guns. He has been taken, and his notes are burnt.")
+		Staff.learn(r, "scout", 0.8)
+
+static func eyed(r: Realm) -> bool: return r.day - r.me.get("watched", -99.0) < 15.0 # somebody tells them where his wagons are
+
+# ---------- on the screen ----------
+
+static func page(c: Campaign) -> void:
+	var r := c.realm
+	var v: VBoxContainer = c.open("spies", [640])[0]
+	Rooms.tabs(c, v, "spies", Rooms.ARMY)
+	if c.flash != "": v.add_child(Paper.text(c.flash, 16, Paper.GREEN))
+	c.flash = ""
+	v.add_child(Paper.text("A man in a foreign town writes about every %d days: what stands near him, how strong the garrison is, sometimes what they plan. He may be wrong, and he may be caught." % int(F("every")), 16, Paper.FADED))
+	for q in his(r):
+		var t := "arrives in %d days" % ceili(q.from - r.day) if r.day < q.from else "%s; %s" % [risk(q), "has not written yet" if q.last < 0.0 else ("wrote today" if r.day - q.last < 1.0 else "wrote %d day%s ago" % [int(r.day - q.last), "" if r.day - q.last < 2.0 else "s"])]
+		var b := Paper.button("Call back", func(): back(r, q); page(c))
+		Paper.row(v, [Paper.text(r.map.towns[q.i].n, 19, Paper.TITLE), Paper.text("%s, %s" % [String(q.n).left(1).to_upper() + String(q.n).substr(1), t], 16), b], [150, 340, 110])
+	v.add_child(HSeparator.new())
+	v.add_child(Paper.text("Send somebody to (%d francs, then %d a month)" % [F("price"), F("keep")], 18, Paper.TITLE))
+	for i in choices(r):
+		var no := can(r, i)
+		v.add_child(Paper.cream(r.map.towns[i].n, func(): c.flash = place(r, i); page(c), no != "", no, "%s, %d km" % [Realm.LAND[r.towns[i].o][0], int(r.pos[i].distance_to(r.me.p))]))
+	v.add_child(Paper.button("Close", c.close))
+
+static func draw(c: Campaign, f: Font, tight: Array) -> void: # the plan he has read: where they go
+	var r := c.realm
+	var p := known(r)
+	if p.is_empty(): return
+	var i: int = p.meet if p.meet >= 0 else p.aim
+	if i < 0: return
+	var v := c.on(r.pos[i], 1.0)
+	if c.cam.is_position_behind(v): return
+	var to := c.cam.unproject_position(v)
+	var ink := Color(1.0, 0.42, 0.32)
+	for id in p.who:
+		var at := Vector2.INF
+		var q := r.party(id)
+		if q.is_empty(): continue
+		if r.seen(q): at = q.p
+		elif r.me.news.has(id): at = r.me.news[id].p
+		if at == Vector2.INF: continue
+		var w := c.on(at, 1.0)
+		if c.cam.is_position_behind(w): continue
+		var a := c.cam.unproject_position(w)
+		if a.distance_to(to) > 40.0: c.over.draw_dashed_line(a, to.move_toward(a, 26.0), ink, 3.0, 12.0)
+	c.over.draw_arc(to, 24.0, 0.0, TAU, 32, ink, 3.0, true)
+	var t := "They meet here by %s" % r.date_text(p.day) if p.stage == "gather" else "They mean to hold this city" if p.stage == "guard" else "They march here"
+	var box := Rect2(to + Vector2(30, 24), Vector2(f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 22, 25))
+	for up in [0, 28, 56, -90, -118]:
+		var q := Rect2(box.position + Vector2(0, up), box.size)
+		if tight.any(func(o): return o.intersects(q)): continue
+		box = q
+		break
+	tight.append(box)
+	c.over.draw_rect(box, Color(0.05, 0.05, 0.07, 0.92))
+	c.over.draw_rect(Rect2(box.position, Vector2(3, box.size.y)), ink)
+	c.over.draw_string(f, box.position + Vector2(12, 18), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 0.95, 0.85))

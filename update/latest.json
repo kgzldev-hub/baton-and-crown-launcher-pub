@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"0f1a8ebb1b2c5a671a14261d3c10451a315f1c09633ef4396c07c92aa813aed1",
-			9830.0
+			"4a60151eda7a4273c4a41929ebd84c2a97a0317ff9a8bd46c291e13009198ef7",
+			10879.0
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91.0
 		],
 		".godot/uid_cache.bin": [
-			"9e440cf0db26179e6ad91279bad8e453a50535af35028319d603c356de7654e7",
-			3970.0
+			"41469e962da3341fd35c15e8fe62bf1cbad8cf4f5a565224818d2e49670824b8",
+			4155.0
 		],
 		"aid.gd": [
 			"08179a32ec7e223cd773edb7f7f4ee46e04d2f66a59e71f2a2eba89d75a33285",
@@ -281,16 +281,16 @@
 			20.0
 		],
 		"battalion.gd": [
-			"b6aca5c2458fa89d72703de2011d090f2c02a2702100308c49393c0f744fb2e4",
-			150012.0
+			"2d2e2716c0badfd89a508031d230d35e3fa0471b3caee0513f0a7cb5bb31e4d7",
+			152729.0
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
 			20.0
 		],
 		"battle.gd": [
-			"18a79c4665551804f1fe813d1c9da161c7e781dc128a07591fd1e0e3c85b9615",
-			110153.0
+			"5e2db63b140f4cd987f6b6069d57cd1f9b69284c190c0c77fffbf5c0c7eb15fc",
+			110871.0
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -313,8 +313,8 @@
 			20.0
 		],
 		"campaign.gd": [
-			"e8a3961c7b1f1f0076524dc309ee8dd7c1433aa578dd66b20eea12e337d26cc6",
-			197649.0
+			"b6b599c8a8feff9a60d95ea7498ec4c3ae67ccc96ef91113915219104f84fdf5",
+			203652.0
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -377,8 +377,8 @@
 			19.0
 		],
 		"crown.gd": [
-			"8924ab598bd229115e87ee044eab47a15a72422b4558e40c4a004f364102cf68",
-			9496.0
+			"db8954fc43493aa7be739f4395b0c5f47b0e79ba9d071b483efccc58b4706f4d",
+			9622.0
 		],
 		"crown.gd.uid": [
 			"000d9e6042efc23b56a5cfffef5d173de6a88cdad88552a041203a3d1338f3d5",
@@ -393,8 +393,8 @@
 			20.0
 		],
 		"data.gd": [
-			"27a48374fb2e99292fde5f9e39c9e914e82a586d1b2351978facb148120a23ef",
-			18460.0
+			"523617ef239b49be5e6a64a9cce8182b25ec4a2cf8e261f40bc0de9b5de48887",
+			25173.0
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -408,9 +408,17 @@
 			"7b534c6283533aa89ecf3ab88c6dc0866db0a5ae1f11a5978ecce0dccd89ed51",
 			19.0
 		],
+		"digging.gd": [
+			"67e20d6a2f26d02800980843fe1111dff0276cbefa5d06be1a08b26c0917bd1d",
+			15896.0
+		],
+		"digging.gd.uid": [
+			"1ac2e237b97612a9dc218506720bf5e18e34944a86932360b5fd782f39f50a8b",
+			20.0
+		],
 		"drafts.gd": [
-			"f9d50bab77e36bf9d8b6ebd97ec561a875d9b7c8b2bcfa32be532c67c92ca7b6",
-			8289.0
+			"38fa40febdd32f14e796a6bfb5176442538d546d041e80d480eb10f757722085",
+			8323.0
 		],
 		"drafts.gd.uid": [
 			"b589620fe794b36c8b1bb89a1bc4eeed69fd353dd3c4401962cb68970b57c151",
@@ -449,16 +457,16 @@
 			18.0
 		],
 		"fieldground.gdshader": [
-			"54a7428a8a828a5e70fff6bee3143a5e609da4ef46adf609e0092db24890e2ec",
-			5496.0
+			"e1b7371372358490483653ff2c1ae47a9c07ec2610054f4a68b7730ed9f9992a",
+			6285.0
 		],
 		"fieldground.gdshader.uid": [
 			"58814c910b2f621696718394aa016f3f939e2de558e01dbf06b1834434f229cc",
 			20.0
 		],
 		"fields.gd": [
-			"988d46b217a8a4fcf74a8e3c3eb6aae7bd2129f9874bbab16e16b823e5afce80",
-			13115.0
+			"b6bca4bd152540e73acb06894bf1a5ca3af76a9b411b9a28ad588e5f2034e258",
+			13203.0
 		],
 		"fields.gd.uid": [
 			"b1c10e2e9f96a09a082bd49ad73fa16856368b011c5bb52c38e492bba4e94355",
@@ -489,11 +497,19 @@
 			20.0
 		],
 		"forage.gd": [
-			"fbf95c3b71916a8cc03a3f9beab6f68ab2e16fca95dea20c0bcca53b1cc70c34",
-			9347.0
+			"d714b45afe6010d53aa60843fa136c2077e44837048b67b6325f2934eb52871d",
+			9501.0
 		],
 		"forage.gd.uid": [
 			"9ff28a10520e4a434036fc2d86acc20b6ac73402911445b2416eacc884e8939a",
+			20.0
+		],
+		"forts.gd": [
+			"ccbf74681a855cf484d7553121afd08cb51fc459b573b85ac4a1c4033c36caa4",
+			12580.0
+		],
+		"forts.gd.uid": [
+			"ef8cb58c7b0f70b60836f6d531abb3ab7281d106e02f4324e68d256ea26390f5",
 			20.0
 		],
 		"fx.gdshader": [
@@ -505,8 +521,8 @@
 			19.0
 		],
 		"general.gd": [
-			"f73743c9b9d66c268dcafcc987856e247b58303fa9a9d1f5f552331d91cafc8e",
-			27861.0
+			"d84d30fa391e0a1675619d9ccb60658ee493f97becbb8765a30330aee96e0a80",
+			28140.0
 		],
 		"general.gd.uid": [
 			"78eafe854c84af755a868370c047450e8095f233de333c5e13e90f74f8dcebe7",
@@ -521,24 +537,24 @@
 			20.0
 		],
 		"grass.gdshader": [
-			"f1be2f4833d0264cab9ddcb97af1bc787c3c3e88cceaa40eb737c0dd26241a01",
-			3286.0
+			"c021d5a1d71ca5623b0b08367b6413aebb422c8cc8ffc275a55e26d1feebeb5e",
+			3346.0
 		],
 		"grass.gdshader.uid": [
 			"6774b526e29945e12cce731b0b9e8c9a3207b266f32c24aca28be091d97a0c30",
 			20.0
 		],
 		"ground.gdshader": [
-			"9044cb0aefda35f2d868e3360805b784ecb3646603dc376ae5a4df2601a184a3",
-			1611.0
+			"a75c9e5d0d11ecfb27a2702682abb9739e57570376938e97f00be77d62fd7364",
+			1984.0
 		],
 		"ground.gdshader.uid": [
 			"9b155b1ee461436b8999a3c72ea219d273e5c925e65d640aaee675f985482361",
 			19.0
 		],
 		"ground.gdshaderinc": [
-			"a8ca378875b07d08b8253cb4f3a02379c8f7578a93acb9e34164eca09365c7a9",
-			2703.0
+			"131089570dfcd95f3e6d29d2464340fd4d52cfca7b0293d6bc516f4ec7b75601",
+			3437.0
 		],
 		"ground.gdshaderinc.uid": [
 			"7f1a3fa632dda92322a9ad271087308100bf375d67a3fa50149a064e429b0e5f",
@@ -601,8 +617,8 @@
 			20.0
 		],
 		"land.gd": [
-			"61f418b434a56a4c1c323319289ad83baa225c71cab321f376e5c3fd15d9bc1d",
-			1527.0
+			"684368e424e15a93ffe4aa412bfbd9d222e60f42bfc4e70c98146e1560b7fe41",
+			1574.0
 		],
 		"land.gd.uid": [
 			"0a32b2aacd0104264d8e29ff687501414221aa15ede4a04dec9284bab2e907dd",
@@ -652,17 +668,25 @@
 			"ff75b892a4f8cadd25da066e4c625103d9dc629ecd6172f25bd31b816473fe20",
 			20.0
 		],
+		"lines.gd": [
+			"e569055d37213d0c3061b911cfe2bb243a4d6df5ac05589dd47568ae2a337f04",
+			11100.0
+		],
+		"lines.gd.uid": [
+			"416f10d69929160ef237b9eec434d7324623db6c85442cde180cfca2c36ad889",
+			20.0
+		],
 		"lookout.gd": [
-			"4b8e8e5a98a59de616d22bd39f43b270f5636b87a6893d74a9b7405d19261a8e",
-			9085.0
+			"2d98ae68bbff2e177f0fae8e8a35649f6ccd1666bfb7e69ae4b95e914292211d",
+			9219.0
 		],
 		"lookout.gd.uid": [
 			"a5dd82f228efbfac8a30d9cb59cab52536ceb115a7b07071833d99bf9c1dd4a6",
 			19.0
 		],
 		"main.gd": [
-			"e41e0ddc1f3cfa58c7e919e9cb489dcd3b444739dc764989cce24601ee3fe47a",
-			150736.0
+			"ed17b67cdb2e7976105e29939b19b943681e9a3c68ef66b8096635f2d30f2e9e",
+			151497.0
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -757,8 +781,8 @@
 			20.0
 		],
 		"ntw.gdshader": [
-			"b6c35b0cb39ba35cfed5868343b4194446f7a8bd821dd91b82892a542449fa93",
-			24586.0
+			"2cac2045b723b26d3d1f7d3119830532fcf644a2176afd538941d8f42e251b28",
+			24607.0
 		],
 		"ntw.gdshader.uid": [
 			"d479a2da67c765a38e6462bd0312edbface63c581efde15212f2a1e8df30c129",
@@ -773,8 +797,8 @@
 			20.0
 		],
 		"options.gd": [
-			"1ef9cf858b0614607041b9039c7364329ccd2bb488518ce0e68c3261bbf26119",
-			8357.0
+			"057f134712aa56c9e2554df2ac5ea3507f8f8f59d54a431ae5a8980076035fbc",
+			8397.0
 		],
 		"options.gd.uid": [
 			"c111e1c51fc77c0b54ef761eb3b95afaecc6dddc0d07f119032b3090587860d7",
@@ -805,8 +829,8 @@
 			20.0
 		],
 		"placing.gd": [
-			"d85f8f2ad37736dd36a56dbb5f122e5995bac034e9fac9ab76b6c611b5ec25e3",
-			8050.0
+			"fa92837591c4e837247214aa57ca6e9e52932f9c8ed2183b4bb4cd3b7f7db1a2",
+			8366.0
 		],
 		"placing.gd.uid": [
 			"282cf62af3455693a6ec6b05a981e6bbb2a99c883417b791943b12d52ea195a0",
@@ -821,20 +845,20 @@
 			20.0
 		],
 		"project.godot": [
-			"2d50264c962e10a3b51934c8dda109d2f19f6a5b1da901eba6b34ae962a4db67",
-			1233.0
+			"b9fc62da809398ac7d29ffb1aa5920e456ecac325d395c11f0ad5c84bf8aa895",
+			1341.0
 		],
 		"quarter.gd": [
-			"0abfc66412acb5f2c09d90ae8727d9bb70f3e905e6c7f38472468a6585a6dd99",
-			31660.0
+			"c3087735449f0804fe874e1aaa26474f71731fdc23f4b5c7b47568c95eec345f",
+			31844.0
 		],
 		"quarter.gd.uid": [
 			"55694538d9f569ec7a0ac7c5dce03c6c04795b8569d6fd0835876befda78644d",
 			20.0
 		],
 		"realm.gd": [
-			"0c6b0342866edc9ff14b1f53b5aaa3b2b379f199a3274e1fb6b7fd2c67509070",
-			107391.0
+			"4a9aaa9977d9ae7daa5c6306a087964db14ea45d8574cab61e64b00c6028da8a",
+			109727.0
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -873,8 +897,8 @@
 			20.0
 		],
 		"rooms.gd": [
-			"a5071dc702b31d87d43c30230ba60e196dc4860f0e92ce4efd53762304153582",
-			28559.0
+			"097544ffbd2ca24d3cc9f5b866fa046fa9e695c9cd551c428f11fc228db4f1ca",
+			28976.0
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
@@ -889,8 +913,8 @@
 			20.0
 		],
 		"rules.gd": [
-			"f7190dfc2fa8dd3c73d1012a908c9f4f1a7de1b051a833fd5b6c443102d9169d",
-			52530.0
+			"c489e2030f2a51a333be017ba06fcec3377d14edf34c07a7300d9b52dcd79cf6",
+			67831.0
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -945,12 +969,20 @@
 			20.0
 		],
 		"siege.gd": [
-			"d330013694fed85d8f4acd7acea50397d67aa64934385c664975d9b9960155be",
-			13255.0
+			"cb5a7ea39290caaec76f0ede18488498f2835388efb0d1e9b5b746bc250315e5",
+			13471.0
 		],
 		"siege.gd.uid": [
 			"38477111e8030973376bf98bda965b2d985ca9ff0ca0971444dcad6de57c7f58",
 			20.0
+		],
+		"sites.gd": [
+			"e2b1a6179d1de634e0092ea923da9083e1291774de64c939d5025ec9774a81ba",
+			13766.0
+		],
+		"sites.gd.uid": [
+			"302116027de6c666a73fb7ca1eecf2f812bab400934a08f947f5295c56ffaa31",
+			19.0
 		],
 		"sketch.gd": [
 			"e3432333dcfb8fe95424708dc4dd8a60d84cd94024a2494cdda05e756642d7e8",
@@ -977,8 +1009,8 @@
 			20.0
 		],
 		"soldier.gdshader": [
-			"5f40070f42b05d16b273897501bec339dac311a71e2032c5f043f5ff837fb959",
-			21286.0
+			"eb14b4e65815ec27b30711e37cf5a6010d33185887b01324d4f66363eceae1e2",
+			21307.0
 		],
 		"soldier.gdshader.uid": [
 			"19d033e8fd5e8152bb71f8fa1ac162eceb0fee383ad80095cd5f5da191df43e5",
@@ -1224,9 +1256,17 @@
 			"3b4b74cccf636d595e18befc1424258dc4775b7a1215057f7a9469e4a5c1f8fa",
 			20.0
 		],
+		"spies.gd": [
+			"084962a9579a060c25ea41cba0850b09aeb6f227e2838e553ed7f1c3b3eb5c45",
+			15597.0
+		],
+		"spies.gd.uid": [
+			"ea389c841d618579ce6d89d9cf57b3b89b16ff80023fd133ce439612151ec52a",
+			19.0
+		],
 		"staff.gd": [
-			"bed024ab79109bd961af211bcf8ea552549a1fb0dbe0e0a54e19b4dbe4c90885",
-			19026.0
+			"e40d69594485de5ed6ecbd4a65c1b2761bb126e885f298540c21e09218a89576",
+			19225.0
 		],
 		"staff.gd.uid": [
 			"5f46d05adbd815cc71c16e0ae9f6ee9a3558c23f48e8f651ebfcce1dda86eeb3",
@@ -1241,8 +1281,8 @@
 			19.0
 		],
 		"stores.gd": [
-			"daa95072d3f5ba837401bd64680b646825ce5fec60bcd8c3607701384ef74bf2",
-			39937.0
+			"1a1fff56700ef0fcd557629b1eefd7c2c91dfb332bcc52d7d1722dbc39a81d1e",
+			40612.0
 		],
 		"stores.gd.uid": [
 			"27a4206595c2f34aced51da972b3c5d6c2ac4347ba2c172a8945e0fb31d00200",
@@ -1301,8 +1341,8 @@
 			7475.0
 		],
 		"trade.gd": [
-			"9d003baaa07db1fdf8a559b94cf5a76c101643fcb4c7665254039a784daf7746",
-			16194.0
+			"35ef694b3f10ece971b10d0c649559f9c99d2b7244ea10aba0f8f118bcc4d18c",
+			16279.0
 		],
 		"trade.gd.uid": [
 			"16a92606350fe5ca55c8c42af9673c5c0fd16df11bf2bbbdf46ad24062f261ec",
@@ -1324,9 +1364,17 @@
 			"9e7d19255174ad5baa84b0fbd709d588dfd817f16bf02b8d454fcc34e1b8262f",
 			19.0
 		],
+		"unrest.gd": [
+			"384c85cfa3fd94d1450e0172bd8391cde370762f16d63912cc8f39fe8fd1329c",
+			6435.0
+		],
+		"unrest.gd.uid": [
+			"77da7521e21817c3ac0a0fe9e82256ace778248091846c499af293642730b528",
+			20.0
+		],
 		"van.gd": [
-			"d623b0efe60acb11a97635d87f4b41f4e67a63c2156b2e0372326bc7847a3244",
-			9034.0
+			"3972382793c250c495ad0d06f6308e670eb5e4ea3c5f86dc5329db15a07689f9",
+			10055.0
 		],
 		"van.gd.uid": [
 			"8854fdfcf8294b3f188e7ad5225636a96bd0b6a31034d47828fe0c5789f50dcc",
@@ -1357,8 +1405,8 @@
 			20.0
 		],
 		"war.gd": [
-			"06df966ecf8e055149b37d504402a7ba6806d5004c62e1d9d0801c3ac38d781c",
-			22835.0
+			"a3e5714abeb30af7d5863a45efb304ea765b54bc73e6e54a242bd9264722645c",
+			22939.0
 		],
 		"war.gd.uid": [
 			"2d2a3556bfdbd4b87832b0f47107261cbf77950a6d87c8f1d0debc1e59e6a983",
@@ -1371,6 +1419,14 @@
 		"weather.gd.uid": [
 			"49e3bd2869be4451d3bc2df96048fb7453adbab8ad55038db12dbdc5b9a03eb8",
 			20.0
+		],
+		"works.gd": [
+			"74ad513f1dde95d7a0e0ef615d49db3d89ee54d51a57367c86145d7ea597491e",
+			25307.0
+		],
+		"works.gd.uid": [
+			"c5e901d4da52be576b03044c3b07d24d332a0a20196e3ea06a448d2fecbc3ad3",
+			20.0
 		]
 	},
 	"look": {
@@ -1378,6 +1434,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Your army needs more than bread\nPress I. Food, ammunition and equipment each have a page: cartridges left, muskets, horses, \"12 / 12 six-pounders\". What breaks or is lost in battle is missing until it is replaced. There is no trading any more. Your quartermaster buys what is needed by himself, so you never have to open this page.\n\n# Convoys, depots and recruits on the road\nWagons really travel to you, and the enemy can take them. Set up depots and leave a guard. Order recruits or whole regiments from the Army page: the nearest town that has what they need raises them, then they march to you.\n\n# Foraging\nSend a party to the villages: pay, take, or raid. A raided village is ruined and remembers it. Parties can be ambushed. Good scouts warn you in time to call them back.\n\n# A camp behind the line\nIn battle regiments run out of cartridges. Wagons drive out by themselves to whoever runs low, or press U. Regiments beside the camp fill up and rest. Protect it, and look for theirs: horsemen can take it, and a cannonball can blow up a powder wagon. Before the battle you can drag your camp to another place.",
-	"version": "0.066"
+	"notes": "# Dig in before a battle\nWhen an army comes for you, pick good ground and let your men dig: redoubts, breastworks, felled trees, gun positions, stakes, pits, or blow up the bridge. It takes days, wood and engineers. The works stay on the map and stand on the battlefield when you fight there.\n\n# Forts\nBuild a fort in enemy land. During a war it holds the villages and roads around it and shelters a beaten army. It needs men and bread, and it can be besieged or stormed. The enemy builds them too.\n\n# The road home\nPress L. Green is safe, yellow is in danger, red is cut. Wagons and recruits wait while it is cut. Send horsemen to cut the enemy's road.\n\n# Spies and captured letters\nPress X to place a spy in a town. He writes what he sees and how sure he is, and he can be caught. Catch an enemy messenger and his letter shows you their real plan. Your own letters can be caught as well.\n\n# Unrest\nTowns and villages that are robbed again and again, or go hungry for long, may take up arms. You are always warned first, and you can give bread, pay, or send troops.",
+	"version": "0.067"
 }

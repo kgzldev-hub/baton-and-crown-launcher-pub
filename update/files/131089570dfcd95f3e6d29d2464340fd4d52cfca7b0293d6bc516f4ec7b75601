@@ -1,0 +1,52 @@
+// Must match Land.h() in land.gd
+global uniform vec3 field_spot; // where in the hills the field lies, and how steep
+global uniform vec3 field_look; // snow, dry grass, how wet
+global uniform vec4 field_fort; // middle, front, half its width, depth
+global uniform vec4 field_gaps; // the gate, three breaches
+global uniform vec4 field_wall; // how high, 0 without one; where the second pair of bastions stands
+global uniform vec4 field_ditch; // how deep, the glacis, its outer edge, the gate
+global uniform vec4 field_bastion; // how far the sides stand out, the point, half the width, where the first pair stands
+global uniform vec4 field_patch; // drawn finely by its own mesh
+#ifndef FORT_LEAD
+#define FORT_LEAD 1.4
+#endif
+float rampart(vec2 p) { // must match Wall.up(). The ground itself (FORT_LEAD below zero) begins further in, behind the masonry
+	float a = abs(p.x - field_fort.x), front = field_fort.y;
+	float e = min(field_fort.z - a, min(p.y - front, front + field_fort.w - p.y));
+	if (e >= 17.0 || e < -90.0) return 0.0;
+	float m = min(field_fort.z + 10.0 - a, min(p.y - field_ditch.z, front + field_fort.w + 10.0 - p.y));
+	if (m < -35.0) return 0.0;
+	float way = p.y < front + 8.0 ? smoothstep(3.0, 4.6, abs(p.x - field_ditch.w)) : 1.0;
+	float low = (m > 0.0 ? mix(field_ditch.y, -field_ditch.x, min(1.0, m / 3.0)) : field_ditch.y * (1.0 + m / 35.0)) * way;
+	float d = e;
+	if (field_bastion.x > 0.0 && p.y < front + 30.0) {
+		float dx = min(abs(a - field_bastion.w), abs(a - field_wall.y)), w = field_bastion.z, t = field_bastion.y;
+		if (dx < w) d = max(e, min((p.y - front + field_bastion.x + t * (1.0 - dx / w)) * w / sqrt(w * w + t * t), w - dx));
+	}
+	float fade = 1.0 - smoothstep(6.0, 17.0, e);
+	float h = mix(low, field_wall.x * fade, clamp((d + FORT_LEAD) / 1.4, 0.0, 1.0));
+	if (p.y < front + 24.0) for (int i = 0; i < 4; i++) {
+		float w = i == 0 ? 3.0 : 5.6, off = abs(p.x - field_gaps[i]);
+		if (off > w + 1.6) continue;
+		h = mix((i == 0 ? 0.0 : mix(d < 0.0 ? low : -field_ditch.x, field_wall.x * 0.5, smoothstep(-9.0, 5.0, p.y - front))) * fade, h, smoothstep(w, w + 1.6, off));
+	}
+	return h;
+}
+global uniform sampler2D field_works; // field works: how high, and what lies there (1: drawn finely, 2: bare earth). See works.gd
+global uniform vec4 field_dig; // the corner of that picture, cells in a metre, 0 without works
+vec2 dug(vec2 p) { // must match Works.up()
+	vec2 q = (p - field_dig.xy) * field_dig.z - 0.5;
+	ivec2 i = ivec2(floor(q)), n = textureSize(field_works, 0);
+	if (i.x < 0 || i.y < 0 || i.x >= n.x - 1 || i.y >= n.y - 1) return vec2(0.0);
+	vec2 f = q - floor(q);
+	return mix(mix(texelFetch(field_works, i, 0).rg, texelFetch(field_works, i + ivec2(1, 0), 0).rg, f.x), mix(texelFetch(field_works, i + ivec2(0, 1), 0).rg, texelFetch(field_works, i + ivec2(1, 1), 0).rg, f.x), f.y);
+}
+float land(vec2 p) {
+	if (field_spot.z < 0.0) return 0.0; // the open sea
+	float wall_ = field_wall.x > 0.0 ? rampart(p) : field_dig.w > 0.0 ? dug(p).x : 0.0;
+	float d = length(p), hills = 0.0;
+	float tall = 0.45 + 0.55 * field_spot.z;
+	if (d > 1000.0) hills = smoothstep(1000.0, 2300.0, d) * tall * (95.0 + 60.0 * sin(p.x * 0.0031 + 1.0) * sin(p.y * 0.0027) + 34.0 * sin(p.x * 0.0071 - p.y * 0.0058));
+	p += field_spot.xy;
+	return wall_ + hills + field_spot.z * (14.0 * sin(p.x * 0.0061 + 0.6) * cos(p.y * 0.0052) + 6.5 * sin(p.y * 0.0101 + p.x * 0.0163 + 1.5) + 0.9 * sin(p.x * 0.021) * sin(p.y * 0.025));
+}

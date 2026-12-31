@@ -1,0 +1,274 @@
+class_name Fields
+# The battlefield as NTW shows it: sky, light, haze, ground, grass and trees. The pictures come from tools/ntw/build.gd -- world
+# Without them (or with OLD_WORLD=1) the game keeps its own plain look
+
+static var store := {}
+
+static func has() -> bool:
+	if not store.has("has"): store.has = OS.get_environment("OLD_WORLD") == "" and FileAccess.file_exists("res://ntw/w_tile.dat") and FileAccess.file_exists("res://ntw/w_fx.dat")
+	return store.has
+
+static func pic(n: String) -> Texture2D:
+	if not store.has(n):
+		var im := Image.new()
+		im.load_webp_from_buffer(FileAccess.get_file_as_bytes("res://ntw/w_%s.dat" % n))
+		if n in ["leaves", "far", "grass"]: im.fix_alpha_edges()
+		im.generate_mipmaps()
+		store[n] = ImageTexture.create_from_image(im)
+	return store[n]
+
+static func paint(shader: String, pics: Array) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://%s.gdshader" % shader)
+	for p in pics: m.set_shader_parameter(p, pic(p))
+	return m
+
+static func c3(a, k := 1.0) -> Vector3: return Vector3(a[0], a[1], a[2]) * k
+
+# the weather. NTW's own numbers, brought over to this engine
+static func light(env: Environment, sun: DirectionalLight3D) -> void:
+	var o: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://ntw/w_skies.json"))["austerlitz"]
+	var m := paint("sky", ["clouds"])
+	for k in ["sky_colour", "horizon_colour", "horizon_opposite_colour", "circumsolar_colour"]: m.set_shader_parameter(k, c3(o[k], o[k + "_scale"]))
+	for k in ["left", "right", "front", "back", "top", "bottom"]: m.set_shader_parameter("amb_" + k, c3(o["ambient_cube_" + k], o.ambient_cube_scale))
+	env.sky.sky_material = m
+	env.sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_64
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 1.6
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 0.84
+	env.adjustment_contrast = 1.06
+	store.sun = sun.basis.z
+	env.glow_enabled = true
+	env.glow_intensity = 0.35
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.1
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = 120.0
+	env.fog_depth_end = 3400.0
+	env.fog_depth_curve = 0.9
+	env.fog_density = 0.72
+	env.fog_light_color = Color(0.56, 0.60, 0.63)
+	env.fog_sky_affect = 0.0
+	sun.rotation_degrees = Vector3(-36, -58, 0)
+	sun.light_color = Color(1.0, 0.89, 0.71)
+	sun.light_energy = 1.35
+
+# NTW's own skies. Height of the sun, where it stands, its colour and strength; light from the sky; haze: how thick, its colour, where it begins; how strong the colours are
+const WEATHER := {
+	"austerlitz": [-34, -58, Color(1.0, 0.88, 0.69), 1.55, 0.50, 0.70, Color(0.56, 0.60, 0.63), 120.0, 0.86],
+	"clear": [-47, -48, Color(1.0, 0.94, 0.82), 1.65, 0.52, 0.55, Color(0.55, 0.63, 0.71), 220.0, 0.95],
+	"evening": [-23, -66, Color(1.0, 0.70, 0.43), 2.5, 0.66, 0.74, Color(0.66, 0.55, 0.45), 90.0, 0.92],
+	"morning": [-21, 52, Color(1.0, 0.86, 0.66), 2.1, 0.78, 0.90, Color(0.68, 0.67, 0.64), 40.0, 0.82],
+	"grey": [-52, -40, Color(0.90, 0.93, 0.97), 0.75, 0.33, 0.85, Color(0.55, 0.58, 0.61), 70.0, 0.78],
+	"cloudy": [-40, -62, Color(1.0, 0.93, 0.80), 1.40, 0.55, 0.65, Color(0.55, 0.60, 0.65), 150.0, 0.90]}
+
+static func weather(env: Environment, sun: DirectionalLight3D, n: String, falls := "") -> void:
+	if not has() or store.get("weather", "") == n + falls or not env.sky.sky_material is ShaderMaterial: return
+	store.weather = n + falls
+	var w: Array = WEATHER[n]
+	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://ntw/w_skies.json"))
+	var o: Dictionary = all.get(n, all.austerlitz)
+	var m: ShaderMaterial = env.sky.sky_material
+	for k in ["sky_colour", "horizon_colour", "horizon_opposite_colour", "circumsolar_colour"]: m.set_shader_parameter(k, c3(o[k], o[k + "_scale"]))
+	for k in ["left", "right", "front", "back", "top", "bottom"]: m.set_shader_parameter("amb_" + k, c3(o["ambient_cube_" + k], o.ambient_cube_scale))
+	sun.rotation_degrees = Vector3(w[0], w[1], 0)
+	sun.light_color = w[2]
+	sun.light_energy = w[3]
+	env.ambient_light_energy = w[4]
+	env.fog_density = w[5]
+	env.fog_light_color = w[6]
+	env.fog_depth_begin = w[7]
+	env.adjustment_saturation = w[8]
+	env.fog_depth_end = 3400.0
+	env.fog_depth_curve = 0.9
+	env.fog_sky_affect = 0.0
+	if falls in ["rain", "storm", "snow"]: # the far hills vanish
+		env.fog_depth_begin = 15.0
+		env.fog_depth_end = {"rain": 1700.0, "storm": 1050.0, "snow": 950.0}[falls]
+		env.fog_depth_curve = 0.75
+		env.fog_density = 0.96
+		env.fog_sky_affect = 0.75
+		env.fog_light_color = Color(0.66, 0.69, 0.73) if falls == "snow" else Color(0.44, 0.48, 0.52) if falls == "rain" else Color(0.36, 0.40, 0.44)
+		sun.light_energy *= 0.6 if falls != "storm" else 0.4
+	store.haze = env.fog_density
+	store.sun = sun.basis.z
+
+static func pick_weather(r: RandomNumberGenerator, snow: float) -> String:
+	if OS.get_environment("SKY") != "": return OS.get_environment("SKY")
+	if snow > 0.3: return ["grey", "austerlitz", "cloudy", "grey"][r.randi() % 4]
+	return ["austerlitz", "austerlitz", "clear", "evening", "morning", "grey", "cloudy", "cloudy"][r.randi() % 8]
+
+# fields and a country road, only to look at
+static func farm(mats: Array, r: RandomNumberGenerator, bare: bool) -> void:
+	var spots := PackedVector4Array()
+	var ways := PackedVector2Array()
+	var main_ := r.randf() * PI
+	for k in 0 if bare else r.randi_range(4, 7):
+		for tries in 12:
+			var c := Vector4(r.randf_range(-640, 640), r.randf_range(-520, 520), r.randf_range(55, 120), r.randf_range(38, 85))
+			var ok := true
+			for o in spots: ok = ok and Vector2(o.x - c.x, o.y - c.y).length() > maxf(o.z, o.w) + maxf(c.z, c.w) + 12.0
+			if not ok: continue
+			spots.append(c)
+			var a := main_ + r.randf_range(-0.12, 0.12) + (PI / 2 if r.randf() < 0.4 else 0.0)
+			ways.append(Vector2(cos(a), sin(a)))
+			break
+	var n := spots.size()
+	spots.resize(8)
+	ways.resize(8)
+	var lane := Vector4(r.randf_range(-260, 260), r.randf_range(30, 95), r.randf() * TAU, 1.0 if r.randf() < 0.5 else 2.0)
+	if bare or r.randf() < 0.15: lane = Vector4.ZERO
+	for m in mats:
+		m.set_shader_parameter("crops", spots)
+		m.set_shader_parameter("crop_way", ways)
+		m.set_shader_parameter("crops_n", n)
+		m.set_shader_parameter("lane", lane)
+
+static func smoke(sun: Vector3) -> ShaderMaterial:
+	var m := paint("fx", ["fx"])
+	m.set_shader_parameter("shape", pic("fx"))
+	m.set_shader_parameter("sun", sun)
+	return m
+
+static func grass() -> MultiMeshInstance3D: # one patch of tufts that travels with the camera
+	var n := 42000
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	q.center_offset = Vector3(0, 0.5, 0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = q
+	mm.instance_count = n
+	var r := RandomNumberGenerator.new()
+	r.seed = 7
+	for i in n:
+		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(r.randf() * 150.0, 0, r.randf() * 150.0)))
+		mm.set_instance_custom_data(i, Color(r.randf(), r.randf(), r.randf(), r.randf()))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = paint("grass", ["grass", "tile", "worn", "green", "dry", "litter"])
+	mi.custom_aabb = AABB(Vector3(-3000, -50, -3000), Vector3(6000, 300, 6000))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+const KINDS := ["elm_tree", "horsechestnut_tree", "narrow_leaved_ash_tree", "western_red_cedar_tree"]
+const SHAPE := [[13.0, 4.0, 4.6, 0.62], [12.0, 4.6, 4.4, 0.60], [12.0, 4.6, 4.2, 0.62], [15.0, 3.0, 6.0, 0.55]] # height, crown half width, crown half height, where the crown's middle is
+
+static func tree(k: int, seed_: int, few := 0) -> Mesh: # few: a light one for the campaign map, with so many tufts of leaves
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_ + k * 17
+	var o: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://ntw/w_trees.json"))
+	var s: Array = SHAPE[k] if k < 4 else [1.5, 1.0, 0.7, 0.45]
+	var cells: Array = o[KINDS[k]].Leaves if k < 4 else o.lowbrush_shrub.Leaves + o.fern_shrub.Leaves
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var limb := func(a: Vector3, b: Vector3, ra: float, rb: float) -> void:
+		var z := (b - a).normalized()
+		var x := z.cross(Vector3.RIGHT if absf(z.x) < 0.8 else Vector3.UP).normalized()
+		var y := z.cross(x)
+		var sides := 6 if few == 0 else 3
+		for q in sides:
+			for c in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+				var w: float = (q + c[0]) / float(sides) * TAU
+				var d := x * cos(w) + y * sin(w)
+				st.set_normal(d)
+				st.set_color(Color(0.6, 0.6, 0.6, 0.0))
+				st.set_uv(Vector2((q + c[0]) / 3.0, c[1] * a.distance_to(b) * 0.4))
+				st.add_vertex(lerp(a, b, float(c[1])) + d * (rb if c[1] else ra))
+	var mid := Vector3(0, s[0] * s[3], 0)
+	if k < 4:
+		limb.call(Vector3(0, -0.6, 0), Vector3(0, s[0] * 0.45, 0), 0.34, 0.22)
+		limb.call(Vector3(0, s[0] * 0.45, 0), Vector3(r.randf() - 0.5, s[0] * 0.85, 0), 0.22, 0.05)
+		for q in 5 if few == 0 else 0:
+			var w := q * 2.4 + r.randf()
+			limb.call(Vector3(0, s[0] * (0.28 + q * 0.07), 0), mid + Vector3(cos(w) * s[1] * 0.7, r.randf_range(-0.3, 0.4) * s[2], sin(w) * s[1] * 0.7), 0.13, 0.03)
+	var many := few if few > 0 else 46 if k < 4 else 7
+	for q in many:
+		var u := (q + 0.5) / many * 2.0 - 1.0
+		var w := q * 2.39996
+		var ring := sqrt(1.0 - u * u) if k != 3 else (1.0 - u) * 0.62 + 0.1
+		var out := Vector3(cos(w) * ring, u, sin(w) * ring)
+		var p := mid + Vector3(out.x * s[1], out.y * s[2], out.z * s[1]) * r.randf_range(0.62, 0.92)
+		var cell: Array = cells[q % cells.size()]
+		var size: float = r.randf_range(3.0, 4.2) * (1.45 if few > 0 else 1.0) if k < 4 else r.randf_range(1.2, 1.9)
+		var b := Basis(Vector3.UP, r.randf() * TAU) * Basis(Vector3.RIGHT, r.randf_range(-0.7, 0.4)) * Basis(Vector3.BACK, r.randf_range(-0.6, 0.6))
+		var shade := clampf(0.62 + 0.38 * out.y + 0.15 * ring, 0.35, 1.0)
+		for c in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+			var v: Vector3 = p + b * (Vector3(c[0] - 0.5, 0.5 - c[1], 0) * size)
+			st.set_normal((v - mid + Vector3(0, 0.6, 0)).normalized())
+			st.set_color(Color(shade, shade, shade, 1.0))
+			st.set_uv(Vector2(cell[0] + cell[2] * c[0], cell[1] + cell[3] * c[1]))
+			st.add_vertex(v)
+	st.index()
+	return st.commit()
+
+static func crowd(mesh: Mesh, m: Material, spots: Array, lift := 0.0) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		var s: Vector2 = spots[i]
+		var r := fposmod(s.x * 7.13 + s.y * 3.7, 1.0)
+		var k := 0.75 + r * 0.55
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, s.x * 5.0).scaled(Vector3(k, k, k)), Vector3(s.x, Land.h(s.x, s.y) + lift, s.y)))
+		mm.set_instance_custom_data(i, Color(r, fposmod(s.y * 1.31, 1.0), 0, 0))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = m
+	return mi
+
+static func clear_of_walls(l: Array) -> Array:
+	if Works.bare.has_area(): return l.filter(func(p): return not Works.bare.has_point(p))
+	return l.filter(func(p): return Wall.deep(p.x, p.y) < -9.0 and (p.y > Wall.front or p.y < Wall.front - 45.0)) if Wall.on else l
+
+static func plant(into: Node3D, woods: Array[Vector3]) -> void:
+	var near := [[], [], [], []]
+	var far := [[], [], [], []]
+	var low := []
+	for w in woods:
+		var main := randi() % 4
+		for q in int(w.z * w.z * 0.018):
+			var a := randf() * TAU
+			var d := sqrt(randf()) * w.z
+			near[main if randf() < 0.65 else randi() % 3].append(Vector2(w.x + cos(a) * d, w.y + sin(a) * d))
+		for q in int(w.z * w.z * 0.03):
+			var a := randf() * TAU
+			var d := sqrt(randf()) * w.z * 1.08
+			low.append(Vector2(w.x + cos(a) * d, w.y + sin(a) * d))
+	for k in 60: near[randi() % 3].append(Vector2(randf_range(-700, 700), randf_range(-650, 650)))
+	for k in 160: low.append(Vector2(randf_range(-700, 700), randf_range(-650, 650)))
+	for k in 110: # woods beyond the field and up the hills
+		var a := randf() * TAU
+		var c := Vector2(cos(a), sin(a)) * randf_range(840, 2250)
+		var main := randi() % 4
+		for q in 42: far[main if randf() < 0.7 else randi() % 4].append(c + Vector2(randfn(0, 60), randfn(0, 42)))
+	for k in 4: near[k] = clear_of_walls(near[k])
+	low = clear_of_walls(low)
+	var m := paint("tree", ["leaves", "bark"])
+	for k in 4:
+		if not near[k].is_empty(): into.add_child(crowd(keep_tree(k), m, near[k]))
+	into.add_child(crowd(keep_tree(4), m, low, 0.0))
+	var o: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://ntw/w_trees.json"))
+	for k in 4:
+		var q := QuadMesh.new()
+		var h: float = SHAPE[k][0] * 1.08
+		var cells: Array = o[KINDS[k]].Billboards
+		q.size = Vector2(h * cells[0][2] / cells[0][3], h)
+		q.center_offset = Vector3(0, h * 0.47, 0)
+		var b := paint("far_tree", ["far"])
+		var list := PackedVector4Array()
+		for c in cells: list.append(Vector4(c[0], c[1], c[2], c[3]))
+		b.set_shader_parameter("cells", list)
+		var mi := crowd(q, b, far[k])
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		into.add_child(mi)
+
+static func keep_tree(k: int) -> Mesh:
+	if not store.has("tree%d" % k): store["tree%d" % k] = tree(k, 5)
+	return store["tree%d" % k]

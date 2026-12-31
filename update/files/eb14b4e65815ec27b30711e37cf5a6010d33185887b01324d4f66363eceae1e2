@@ -1,0 +1,329 @@
+shader_type spatial;
+render_mode diffuse_lambert, cull_disabled;
+#include "ground.gdshaderinc"
+global uniform float game_time;
+uniform vec3 coat : source_color = vec3(0.1, 0.15, 0.4);
+uniform vec3 face : source_color = vec3(0.6, 0.1, 0.1);
+uniform float mounted = 0.0;
+uniform float on_map = 0.0;     // 1: a figure on the campaign map, not standing on the battlefield
+uniform float picked = 0.0;     // 1: show the blue marks
+uniform float told = 0.0;       // when the graphics card last heard where the men are
+uniform float load_time = 16.0; // seconds to reload
+uniform float bare = 0.0;       // 1: no musket (gunners)
+uniform float lance = 0.0;      // 1: riders with a lance
+// INSTANCE_CUSTOM: x = random, y = how far through his stride (radians), z = speed, w = what he is doing * 1024 + since when. x also holds what he did before, as whole numbers
+varying vec3 tint;
+varying vec3 spot;   // where on the man this is, for the weave and the dirt
+varying float shine;
+varying float glow;
+
+mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(vec2(c, s), vec2(-s, c)); } // y, z: tips the top forwards
+float pulse(float a, float b, float c, float d, float t) { return smoothstep(a, b, t) * (1.0 - smoothstep(c, d, t)); }
+
+
+// An arm hangs straight down in the mesh. Bend it so that the palm reaches the place it should hold.
+void reach(vec3 root, vec3 rest, vec3 palm, vec3 pole, bool fore, inout vec3 p, inout vec3 n) {
+	const float L1 = 0.285, L2 = 0.285;
+	vec3 to = palm - root;
+	float d = clamp(length(to), 0.12, 0.562);
+	vec3 dir = normalize(to);
+	float a = (L1 * L1 - L2 * L2 + d * d) / (2.0 * d), h = sqrt(max(0.0, L1 * L1 - a * a));
+	vec3 side = normalize(pole - dir * dot(pole, dir));
+	vec3 elbow = root + dir * a + side * h;
+	vec3 from = fore ? elbow : root, way = fore ? (root + dir * d - elbow) / L2 : (elbow - root) / L1;
+	vec3 q = p - rest;
+	if (fore) q.y += L1;
+	// the shortest turn from straight down to where this half points
+	vec3 down = vec3(0.0, -1.0, 0.0), ax = cross(down, way);
+	float c = dot(down, way), k = 1.0 / max(0.02, 1.0 + c);
+	p = from + q * c + cross(ax, q) + ax * dot(ax, q) * k;
+	n = n * c + cross(ax, n) + ax * dot(ax, n) * k;
+}
+// put the weapon in the hand: its barrel along d, its underside away from the sky
+void wield(vec3 grip, vec3 d, inout vec3 p, inout vec3 n) {
+	vec3 y = normalize(d), z = vec3(0.0, -y.z, 0.0) + vec3(0.0, 0.0, max(0.05, abs(y.y)) * sign(y.y + 0.001));
+	z = normalize(z - y * dot(z, y));
+	vec3 x = cross(y, z);
+	p = grip + x * p.x + y * p.y + z * p.z;
+	n = x * n.x + y * n.y + z * n.z;
+}
+
+void vertex() {
+	float r = fract(INSTANCE_CUSTOM.x), speed = INSTANCE_CUSTOM.z, v = abs(speed);
+	float late = clamp(game_time - told, 0.0, 0.25);
+	float act = floor(INSTANCE_CUSTOM.w / 1024.0);
+	float t = mod(game_time, 1024.0) - (INSTANCE_CUSTOM.w - act * 1024.0);
+	if (t < -500.0) t += 1024.0;
+	if (act > 15.5) act = 6.0; // a parry
+	float kneel = 0.0;
+	if (act > 7.5) { kneel = act < 8.5 ? smoothstep(0.0, 0.5, t) : 1.0; act -= 8.0; }
+	bool down = act > 3.5 && act < 4.5;
+	float thrown = down ? speed : 0.0;
+	if (down || (act > 6.5 && act < 7.5)) { speed = 0.0; v = 0.0; }
+	vec3 p = VERTEX, n = NORMAL;
+	bool rider = mounted > 0.5;
+	bool leg = abs(UV.y) > 0.5;
+	bool shin = UV2.x > 2.5 && UV2.x < 3.5;
+	bool neck = UV2.x > 3.5 && UV2.x < 4.5;
+	bool upper = UV2.x > 0.5 && UV2.x < 1.5, fore = UV2.x > 4.5 && UV2.x < 5.5, weapon = UV2.x > 1.5 && UV2.x < 2.5, rod = UV2.x > 5.5 && UV2.x < 6.5, skull = UV2.x > 6.5 && UV2.x < 7.5, cloth = UV2.x > 7.5 && UV2.x < 8.5;
+	float lift = 0.0, tilt = 0.0, sway = 0.0;
+
+	if (!rider) {
+		float len = v < 2.2 ? 1.05 + v * 0.36 : 1.1 + v * 0.42;
+		float ph = INSTANCE_CUSTOM.y + speed * late / len * 6.2832;
+		float run = smoothstep(2.0, 3.2, v);
+		float amp = asin(clamp(len * 0.25 / 0.88, 0.0, 0.62)) * smoothstep(0.0, 0.5, v) * (1.0 + 0.15 * run);
+		float mine = UV.y > 0.0 ? ph : ph + 3.14159;
+		if (leg) {
+			float hip = cos(mine) * amp + 0.06 * run;
+			float bend = pow(max(0.0, -sin(mine)), 1.3) * mix(0.95, 1.75, run) * smoothstep(0.0, 0.5, v) + 0.12 * run;
+			if (down) { float k = pulse(0.05, 0.4, 1.7, 2.35, t); hip += (UV.y > 0.0 ? 0.75 * r : 0.6 * fract(r * 7.0)) * k; bend += (UV.y > 0.0 ? 1.4 * r : 1.1 * fract(r * 7.0)) * k; }
+			else if (act > 6.5) { float k = pulse(0.0, 0.2, 0.8, 1.45, t); hip += UV.y * (r < 0.5 ? 0.35 : -0.35) * k; bend += 0.40 * k; }
+			else if (act > 5.5 || (act > 2.5 && act < 3.5)) { hip += UV.y * 0.34 + 0.06; bend += 0.26; } // braced to fight
+			else if (act > 0.5 && act < 1.5) hip += UV.y * 0.13 * smoothstep(0.4, 1.0, t);
+			hip = mix(hip, UV.y > 0.0 ? 1.42 : -0.08, kneel); bend = mix(bend, 1.48, kneel);
+			if (shin && VERTEX.y < 0.078) { float fl = clamp(hip - bend, -0.9, 0.5) * 0.65 * (1.0 - kneel); p.y -= 0.08; p.yz = turn(fl) * p.yz; n.yz = turn(fl) * n.yz; p.y += 0.08; }
+			if (shin) { p.y -= 0.46; p.yz = turn(bend) * p.yz; n.yz = turn(bend) * n.yz; p.y += 0.46; }
+			p.y -= 0.88; p.yz = turn(-hip) * p.yz; n.yz = turn(-hip) * n.yz; p.y += 0.88;
+		}
+		lift = (abs(sin(ph)) - 1.0) * amp * mix(0.10, 0.02, run) + run * 0.07 * abs(sin(ph));
+		tilt = 0.03 * smoothstep(0.5, 1.5, v) + 0.16 * run;
+		lift -= 0.43 * kneel;
+		sway = sin(ph) * 0.05 * smoothstep(0.3, 1.2, v);
+		// the drill. grip: where the right hand holds the musket, aim: where the barrel points, left and right: the palms
+		// sup: how far up the barrel the left hand holds it, twist: his left shoulder comes forward
+		float idle = (1.0 - smoothstep(0.1, 0.6, v));
+		float breath = sin(game_time * 1.6 + r * 40.0);
+		float swing = cos(ph) * amp;
+		vec3 butt = vec3(0.245, 0.985 + 0.004 * breath, 0.215);
+		vec3 aim = normalize(vec3(0.045, 0.95, -0.27 + 0.02 * sin(ph) * smoothstep(0.3, 1.0, v)));
+		vec3 grip = butt + aim * 0.385;
+		vec3 left = butt + vec3(-0.015, -0.015, 0.0), right = vec3(-0.255, 0.865, 0.035 + swing * 0.40);
+		right.y += abs(swing) * 0.10;
+		float twist = 0.05 * sin(ph) * smoothstep(0.3, 1.0, v), nod = 0.0, roll = 0.0, look = 0.0, ram = 0.0, rodding = 0.0;
+		if (run > 0.0) { // at the double: the musket slantwise before the chest
+			vec3 g2 = vec3(-0.17, 1.03 + 0.03 * sin(ph * 2.0), 0.235), a2 = normalize(vec3(0.60 + 0.05 * sin(ph), 0.78, 0.13));
+			grip = mix(grip, g2, run); aim = normalize(mix(aim, a2, run));
+			left = mix(left, g2 + a2 * 0.40, run); right = mix(right, g2, run);
+		}
+		float busy = 1.0;
+		vec3 G = grip, A = aim, LH = left, RH = right;
+		if (act > 0.5 && act < 1.5) { // make ready, present
+			float a = smoothstep(0.0, 0.5, t), b = smoothstep(0.62, 1.05, t);
+			vec3 g1 = vec3(-0.07, 1.10, 0.25), a1 = normalize(vec3(0.10, 0.985, 0.12));
+			vec3 g2 = vec3(-0.125, 1.485, 0.345 + 0.004 * breath), a2 = normalize(vec3(0.03, -0.01 + 0.006 * breath, 1.0));
+			G = mix(mix(grip, g1, a), g2, b); A = normalize(mix(mix(aim, a1, a), a2, b));
+			RH = mix(right, G, a); LH = mix(left, G + A * mix(0.38, 0.27, b) + vec3(0.0, -0.015, 0.0), a);
+			twist = 0.80 * b; nod = 0.20 * b; roll = 0.20 * b;
+			tilt += 0.05 * b;
+		} else if (act > 1.5 && act < 2.5) { // recoil, cartridge, prime, ram, shoulder
+			float f = clamp(t / load_time, 0.0, 1.0);
+			float kick = pulse(0.0, 0.05, 0.10, 0.45, t);
+			float a = smoothstep(0.02, 0.07, f), b = smoothstep(0.26, 0.33, f), c = smoothstep(0.72, 0.79, f), e = smoothstep(0.93, 1.0, f);
+			vec3 g0 = vec3(-0.125, 1.485 + 0.02 * kick, 0.345 - 0.09 * kick), a0 = normalize(vec3(0.03, 0.16 * kick, 1.0));
+			vec3 g1 = vec3(-0.15, 1.08, 0.20), a1 = normalize(vec3(0.22, 0.42, 0.88));
+			vec3 a2 = normalize(vec3(-0.05, 0.985, 0.07)), g2 = vec3(0.12, 0.035 + 0.43 * kneel, 0.25 + 0.12 * kneel) + a2 * 0.385;
+			G = mix(mix(g0, g1, a), g2, b); A = normalize(mix(mix(a0, a1, a), a2, b));
+			G = mix(mix(G, g1, c), grip, e); A = normalize(mix(mix(A, a1, c), aim, e));
+			float hold = mix(0.27, 0.30, a); hold = mix(hold, 0.70 - 0.42 * kneel, b); hold = mix(hold, 0.30, c);
+			LH = mix(G + A * hold + vec3(0.0, -0.015, 0.0), left, e);
+			// the right hand: to the cartridge box, to the mouth, to the pan, then the ramrod, then the lock
+			vec3 box = vec3(-0.27, 0.98, -0.10), mouth = vec3(-0.05, 1.575, 0.155), pan = g1 + a1 * 0.09 + vec3(-0.02, 0.05, 0.0);
+			vec3 h = mix(G, box, smoothstep(0.06, 0.09, f));
+			h = mix(h, mouth, smoothstep(0.12, 0.155, f)); h = mix(h, pan, smoothstep(0.18, 0.21, f));
+			vec3 top = g2 + a2 * 1.10;
+			ram = 0.5 + 0.5 * sin(t * 4.2 + r * 9.0);
+			float reachy = mix(0.05 + 0.33 * ram, -0.20 + 0.14 * ram, kneel);
+			vec3 hr = top + a2 * reachy + vec3(-0.01, 0.0, 0.02);
+			h = mix(h, hr, b); h = mix(h, G, c); RH = mix(h, right, e);
+			rodding = step(0.36, f) * step(f, 0.71);
+			twist = 0.80 * (1.0 - a) + 0.40 * a * (1.0 - b) + 0.30 * c * (1.0 - e); nod = mix(0.20 * (1.0 - a), 0.24, a) * (1.0 - e); roll = 0.20 * (1.0 - a);
+		} else if (act > 4.5 && act < 5.5) { // charge bayonets
+			G = vec3(-0.205, 1.04 + 0.03 * sin(ph * 2.0), 0.07); A = normalize(vec3(0.16, 0.15 + 0.03 * sin(ph), 0.98));
+			RH = G; LH = G + A * 0.40; twist = 0.55; tilt += 0.12; nod = -0.10;
+		} else if (act > 5.5 && act < 6.5) { // on guard, shifting about
+			float s = sin(game_time * 2.3 + r * 40.0), s2 = sin(game_time * 1.7 + r * 90.0);
+			G = vec3(-0.20 + 0.02 * s2, 1.05 + 0.03 * s, 0.09 + 0.05 * s2); A = normalize(vec3(0.16 + 0.06 * s2, 0.28 + 0.07 * s, 0.95));
+			RH = G; LH = G + A * 0.40; twist = 0.55; tilt += 0.10; lift -= 0.07; nod = -0.06; sway += 0.03 * s2;
+		} else if (act > 2.5 && act < 3.5) { // thrust, or swing the butt
+			float k = pulse(0.0, 0.16, 0.26, 0.62, t), w = pulse(0.0, 0.07, 0.08, 0.18, t);
+			if (r < 0.72) { G = vec3(-0.19 + 0.06 * k, 1.06 + 0.16 * k, 0.09 + 0.36 * k - 0.10 * w); A = normalize(vec3(0.14, 0.22 - 0.16 * k, 0.96)); LH = G + A * mix(0.40, 0.24, k); twist = 0.55 - 0.75 * k; }
+			else { G = vec3(-0.15 + 0.12 * k, 1.12 + 0.20 * k, 0.17 + 0.22 * k); A = normalize(mix(vec3(0.35, 0.75, 0.45), vec3(0.45, 0.10, -0.85), k)); LH = G + A * 0.32; twist = 0.35 - 0.8 * k; }
+			RH = G; tilt += 0.08 + 0.24 * k; lift -= 0.08;
+			if (!leg) p.z += 0.18 * k;
+		}
+		if (act > 6.5) { // hit, but on his feet: he folds over the wound, or his arm flies up and he reels
+			float k = pulse(0.0, 0.14, 0.75, 1.45, t);
+			vec3 g1 = vec3(-0.10, 1.02, 0.24), a1 = normalize(vec3(0.45, 0.85, 0.25));
+			G = mix(grip, g1, k); A = normalize(mix(aim, a1, k));
+			if (r < 0.5) { tilt += 0.55 * k; RH = mix(right, G, k); LH = mix(left, vec3(0.02, 1.12, 0.17), k); lift -= 0.10 * k; nod = 0.4 * k; }
+			else { tilt -= 0.34 * k; LH = mix(left, G + A * 0.35, k); RH = mix(right, vec3(-0.52, 1.72, 0.05), k); nod = -0.45 * k; twist = -0.5 * k; }
+			sway += (fract(r * 9.0) - 0.5) * 0.35 * k;
+		} else if (down) { // flat on his back, arms flung out, then up by way of his knees
+			float k = smoothstep(0.0, 0.32, t) * (1.0 - smoothstep(1.7, 2.3, t));
+			G = mix(grip, vec3(-0.42, 1.45, -0.02), k); A = normalize(mix(aim, vec3(-0.35, 0.94, 0.05), k));
+			RH = mix(right, G, k); LH = mix(left, vec3(0.55, 1.60 - 0.5 * r, 0.05), k);
+		} else if (act < 0.5) { // standing about: he looks round now and then
+			busy = 0.0;
+			float s = sin(game_time * (0.35 + 0.2 * r) + r * 60.0);
+			look = 0.55 * s * smoothstep(0.55, 0.9, abs(s)) * idle; twist += look * 0.12; sway += 0.012 * sin(game_time * 0.7 + r * 30.0) * idle;
+		}
+		if (bare > 0.5) { // gunners serve the piece with their hands
+			float s = sin(game_time * 1.9 + r * 50.0);
+			vec3 hang = vec3(0.255, 0.865, 0.035 - swing * 0.40);
+			LH = mix(hang, vec3(0.13, 1.12 + 0.10 * s, 0.40), busy); RH = mix(right, vec3(-0.13, 1.12 - 0.10 * s, 0.40), busy);
+			if (run > 0.0 && busy < 0.5) { LH = mix(LH, vec3(0.22, 1.12, 0.22 - swing * 0.35), run); RH = mix(RH, vec3(-0.22, 1.12, 0.22 + swing * 0.35), run); }
+			twist = 0.1 * s * busy; nod = 0.1 * busy;
+		}
+		if ((act > 0.5 && act < 1.5) || (act > 2.5 && act < 6.5 && !down)) { A.yz = turn(-tilt) * A.yz; if (bare < 0.5) LH = RH + A * max(0.24, distance(LH, RH)); }
+		float ct = cos(twist), sn = sin(twist);
+		if (upper || fore) {
+			float s = VERTEX.x > 0.0 ? 1.0 : -1.0;
+			vec3 rest = vec3(0.200 * s, 1.40, 0.0), root = vec3(rest.x * ct, 1.40, rest.x * sn);
+			reach(root, rest, s > 0.0 ? LH : RH, vec3(0.55 * s, -1.0, -0.35), fore, p, n);
+		} else if (weapon) wield(G, A, p, n);
+		else if (rod) { if (rodding > 0.5) wield(RH - A * 0.42, A, p, n); else p = vec3(0.0, 1.2, 0.0); }
+		else if (skull) {
+			float c2 = cos(look), s2 = sin(look);
+			p.y -= 1.50; p.yz = turn(nod) * p.yz; n.yz = turn(nod) * n.yz; p.xy = turn(roll) * p.xy; n.xy = turn(roll) * n.xy;
+			p.xz = vec2(p.x * c2 + p.z * s2, -p.x * s2 + p.z * c2); n.xz = vec2(n.x * c2 + n.z * s2, -n.x * s2 + n.z * c2); p.y += 1.50;
+		} else if (!leg) {
+			float w = smoothstep(0.88, 1.25, VERTEX.y); float a = twist * w, c2 = cos(a), s2 = sin(a);
+			p.xz = vec2(p.x * c2 - p.z * s2, p.x * s2 + p.z * c2); n.xz = vec2(n.x * c2 - n.z * s2, n.x * s2 + n.z * c2);
+			if (cloth) { // the tails fly
+				float a2 = (0.10 * smoothstep(0.5, 2.0, v) + 0.42 * run) + 0.09 * sin(ph * 2.0 + VERTEX.x * 5.0) * smoothstep(0.3, 1.5, v);
+				if (VERTEX.z < 0.0) { p.y -= 1.0; p.yz = turn(-a2) * p.yz; n.yz = turn(-a2) * n.yz; p.y += 1.0; }
+				if (VERTEX.z > 0.0) p.z += max(0.0, swing) * 0.5 * (1.0 - VERTEX.y);
+			}
+		}
+		if (!leg) { p.y -= 0.88; p.yz = turn(tilt) * p.yz; n.yz = turn(tilt) * n.yz; p.y += 0.88; p.x += sway * smoothstep(0.9, 1.6, VERTEX.y); }
+	} else {
+		float len = v < 2.4 ? 1.75 + v * 0.05 : v < 5.5 ? 2.7 + (v - 2.4) * 0.1 : 3.4 + v * 0.21;
+		float ph = INSTANCE_CUSTOM.y + speed * late / len * 6.2832;
+		float trot = smoothstep(2.1, 2.7, v), gallop = smoothstep(4.9, 6.2, v), on = smoothstep(0.0, 0.5, v);
+		// when each foot falls. Order: left fore, right fore, left hind, right hind
+		vec4 walk = vec4(0.25, 0.75, 0.0, 0.5), diag = vec4(0.0, 0.5, 0.5, 0.0), run = vec4(0.62, 0.50, 0.12, 0.0);
+		if (leg) {
+			int k = int(UV.y + 0.5) - 2;
+			float beat = mix(mix(walk[k], diag[k], trot), run[k], gallop) * 6.2832;
+			float mine = ph - beat;
+			bool ahead = k < 2;
+			float amp = mix(mix(0.36, 0.46, trot), 0.82, gallop) * on;
+			float a = cos(mine) * amp + (ahead ? 0.10 : -0.06) * gallop;
+			float bend = pow(max(0.0, -sin(mine)), 1.2) * mix(mix(0.65, 1.0, trot), 1.65, gallop) * on;
+			if (shin) {
+				float kz = ahead ? 0.03 : -0.10;
+				float z0 = round((VERTEX.z - (ahead ? 0.46 : -0.66) + 0.6) / 3.0) * 3.0;
+				float root = (ahead ? 0.46 : -0.66);
+				float base = abs(VERTEX.x) > 0.38 ? round((VERTEX.z - root + 0.6) / 3.0) * 3.0 - 0.6 + root : root; // the gun team has two pairs
+				p.y -= 0.60; p.z -= base + kz;
+				p.yz = turn(ahead ? bend : bend * 0.75) * p.yz; n.yz = turn(bend) * n.yz;
+				p.y += 0.60; p.z += base + kz;
+				p.y -= UV2.y; p.z -= base; p.yz = turn(-a) * p.yz; n.yz = turn(-a) * n.yz; p.y += UV2.y; p.z += base;
+			} else {
+				float root = (ahead ? 0.46 : -0.66);
+				float base = abs(VERTEX.x) > 0.38 ? round((VERTEX.z - root + 0.6) / 3.0) * 3.0 - 0.6 + root : root;
+				p.y -= UV2.y; p.z -= base; p.yz = turn(-a) * p.yz; n.yz = turn(-a) * n.yz; p.y += UV2.y; p.z += base;
+			}
+		}
+		if (neck) { // the head nods with the stride, and reaches out at a gallop
+			float a = 0.10 * sin(ph * (gallop > 0.5 ? 1.0 : 2.0) + 0.6) * on + 0.34 * gallop + 0.05 * sin(game_time * 0.8 + r * 30.0) * (1.0 - on);
+			p.y -= UV2.y; p.z -= 0.45; p.yz = turn(a) * p.yz; n.yz = turn(a) * n.yz; p.y += UV2.y; p.z += 0.45;
+		}
+		float bounce = mix(0.02 * abs(sin(ph)), 0.055 * abs(sin(ph)), trot) * (1.0 - gallop) + gallop * 0.13 * (0.5 + 0.5 * sin(ph + 0.7));
+		lift = bounce * on;
+		tilt = gallop * 0.075 * sin(ph - 0.4);
+		bool man = UV.x < 2.5 && !leg && !neck && !weapon && !upper && !fore && VERTEX.y > 1.55;
+		bool arm = upper || fore;
+		float lean = mix(0.16, 0.40, smoothstep(8.0, 12.5, v)) * gallop, look = 0.0;
+		float bob = 0.012 * sin(ph * 2.0) * on;
+		vec3 G = vec3(-0.265, 1.735 + bob, 0.175), A = normalize(vec3(-0.05, 0.94, -0.26)), LH = vec3(0.055, 1.675 + bob, 0.275);
+		if (lance > 0.5) { G = vec3(-0.33, 1.63 + bob, 0.10); A = normalize(vec3(-0.02, 1.0, -0.05)); }
+		if (act > 4.5 && act < 5.5) { // the charge: points forward
+			if (lance > 0.5) { G = vec3(-0.27, 1.72 + bob, 0.02); A = normalize(vec3(0.04, 0.02 + bob, 1.0)); }
+			else if (r < 0.65) { G = vec3(-0.215, 2.10 + bob, 0.44); A = normalize(vec3(0.05, 0.16, 0.98)); }
+			else { G = vec3(-0.34, 2.42 + bob, 0.05); A = normalize(vec3(0.05, 0.86, -0.42)); }
+		} else if (act > 5.5) {
+			float s = sin(game_time * 2.0 + r * 40.0);
+			G = vec3(-0.32, 1.98 + 0.04 * s, 0.27); A = lance > 0.5 ? normalize(vec3(0.15, -0.08 + 0.1 * s, 0.98)) : normalize(vec3(0.28, 0.80 + 0.1 * s, 0.45)); lean = 0.08;
+		} else if (act > 2.5 && act < 3.5) { // a cut from above, or a thrust
+			float k = pulse(0.0, 0.20, 0.28, 0.62, t), w = pulse(0.0, 0.08, 0.10, 0.24, t);
+			if (lance > 0.5 || r < 0.35) { G = vec3(-0.27, 1.98 - 0.12 * k, 0.05 + 0.40 * k - 0.12 * w); A = normalize(vec3(0.0, -0.05 - 0.25 * k, 0.98)); }
+			else { G = mix(vec3(-0.32, 2.05, 0.25), vec3(-0.34, 2.46, -0.05), w); A = normalize(mix(vec3(0.1, 0.8, 0.4), vec3(0.15, 0.55, -0.80), w)); G = mix(G, vec3(-0.42, 1.80, 0.34), k); A = normalize(mix(A, vec3(-0.25, -0.45, 0.85), k)); }
+			lean = 0.10 + 0.25 * k;
+		} else { float s = sin(game_time * (0.35 + 0.2 * r) + r * 60.0); look = 0.5 * s * smoothstep(0.6, 0.9, abs(s)) * (1.0 - on); }
+		if (arm) {
+			float s = VERTEX.x > 0.0 ? 1.0 : -1.0;
+			vec3 rest = vec3(0.200 * s, 2.04, -0.06);
+			reach(rest, rest, s > 0.0 ? LH : G, vec3(0.6 * s, -1.0, -0.45), fore, p, n);
+		} else if (weapon) wield(G, A, p, n);
+		else if (skull) { float c2 = cos(look), s2 = sin(look); p.z += 0.06; p.xz = vec2(p.x * c2 + p.z * s2, -p.x * s2 + p.z * c2); n.xz = vec2(n.x * c2 + n.z * s2, -n.x * s2 + n.z * c2); p.z -= 0.06;
+			p.y -= 2.14; p.yz = turn(-lean * 0.7) * p.yz; n.yz = turn(-lean * 0.7) * n.yz; p.y += 2.14; }
+		if (man || weapon || arm) { // the rider sits over his horse
+			float up = max(0.0, p.y - 1.55);
+			p.y -= 1.55; p.yz = turn(lean) * p.yz; n.yz = turn(lean) * n.yz; p.y += 1.55;
+			p.y += trot * (1.0 - gallop) * 0.05 * max(0.0, sin(ph * 2.0)) * step(0.01, up);
+		}
+		p.y -= 1.0; p.yz = turn(-tilt) * p.yz; p.y += 1.0;
+	}
+	p.y += lift;
+	if (act > 3.5 && act < 4.5) { // knocked down, then up again
+		float k = smoothstep(0.0, 0.32, t) * (1.0 - smoothstep(2.4, 3.3, t));
+		p.yz = turn(-1.45 * k) * p.yz; n.yz = turn(-1.45 * k) * n.yz; p.y += 0.12 * k;
+		float air = clamp(t / 0.6, 0.0, 1.0); p.y += thrown * 4.0 * air * (1.0 - air);
+	}
+	p *= 0.96 + 0.08 * fract(r * 7.3);
+	p.z += speed * late;
+	p.y += (1.0 - on_map) * land(field_wall.x > 0.0 || field_dig.w > 0.0 ? MODEL_MATRIX[3].xz : (MODEL_MATRIX * vec4(p.x, 0.0, p.z, 1.0)).xz);
+	glow = 0.0;
+	if (UV.x > 8.5) { // the blue mark lies flat on the ground
+		glow = 1.0;
+		p = VERTEX + vec3(0.0, 0.0, act > 3.5 && act < 4.5 ? 0.0 : INSTANCE_CUSTOM.z * late);
+		p.y = (1.0 - on_map) * land((MODEL_MATRIX * vec4(p.x, 0.0, p.z, 1.0)).xz) + 0.07;
+		if (picked < 0.5) p = vec3(0.0, -50.0, 0.0);
+	}
+	spot = VERTEX * vec3(1.0, 1.0, 1.0) + r * 17.0;
+	shine = UV.x < 0.5 && ((COLOR.b > COLOR.r + 0.04 && COLOR.r > 0.6) || (COLOR.r > 0.78 && COLOR.b < 0.26)) ? 1.0 : 0.0;
+	if (UV.x < 0.5 && abs(COLOR.g - 0.26) < 0.01 && abs(COLOR.r - 0.10) < 0.01) shine = -1.0; // tartan
+	float low = clamp(1.0 - VERTEX.y / (rider ? 0.9 : 0.75), 0.0, 1.0);
+	VERTEX = p;
+	NORMAL = n;
+	float shade = 0.86 + 0.24 * fract(r * 5.1);
+	vec3 paint = pow(COLOR.rgb, vec3(2.0));
+	if (glow > 0.5) tint = COLOR.r > 0.5 ? vec3(0.03, 0.26, 1.0) : vec3(0.01, 0.075, 0.42);
+	else if (UV.x > 2.5) { // horse colours
+		float h = fract(r * 9.7);
+		vec3 bay = h < 0.45 ? vec3(0.13, 0.055, 0.025) : h < 0.72 ? vec3(0.21, 0.095, 0.04) : h < 0.9 ? vec3(0.03, 0.025, 0.024) : vec3(0.42, 0.41, 0.39);
+		tint = bay * shade;
+	} else tint = (UV.x > 1.5 ? face : UV.x > 0.5 ? coat : paint) * shade;
+	tint *= mix(0.45, 1.0, COLOR.a);
+	if (glow < 0.5) { // campaign dust: dyes fade, mud climbs up the legs
+		float grey = dot(tint, vec3(0.3, 0.55, 0.15));
+		tint = mix(tint, vec3(grey), 0.20 + 0.12 * fract(r * 23.0)) * 0.78;
+		tint = mix(tint, vec3(0.105, 0.080, 0.050), low * (0.35 + 0.35 * fract(r * 31.0)));
+	}
+	if (glow < 0.5 && on_map > 0.5) tint *= 1.25;
+}
+
+float grain(vec3 q) { return fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.72))) * 43758.5); }
+float soft(vec3 q) { // smooth noise
+	vec3 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f);
+	float a = mix(mix(grain(i), grain(i + vec3(1, 0, 0)), f.x), mix(grain(i + vec3(0, 1, 0)), grain(i + vec3(1, 1, 0)), f.x), f.y);
+	float b = mix(mix(grain(i + vec3(0, 0, 1)), grain(i + vec3(1, 0, 1)), f.x), mix(grain(i + vec3(0, 1, 1)), grain(i + vec3(1, 1, 1)), f.x), f.y);
+	return mix(a, b, f.z);
+}
+
+void fragment() {
+	float near = 1.0 - smoothstep(14.0, 38.0, -VERTEX.z);
+	float w = 1.0;
+	if (near > 0.0 && glow < 0.5) { // folds, stains and weave, only close by
+		float k = soft(spot * vec3(9.0, 5.0, 9.0)) * 0.6 + soft(spot * vec3(34.0, 22.0, 34.0)) * 0.4;
+		w = mix(1.0, 0.66 + 0.68 * k, near * (shine > 0.5 ? 0.4 : 1.0));
+	}
+	if (shine < -0.5) { vec2 q = abs(fract(vec2(spot.x + spot.z * 0.6, spot.y) * 11.0) - 0.5); w *= (q.x < 0.16 ? 0.55 : 1.15) * (q.y < 0.16 ? 0.55 : 1.15); }
+	ALBEDO = tint * (1.0 - glow) * w;
+	EMISSION = tint * glow;
+	SPECULAR = 0.5 * max(shine, 0.0);
+	METALLIC = 0.35 * max(shine, 0.0);
+	ROUGHNESS = mix(1.0, 0.38, max(shine, 0.0));
+}

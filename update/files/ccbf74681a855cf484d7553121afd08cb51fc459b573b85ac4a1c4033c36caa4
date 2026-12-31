@@ -1,0 +1,239 @@
+class_name Forts
+extends RefCounted
+# Forts of earth and wood in the field. A fort is a party of kind "fort" that never moves: units (the garrison), cargo (its bread and powder, like a
+# depot), grade (1 palisade, 3 bastions: the walls of wall.gd), hole (how far it is shot up), sg (who lies before it: by, since). In a war it holds the
+# land around it: the villages there work for whoever sits in it. It never becomes his: that is for the peace. Numbers in Data.FORT
+
+static func F(k: String): return Data.FORT[k]
+
+static func all(r: Realm) -> Array: return r.parties.filter(func(p): return p.kind == "fort" and not p.get("gone", false))
+
+static func mine(r: Realm) -> Array: return all(r).filter(func(p): return p.boss == 0)
+
+static func near(r: Realm, p: Vector2, km: float, test := Callable()) -> Dictionary:
+	var best := {}
+	var bd := km
+	for f in r.forts:
+		if f.get("gone", false) or f.p.distance_to(p) > bd or test.is_valid() and not test.call(f): continue
+		bd = f.p.distance_to(p)
+		best = f
+	return best
+
+static func can_build(r: Realm, p: Dictionary) -> String:
+	var no := Sites.can_dig(r, p)
+	if no != "": return no
+	if r.pos[r.nearest_town(p.p)].distance_to(p.p) < 6.0: return "it is too close to %s" % r.map.towns[r.nearest_town(p.p)].n
+	if not near(r, p.p, F("apart")).is_empty(): return "there is a fort near here already"
+	if all(r).filter(func(f): return f.boss == p.get("id", 0) or p.kind == "me" and f.boss == 0).size() >= F("most"): return "%d forts are as many as you can hold" % F("most")
+	return ""
+
+static func raise(r: Realm, p: Dictionary, at_: Vector2) -> Dictionary: # it is finished, and some of his men stay in it
+	var n: int = F("guard")
+	var det := {}
+	if p.kind == "me": det = Stores.detach(r, n, "Garrison of the fort")
+	else: det = split(p, n)
+	if det.is_empty() or det.men < 40: return {}
+	var place: String = r.map.towns[r.nearest_town(at_)].n
+	var f := r.spawn({"kind": "fort", "o": p.o, "n": "Fort " + place, "p": at_, "units": [det], "boss": 0 if p.kind == "me" else -1, "cargo": {"food": det.men * F("bread"), "shot": 0.0, "ball": 0.0, "muskets": 0, "horses": 0, "guns": {}}, "grade": 1, "hole": 0.0, "full": det.men, "since": r.day})
+	f.rest = 1e12 # nobody runs into it by chance
+	gather(r)
+	return f
+
+static func split(p: Dictionary, n: int) -> Dictionary: # men of an army of the computer
+	var l: Array = p.units.filter(func(u): return Data.T[u.k].k == "inf" and u.men > 120)
+	if l.is_empty(): return {}
+	var got := 0
+	for u in l:
+		var x := mini(ceili(float(n) / l.size()), int(u.men) - 60)
+		u.men -= x
+		got += x
+	return {"k": l[0].k, "n": "Garrison", "men": got, "xp": l[0].xp, "kills": 0, "fights": 0}
+
+static func gather(r: Realm) -> void: # who sits where, and whom it slows. Looked up all the time, so it is worked out once
+	r.forts = all(r)
+	r.snags = r.breaks.map(func(b): return [b.p, b.o, 49.0, Data.WORKS.detour]) + (r.forts.filter(func(f): return r.men(f.units) >= 50).map(func(f): return [f.p, f.o, F("grip") * F("grip"), F("slow")]))
+
+# ---------- what it is worth ----------
+
+static func strength(r: Realm, f: Dictionary) -> float: return r.power(f.units) * (1.0 + 1.6 * Siege.WORTH[f.grade] * (1.0 - 0.8 * f.hole))
+
+static func bread(r: Realm, f: Dictionary) -> float: return f.cargo.get("food", 0.0) / maxf(1.0, r.men(f.units)) # days
+
+static func hope(r: Realm, f: Dictionary, units: Array) -> float: # 0: they give up at once
+	var x: float = 0.55 + 0.14 * Siege.WORTH[f.grade] - 0.45 * f.hole
+	var b := bread(r, f)
+	if b < 20.0: x -= 0.4 * (1.0 - b / 20.0)
+	for p in r.parties + [r.me]: if p.kind in ["army", "me"] and r.allied(p.o, f.o) and p.has("p") and p.p.distance_to(f.p) < 80.0 and r.men(p.units) > 800:
+		x += 0.2
+		break
+	return clampf(x - clampf(0.10 * log(maxf(1.0, r.power(units)) / maxf(1.0, strength(r, f))), -0.15, 0.3), 0.0, 1.0)
+
+static func land(r: Realm, f: Dictionary) -> Array: # places it can hold: villages and small open towns of the enemy
+	var l := []
+	if r.men(f.units) < 50: return l
+	for i in r.towns.size():
+		if r.pos[i].distance_squared_to(f.p) > F("land") * F("land") or not r.hostile(r.towns[i].o, f.o): continue
+		if r.small[i] == 1 or int(r.map.towns[i].w) <= 2 and Siege.walls(r, i) == 0: l.append(i)
+	return l
+
+static func held(r: Realm, i: int, o: String) -> bool: # does somebody of his side hold this place without owning it?
+	return r.towns[i].has("occ") and r.allied(r.towns[i].occ, o)
+
+static func haven(r: Realm, p: Vector2, o: String, km := 60.0) -> Dictionary: return near(r, p, km, func(f): return r.allied(f.o, o))
+
+# ---------- from day to day ----------
+
+static func daily(r: Realm) -> void:
+	for t in r.towns: t.erase("occ")
+	for f in all(r):
+		var i := r.nearest_town(f.p)
+		if f.boss != 0 and not r.campaigning(f.o): # their war is over
+			leave(r, f)
+			continue
+		if not r.hostile(r.towns[i].o, f.o) and not r.allied(r.towns[i].o, f.o) or r.men(f.units) < 10: # peace has come: it stands on foreign ground
+			leave(r, f, "The peace gives back the land around %s. Its garrison marches home." % f.n)
+			continue
+		f.erase("gold")
+		f.rest = 1e12
+		var by := besieger(r, f)
+		var l := land(r, f)
+		for q in l: r.towns[q].occ = f.o
+		var men_ := r.men(f.units)
+		f.cargo.food = maxf(0.0, f.cargo.get("food", 0.0) - men_)
+		if by.is_empty():
+			f.erase("sg")
+			f.erase("load")
+			f.hole = maxf(0.0, f.hole - 0.03)
+			f.cargo.food = minf(f.cargo.food + l.size() * F("village"), maxf(f.cargo.food, men_ * F("full"))) # the villages feed it
+			if f.boss != 0:
+				f.cargo.food = maxf(f.cargo.food, men_ * F("bread")) # their wagons are not counted one by one
+				for u in f.units: u.men = mini(maxi(int(f.full), int(u.men)), int(u.men) + 1)
+			else: r.me.gold += l.size() * F("tax")
+			sally(r, f)
+		else: siege(r, f, by)
+		if f.get("gone", false): continue
+		if f.cargo.food <= 0.0:
+			for u in f.units: u.men = maxi(1, int(u.men * 0.96))
+		if f.boss == 0 and bread(r, f) < 5.0 and not f.get("told", false):
+			f.told = true
+			Staff.file(r, "fort%d" % f.id, "%s is short of bread" % f.n, "Bread for %d days. %s" % [int(bread(r, f)), "The enemy lies before it." if not by.is_empty() else "Your quartermaster can send wagons, or you bring some."], [], true)
+		elif bread(r, f) > 9.0: f.erase("told")
+	for p in r.parties.duplicate(): if p.kind == "army": think(r, p)
+	gather(r)
+
+static func besieger(r: Realm, f: Dictionary) -> Dictionary:
+	var by := {}
+	for p in r.parties: if p.kind == "army" and not p.get("gone", false) and r.hostile(p.o, f.o) and p.path.is_empty() and p.p.distance_to(f.p) < 8.0 and (by.is_empty() or p.units.size() > by.units.size()): by = p
+	if r.hostile(r.me.o, f.o) and f.get("sg", {}).get("by", -1) == 0 and r.me.p.distance_to(f.p) < 8.0: by = r.me
+	if not by.is_empty() and (not f.has("sg") or f.sg.by != by.id and by.kind != "me"):
+		f.sg = {"by": 0 if by.kind == "me" else by.id, "since": r.day}
+		if f.boss == 0: Staff.file(r, "fort%d" % f.id, "%s is under siege" % f.n, "%s lies before it. %d men hold it, with bread for %d days." % [by.n, r.men(f.units), int(bread(r, f))], [], true)
+	return by
+
+static func siege(r: Realm, f: Dictionary, by: Dictionary) -> void: # one day of it
+	var d: float = r.day - f.sg.since
+	if d > 3.0: f.hole = minf(1.0, f.hole + (0.01 + 0.03 * Siege.guns(by.units)) / Siege.WORTH[f.grade])
+	if by.kind == "me":
+		if f.hole >= 0.5 and not f.sg.get("told", false):
+			f.sg.told = true
+			Staff.file(r, "breach", "The palisade is open", "Our guns have made a gap in %s. The men could go in now." % f.n, [], true)
+		return
+	if hope(r, f, by.units) < 0.3 and randf() < 0.2: return fall(r, f, by, false)
+	if d > 4.0 and r.power(by.units) > strength(r, f) * 1.4 and randf() < 0.05 + 0.2 * f.hole:
+		var won: bool = r.power(by.units) * randf_range(0.7, 1.2) > strength(r, f)
+		r.cut(by, 0.03 if won else 0.07)
+		for u in f.units: u.men = int(u.men * (0.4 if won else 0.75))
+		if won: fall(r, f, by, true)
+		elif f.boss == 0: r.say("%s throws back an assault." % f.n, true)
+	elif d > 40.0:
+		by.skip_fort = r.day + 60.0 # it leads nowhere
+		by.goal = -1
+
+static func fall(r: Realm, f: Dictionary, by: Dictionary, stormed: bool) -> void: # the winner blows it up or moves in
+	f.gone = true
+	r.say("%s %s %s." % [f.n, "is stormed by" if stormed else "surrenders to", by.n], f.boss == 0)
+	if f.boss == 0: Staff.file(r, "fort%d" % f.id, "%s is lost" % f.n, "%s %s. The land around it is theirs again." % [by.n, "stormed it" if stormed else "starved it out"], [], true)
+	for u in f.units: if not u.get("det", false): r.used.erase(u.n)
+	by.goal = -1
+
+static func leave(r: Realm, f: Dictionary, t := "") -> void: # the garrison comes back
+	if f.boss == 0:
+		Stores.unload(r, {"food": 0.0, "shot": f.cargo.get("shot", 0.0), "ball": f.cargo.get("ball", 0.0), "muskets": f.cargo.get("muskets", 0), "horses": f.cargo.get("horses", 0), "guns": f.cargo.get("guns", {})})
+		Stores.free_guard(r, f)
+		if t != "": Staff.file(r, "fort%d" % f.id, "We leave %s" % f.n, t)
+	f.gone = true
+	gather(r)
+
+static func sally(r: Realm, f: Dictionary) -> void: # wagons of the enemy that pass too close
+	for q in r.parties:
+		if not q.kind in ["convoy", "trader"] or q.get("gone", false) or q.get("sail", false) or not r.hostile(q.o, f.o) or q.p.distance_to(f.p) > F("sally"): continue
+		if r.men(f.units) < 80 or r.power(f.units) < r.power(q.units) * 1.3 or randf() > F("catch"): continue
+		q.gone = true
+		if q.kind == "trader": Trade.robbed(r, q, f)
+		else:
+			var had: Dictionary = q.cargo.duplicate(true)
+			Stores.lost(r, q, f)
+			f.erase("load")
+			Stores.add(f.cargo, had)
+		if f.boss == 0: r.say("The garrison of %s has taken enemy wagons." % f.n)
+
+# ---------- armies of the computer ----------
+
+static func think(r: Realm, p: Dictionary) -> void:
+	if not r.campaigning(p.o) or p.get("sail", false) or p.get("gone", false) or not p.path.is_empty() or p.units.size() < 8 or p.get("heal", false): return
+	if randf() > F("habit") or not near(r, p.p, F("apart") * 1.5).is_empty() or all(r).filter(func(f): return f.boss != 0 and r.allied(f.o, p.o)).size() >= F("theirs"): return
+	var i := r.nearest_town(p.p)
+	if not r.hostile(r.born[i], p.o) and not r.hostile(r.towns[i].o, p.o): return # only in the land of the enemy
+	if r.men(p.units) < 2500: return
+	var at_: Vector2 = p.p + Vector2.from_angle(randf() * TAU) * 7.0
+	if not r.dry(at_) or r.pos[r.nearest_town(at_)].distance_to(at_) < 5.0: return
+	var f := raise(r, p, at_)
+	if not f.is_empty(): r.say("%s builds a fort near %s to hold the country and the road." % [p.n, r.map.towns[r.nearest_town(at_)].n], r.me.p.distance_to(at_) < 150.0)
+
+static func lure(r: Realm, p: Dictionary) -> bool: # does an enemy fort stand in his way? Then he sits down before it
+	if p.get("skip_fort", 0.0) > r.day or r.forts.is_empty(): return false
+	var f := near(r, p.p, 40.0, func(q): return r.hostile(q.o, p.o) and r.power(p.units) > strength(r, q) * 1.5)
+	if f.is_empty() or not War.at_leisure(r, p): return false
+	if f.p.distance_to(p.p) > 5.0:
+		if p.path.is_empty() or p.path[-1].distance_to(f.p) > 5.0: return r.send(p, f.p)
+	else: p.path = PackedVector2Array()
+	return true
+
+# ---------- the player before one of theirs ----------
+
+static func demand(r: Realm, f: Dictionary) -> Array: # [yes, words]
+	f.asked = r.day
+	if hope(r, f, r.me.units) - 0.008 * Staff.level(r, "polit") > 0.26: return [false, "\"We have walls and powder. Good day.\""]
+	var n := r.men(f.units)
+	Crown.catch_(r, f.o, n)
+	r.me.renown += 1.0
+	f.units = []
+	return [true, "They march out and lay down their arms: %d men." % n]
+
+static func storm(r: Realm, f: Dictionary) -> Dictionary: # his officers lead
+	var a := r.power(r.me.units) * randf_range(0.8, 1.2)
+	var b := strength(r, f) * randf_range(0.85, 1.15)
+	var hard := clampf(b / maxf(1.0, a), 0.1, 1.6)
+	var out := []
+	for u in r.me.units:
+		var foot: bool = Data.T[u.k].k == "inf"
+		out.append({"lost": int(u.men * clampf((0.02 + 0.24 * hard) * randf_range(0.5, 1.5) * (1.0 if foot else 0.1), 0.0, 0.8)), "kills": int(r.men(f.units) * 0.5 * float(u.men) / maxf(1.0, r.men(r.me.units))) if foot else 0, "out": not foot})
+	return finish(r, f, {"won": a >= b, "mine": out, "theirs": 0.8 if a >= b else 0.3})
+
+static func finish(r: Realm, f: Dictionary, rep: Dictionary) -> Dictionary: # after a storm
+	var note := r.after(f, rep)
+	if note.won:
+		f.gone = true
+		note.fort = f
+	else: f.rest = 1e12
+	gather(r)
+	return note
+
+static func move_in(r: Realm, f: Dictionary) -> void: # his men hold it from now on
+	var g := raise(r, r.me, f.p)
+	if g.is_empty(): return
+	g.n = f.n
+	g.grade = f.grade
+	g.hole = f.hole
+	g.cargo.food += f.cargo.get("food", 0.0) * 0.5
+	r.led()

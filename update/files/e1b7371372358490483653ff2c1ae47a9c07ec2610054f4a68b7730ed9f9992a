@@ -1,0 +1,85 @@
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+#define FORT_LEAD -1.5
+uniform float fine_patch = 0.0;
+#include "ground.gdshaderinc"
+#include "turf.gdshaderinc"
+#include "veil.gdshaderinc"
+uniform sampler2D farm : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D clouds : source_color, repeat_enable, filter_linear_mipmap;
+varying vec2 at;
+float bed(vec2 p) { return land(p) - (fine_patch < 0.5 && field_dig.w > 0.0 ? dug(p).x : 0.0); } // the wide mesh leaves the field works to their own fine pieces
+void vertex() {
+	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	VERTEX.y += bed(at);
+	float e = fine_patch > 0.5 && field_dig.w > 0.0 ? 0.35 : 1.0;
+	NORMAL = normalize(vec3(bed(at - vec2(e, 0)) - bed(at + vec2(e, 0)), 2.0 * e, bed(at - vec2(0, e)) - bed(at + vec2(0, e))));
+}
+void fragment() {
+	float bare_ = field_dig.w > 0.0 ? dug(at).y : 0.0;
+	if (fine_patch < 0.5 && bare_ > 0.6) discard;
+	if (field_wall.x > 0.0 && fine_patch < 0.5) { vec2 in_patch = abs(at - field_patch.xy) - field_patch.zw + 14.0; if (max(in_patch.x, in_patch.y) < 0.0) discard; }
+	vec3 l = lay(at);
+	vec2 turned = vec2(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8);
+	float far = smoothstep(60.0, 500.0, length(VERTEX));
+	vec3 t = mix(texture(tile, at / 38.0).rgb, texture(tile, turned / 173.0).rgb, 0.35 + 0.35 * far);
+	vec3 big = mix(texture(green, at / 610.0).rgb, texture(dry, at / 480.0).rgb, l.y);
+	vec3 col = (sqrt(t * big) * 0.50 + t * 0.22) * vec3(0.86, 0.98, 0.80); // the wide colours of the land over the close picture of the turf
+	vec3 field = crop(at);
+	float inside = smoothstep(0.0, 3.0, field.y) * (1.0 - l.z);
+	float rows = 0.5 + 0.5 * sin(field.z * 7.4), close = 1.0 - smoothstep(40.0, 190.0, length(VERTEX));
+	float fresh = texture(tile, at / 9.7).g * 4.0;
+	if (field.x == 1.0) col = mix(col, vec3(0.215, 0.180, 0.082) * (0.45 + 0.42 * fresh + 1.2 * texture(dry, at / 150.0).g) * (1.0 - 0.38 * rows * close), inside * 0.86);
+	else if (field.x == 2.0) col = mix(col, (texture(worn, at / 14.0).rgb * vec3(0.30, 0.235, 0.17) + 0.012) * (0.55 + 1.5 * texture(dry, at / 130.0).g + 0.3 * fresh) * (1.0 - 0.55 * rows * close), inside * 0.88);
+	else if (field.x == 3.0) col = mix(col, vec3(0.250, 0.200, 0.080) * (0.50 + 0.34 * fresh + 1.1 * texture(green, at / 140.0).g) * (1.0 - 0.25 * rows * close), inside * 0.90);
+	else if (field.x == 4.0) col = mix(col, texture(farm, at / 90.0).rgb * vec3(0.92, 1.0, 0.8), inside * 0.75);
+	if (field.x > 0.0) col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 1.6, abs(field.y - 1.2))); // the ditch round it
+	float out_ = length(at);
+	if (out_ > 900.0) { // the country beyond is farmed too
+		vec2 q = vec2(at.x * 0.93 - at.y * 0.36, at.x * 0.36 + at.y * 0.93) / vec2(118.0, 74.0) + 0.35 * vec2(sin(at.y * 0.006), sin(at.x * 0.005));
+		vec2 c_ = floor(q), f_ = abs(fract(q) - 0.5);
+		float h_ = fract(sin(dot(c_, vec2(127.1, 311.7))) * 43758.5), hedge = smoothstep(0.462, 0.485, max(f_.x, f_.y));
+		vec3 tint = h_ < 0.22 ? vec3(0.21, 0.165, 0.08) : h_ < 0.36 ? vec3(0.095, 0.075, 0.05) : h_ < 0.6 ? vec3(0.075, 0.105, 0.035) : col;
+		float k_ = smoothstep(900.0, 1150.0, out_) * (1.0 - l.z);
+		col = mix(col, tint * (0.8 + 0.25 * fresh), 0.55 * k_);
+		col = mix(col, vec3(0.028, 0.040, 0.018), hedge * k_ * 0.8);
+	}
+	col = mix(col, texture(worn, turned / 21.0).rgb * 0.42, l.x * 0.82);
+	col = mix(col, vec3(0.075, 0.018, 0.012), 0.45 * smoothstep(0.1, 0.9, textureLod(wear, at / 2048.0 + 0.5, 0.0).g) * (0.4 + 0.6 * smoothstep(0.5, 1.4, fresh)));
+	col = mix(col, texture(litter, at / 23.0).rgb * 0.9 + t * 0.15, l.z * 0.85);
+	float fine = texture(tile, at / 5.3).g * 5.0;
+	col *= mix(clamp(0.45 + fine, 0.55, 1.5), 1.0, smoothstep(15.0, 90.0, length(VERTEX)));
+	col = mix(col, vec3(dot(col, vec3(0.6, 0.5, 0.2))) * vec3(1.35, 1.12, 0.68), field_look.y * 0.8 * (1.0 - l.z));
+	if (field_look.x > 0.0) { // snow lies thick in the open, thin under trees and on trodden earth
+		float lies = smoothstep(1.0 - field_look.x, 1.35 - field_look.x, 0.30 + fine * 0.16 + texture(dry, at / 95.0).g * 1.3 + 0.35 * field_look.x - l.z * 0.45 - l.x * 0.35);
+		col = mix(col, vec3(0.50, 0.53, 0.58) * (0.86 + 0.05 * fine), lies * 0.93);
+	}
+	if (bare_ > 0.9) { // earth that has just been dug
+		float clod = texture(worn, at / 3.1).g * 3.2, turf = smoothstep(0.35, 0.8, texture(dry, at / 9.0).g * 2.2);
+		vec3 soil = mix(vec3(0.125, 0.080, 0.042), vec3(0.070, 0.082, 0.030), 0.45 * turf) * (0.55 + 0.6 * clod);
+		soil *= mix(1.0, 0.5, smoothstep(0.1, 1.2, -dug(at).x)) * mix(1.0, 1.18, smoothstep(0.5, 2.0, dug(at).x));
+		col = mix(col, soil, smoothstep(0.9, 1.7, bare_) * (1.0 - 0.7 * smoothstep(0.3, 0.9, field_look.x)));
+	}
+	float pool = 0.0;
+	if (field_look.z > 0.0) { // wet ground is darker, and water stands where it is low and trodden
+		float low = texture(dry, at / 57.0).g * 1.6 + texture(green, turned / 23.0).g * 1.2;
+		float churned = smoothstep(0.05, 0.7, textureLod(wear, at / 2048.0 + 0.5, 0.0).r) + l.x * 0.5;
+		col = mix(col, vec3(0.060, 0.045, 0.030) * (0.7 + 0.3 * fine), clamp(churned, 0.0, 1.0) * field_look.z * 0.8);
+		col *= 1.0 - 0.34 * field_look.z;
+		pool = smoothstep(0.60, 0.68, low + 0.22 * churned + 0.10 * field_look.z) * field_look.z * (1.0 - l.z);
+		col = mix(col, vec3(0.20, 0.225, 0.25) * (0.75 + 0.25 * (1.0 - abs(normalize(VIEW).y))), pool * 0.75);
+	}
+	float shade = texture(clouds, at / vec2(2600.0, 1500.0) + vec2(TIME * 0.0012, 0.0)).a; // clouds pass over
+	ALBEDO = veil(col * (1.0 - 0.34 * shade), at);
+	// the unevenness of the turf catches the light
+	float rough = 1.0 - smoothstep(60.0, 420.0, length(VERTEX));
+	if (rough > 0.0) {
+		float e = 0.10, s0 = texture(tile, at / 5.3).g, sm = texture(tile, turned / 31.0).g;
+		vec2 g = vec2(s0 - texture(tile, (at + vec2(e, 0.0)) / 5.3).g, s0 - texture(tile, (at + vec2(0.0, e)) / 5.3).g) * 2.6 * (1.0 - smoothstep(12.0, 70.0, length(VERTEX)));
+		vec2 t2 = vec2(turned.x + 0.8, turned.y + 0.6), t3 = vec2(turned.x - 0.6, turned.y + 0.8);
+		g += vec2(sm - texture(tile, t2 / 31.0).g, sm - texture(tile, t3 / 31.0).g) * 3.2;
+		if (field.x > 0.0 && field.x < 3.5) g += cos(field.z * 7.4) * 0.22 * inside * close * vec2(1.0, 0.3);
+		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(g.x, 0.0, g.y, 0.0)).xyz * rough * (1.0 - pool));
+	}
+	ROUGHNESS = 1.0;
+}
