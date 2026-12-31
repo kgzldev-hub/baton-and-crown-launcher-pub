@@ -1,0 +1,93 @@
+class_name Relief
+extends RefCounted
+# A fresh regiment takes the place of a tired one in the line (v0.065). It comes up close behind, every man of it before the gap between
+# two files; then the tired men turn and go back through while the fresh ones step forward. Nobody pushes anybody on the way (Battalion.passing).
+# The player orders it, and generals of both sides do it too. State: Battle.reliefs, a list of {out, in, phase, t}. Only static functions.
+# Numbers: Data.RELIEF, all ours
+
+static func busy(b: Battle, u: Battalion) -> bool: return b.reliefs.any(func(q): return q.out == u or q.in == u)
+
+static func rested(b: Battle, u: Battalion, by: Battalion) -> bool: # can this one take over?
+	if u == by or u.side != by.side or u.ally != by.ally or u.d.k != "inf" or not u.alive() or u.posted or busy(b, u): return false
+	if u.d.get("light", false) and not by.d.get("light", false) or u.tired > Data.RELIEF.fresh or not u.fighting.is_empty() or u.shaky(): return false
+	if u.men < by.men * 0.7 and u.men < u.n0 * 0.6 or u.mor < Data.SHAKEN + 2.0: return false
+	return b.now - maxf(u.last.small, u.last.gun) > 4.0 or by.tired > u.tired * 2.0 + 1500.0
+
+static func partner(b: Battle, by: Battalion, far := 0.0, own := false) -> Battalion: # the nearest rested regiment behind him. own: only of his corps
+	var best: Battalion = null
+	var bd: float = far if far > 0.0 else Data.RELIEF.far
+	for u in b.units:
+		if own and u.corps != by.corps or not rested(b, u, by): continue
+		var way := u.pos2() - by.pos2()
+		var l := way.length() + (0.0 if way.dot(by.fwd()) < 6.0 else 90.0) # rather one from behind than one beside him who has his own piece of the line
+		if u.d.get("light", false) != by.d.get("light", false): l += 80.0
+		var e := b.nearest(u)
+		if e != null and u.gap_to(e) < u.reach(): continue # he is needed where he is
+		if l < bd:
+			bd = l
+			best = u
+	return best
+
+static func can_leave(u: Battalion) -> bool: return u.alive() and u.state == "ready" and u.d.k == "inf" and u.fighting.is_empty() and u.form != "square" and not u.busy_forming()
+
+static func begin(b: Battle, by: Battalion, u: Battalion) -> void: # u goes and takes over from by
+	b.reliefs.append({"out": by, "in": u, "phase": 0, "t": b.now, "told": [by.told_at, u.told_at], "at": by.pos2(), "yaw": by.rotation.y})
+	by.woken = b.now
+	come_up(b.reliefs[-1])
+
+static func come_up(q: Dictionary) -> void:
+	var by: Battalion = q.out
+	var u: Battalion = q.in
+	var ahead := Vector2(sin(q.yaw), cos(q.yaw))
+	var side := Vector2(ahead.y, -ahead.x)
+	q.wait = q.at - ahead * (by.depth(by.form) + Data.RELIEF.close) + side * u.gap(u.form) * 0.5
+	u.passing = by # first, so that he may come right up to them
+	by.passing = u
+	u.go(q.wait, q.yaw, 0.0, u.pos2().distance_to(q.wait) > 70.0)
+
+static func stop(b: Battle, q: Dictionary) -> void:
+	for u in [q.out, q.in]: if is_instance_valid(u): u.passing = null
+	b.reliefs.erase(q)
+
+static func tick(b: Battle, dt: float) -> void:
+	for q in b.reliefs.duplicate():
+		var by: Battalion = q.out
+		var u: Battalion = q.in
+		var ahead := Vector2(sin(q.yaw), cos(q.yaw))
+		if not by.alive() or not u.alive() or by.state != "ready" or u.state != "ready" or not u.fighting.is_empty() or not by.fighting.is_empty() or by.form == "square" or u.form == "square" or by.told_at != q.told[0] or u.told_at != q.told[1] or b.now - q.t > 120.0:
+			stop(b, q) # something came between
+			continue
+		match q.phase:
+			0:
+				if by.pos2().distance_to(q.at) > 4.0: # they were moved meanwhile
+					q.at = by.pos2()
+					q.yaw = by.rotation.y
+					come_up(q)
+				elif u.order == "none" and u.men_mid().distance_to(q.wait - ahead * u.depth(u.form) * 0.5) < 3.5 and not u.busy_forming():
+					q.phase = 1
+					q.t1 = b.now
+					var slot := by.slot # they change places in the plan of their corps too
+					var role := by.role
+					by.slot = u.slot
+					by.role = u.role if u.role != "front" or role == "front" else "back"
+					u.slot = slot
+					u.role = role
+					by.go(q.at - ahead * Data.RELIEF.back, q.yaw)
+					u.go(q.at + Vector2(ahead.y, -ahead.x) * u.gap(u.form) * 0.5, q.yaw)
+					by.order = "none"
+					if by.side == 0 and not by.ally: b.say("%s takes over from %s" % [u.title, by.title], true)
+					b.set_meta("relieved", b.get_meta("relieved", 0) + 1)
+			1:
+				if b.now - q.t1 > 4.0 and (by.men_mid() - u.men_mid()).dot(ahead) < -Data.RELIEF.back * 0.6 or b.now - q.t1 > 45.0:
+					by.running = false
+					by.set_meta("rests", b.now)
+					stop(b, q)
+	if b.now < b.relief_next or b.practice: return
+	b.relief_next = b.now + Data.RELIEF.look
+	for by in b.units: # generals see to it by themselves
+		if by.d.k != "inf" or by.tired < (Data.RELIEF.tired if by.men > by.n0 * 0.75 else Data.RELIEF.thin) or not can_leave(by) or busy(b, by): continue
+		if not (by.side in b.ai_sides or by.ally or General.leads(b, by)) or by.order != "none": continue
+		var e := b.nearest(by)
+		if e == null or by.gap_to(e) > by.reach() * 1.2 or by.gap_to(e) < 35.0 or e.charge or by.threat() != null: continue # nobody turns his back on a charge
+		var u := partner(b, by, Data.RELIEF.far * 0.75, b.corps.size() > 0 and by.corps >= 0)
+		if u != null: begin(b, by, u)

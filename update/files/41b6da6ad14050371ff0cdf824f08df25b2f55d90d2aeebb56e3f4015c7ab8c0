@@ -1,0 +1,259 @@
+class_name Aid
+# Troops who come up while the battle is already going on: friends of the player, brigades of his own that were on the road, and helpers of the enemy.
+# They come from where they really stand on the map and as late as the road is long. Only static functions; the list is Battle.aid.
+# One entry: id, side, n (the army), who (its general), nat, men, units, at (when they come), way (from where, seen from the middle of the field),
+# own (the player's own men), kin (of his country), above (1 he outranks the general, -1 the other way), like, state: coming, here (on the field, not with him yet), with, no
+
+const THERE := 3.0        # kilometres: who stands so near is there from the start
+const KM := 40.0          # seconds of battle for a kilometre of road at an ordinary pace
+const RIDE := 9.0         # metres a second, the messenger
+const DUST := 950.0       # metres: a marching column raises dust that is seen from so far
+const HOLD := 240.0       # so long a battle waits for troops who are nearly there, and no longer
+
+static func way(from: Vector2, foe: Vector2, who: Vector2, face: float) -> Vector2: # a direction on the map as a direction on the field, where the enemy is ahead
+	var ahead := foe - from if foe.distance_to(from) > 0.5 else Vector2(sin(face), cos(face))
+	var d := who - from
+	if d.length() < 0.1: d = -ahead
+	return d.normalized().rotated(Vector2(0, 1).angle() - ahead.angle())
+
+static func level(p: Dictionary, name_: String) -> int: # the rank of a general of the map, on the player's own ladder
+	if name_.begins_with("Archduke") or p.n in ["The Imperial Guard"]: return 5
+	var k: int = p.units.size()
+	return maxi(3 if People.KNOWN.has(name_) else 0, 1 if k <= 6 else 2 if k <= 12 else 3 if k <= 20 else 4)
+
+static func call_up(r: Realm, foe: Dictionary, friends: Array, others: Array) -> Array: # who will come to this battle, and when. Those who are there already are left out
+	var out := []
+	for side in 2:
+		for p in friends if side == 0 else others:
+			var km: float = p.p.distance_to(r.me.p if side == 0 else foe.p)
+			if km < THERE: continue
+			var g := People.general(r, p)
+			var late := (km - THERE * 0.5) * KM * 28.0 / clampf(r.pace(p), 14.0, 60.0) * randf_range(0.85, 1.3)
+			if randf() < 0.15: late *= 1.6 # the wrong road, a broken bridge, a cautious man
+			var e := {"id": p.id, "side": side, "n": p.n, "who": g.n, "nat": r.nation(p.o), "men": r.men(p.units), "units": p.units, "at": maxf(25.0, late), "way": way(r.me.p, foe.p, p.p, r.me.get("face", 0.0)), "own": false,
+				"kin": side == 0 and p.o == r.me.o, "above": signi(r.rank() - level(p, g.n)), "like": g.like, "state": "coming"}
+			if randf() < 0.06 + 0.006 * km + (0.12 if side == 0 and g.like < -20.0 else 0.0): e.state = "no"
+			out.append(e)
+	var on_road := {} # his own brigades that had been sent out
+	for u in r.me.units:
+		if not u.has("road"): continue
+		var q: Array = u.road
+		if r.day - q[2] < 0.3 and q[1].distance_to(r.me.p) >= THERE:
+			if not on_road.has(q[0]): on_road[q[0]] = {"id": -1 - on_road.size(), "side": 0, "n": q[0], "who": "", "nat": r.nation(r.me.o), "men": 0, "units": [], "at": maxf(20.0, (q[1].distance_to(r.me.p) - THERE * 0.5) * KM * 0.9 * randf_range(0.85, 1.2)), "way": way(r.me.p, foe.p, q[1], 0.0), "own": true, "kin": true, "above": 1, "like": 50.0, "state": "coming"}
+			on_road[q[0]].units.append(u)
+			on_road[q[0]].men += int(u.men)
+		u.erase("road")
+	return out + on_road.values()
+
+static func where(w: Vector2) -> String: # for the player, who looks ahead. x to the left is positive
+	if w.y > 0.75: return "from behind the enemy"
+	if w.y < -0.75: return "from behind us"
+	return ("from the left" if w.x > 0.0 else "from the right") + (" front" if w.y > 0.35 else " rear" if w.y < -0.35 else "")
+
+static func minutes(t: float) -> String:
+	return "in a moment" if t < 45.0 else "in about a minute" if t < 90.0 else "in about %d minutes" % roundi(t / 60.0)
+
+static func rough(t: float) -> String: # counts down, but nobody knows it to the second
+	return "a moment" if t < 15.0 else "%d s" % (ceili(t / 10.0) * 10) if t < 60.0 else "%d:%02d" % [ceili(t / 10.0) * 10 / 60, ceili(t / 10.0) * 10 % 60]
+
+static func known(b: Battle, e: Dictionary) -> bool: # can his side know of this help for the enemy?
+	if e.state == "coming":
+		if e.has("dust"): return true
+		if b.now < e.at - 70.0: return false
+		var at := rim(b, e.way)
+		if not b.units.any(func(u): return u.side == 0 and u.alive() and u.centre().distance_to(at) < DUST): return false
+		e.dust = true
+		b.say("Dust on the road %s: more of the enemy are coming" % where(e.way), false)
+		return true
+	return e.state == "here" and (e.has("saw") and b.now < e.saw_at + 12.0 or e.has("dust") and not e.has("saw") and b.now < e.came + 12.0)
+
+static func rim(b: Battle, w: Vector2, k := 0.90) -> Vector2: # where the road comes onto the field
+	return w * minf(b.edge * 0.98 / maxf(0.001, absf(w.x)), b.edge * k / maxf(0.001, absf(w.y)))
+
+static func title(e: Dictionary) -> String:
+	return e.n if e.who == "" or String(e.n).begins_with(e.who) else "%s with %s" % [e.who, String(e.n).replace("The ", "the ")]
+
+static func tick(b: Battle, _dt: float) -> void:
+	for e in b.aid:
+		match e.state:
+			"coming", "no":
+				if e.side == 0 and not e.has("rode"): # his messenger rides ahead
+					var from := rim(b, e.way)
+					var ride := minf(from.distance_to(home(b)) / RIDE, maxf(12.0, e.at * 0.5))
+					if b.now > maxf(3.0, minf(e.at * 0.35, e.at - ride - 40.0)):
+						e.rode = true
+						from = home(b) + (from - home(b)).limit_length(ride * 11.0)
+						if not Ntw.off: b.add_child(Courier.new().ride(b, e.nat, from, ride))
+						b.later(b.now + ride, func(): word(b, e))
+				if e.state == "coming" and b.now >= e.at: come(b, e)
+			"here":
+				if e.side == 1:
+					spotted(b, e)
+					if b.now > e.came + 200.0 and index(b, e) >= 0: b.corps[index(b, e)].hurry = false
+				elif b.now > e.get("look", 0.0):
+					e.look = b.now + 2.0
+					meet(b, e)
+
+static func home(b: Battle) -> Vector2: # where the messenger finds the player
+	for s in b.suites: if s.side == 0 and not s.gone and (s.corps < 0 or s.chief.get("player", false)): return s.at()
+	var own := b.units.filter(func(u): return u.side == 0 and u.alive() and not u.ally)
+	return General.middle(own) if not own.is_empty() else Vector2(0, -260)
+
+static func word(b: Battle, e: Dictionary) -> void:
+	e.told = true
+	if e.state == "no": b.say("A rider from %s: he cannot come in time" % (e.who if e.who != "" else e.n), false)
+	elif e.state == "coming": b.say("%s is coming to your aid %s" % [title(e), where(e.way)] if not e.own else "Your %s is on its way, %s" % [e.n, where(e.way)], true) # how many and when: the panel beside the small map
+
+static func come(b: Battle, e: Dictionary) -> void: # they march onto the field in order
+	e.state = "here"
+	e.came = b.now
+	var m := LineUp.muster(e.units)
+	var l := LineUp.lines(m.items, m.brigs, m.corps)
+	var mid := Vector2.ZERO
+	for q in l: mid += Vector2(q.x, -200.0 * q.z) / l.size()
+	var goal := post(b, e)
+	var from := rim(b, e.way)
+	var yaw := atan2((goal - from).x, (goal - from).y)
+	var own := []
+	for q in l:
+		var u := b.put(e.side, q.u.u, Vector2(0, -b.edge), q.role)
+		u.ally = e.side == 0 and not e.own
+		u.set_meta("aid", e.id)
+		u.set_meta("band", "h%d-%d" % [e.id, q.u.b])
+		u.officer = Data.NATION[nat(e)].men.pick_random()
+		u.title = u.roster.get("n", u.d.n)
+		u.mat.set_shader_parameter("face", Data.face(u.key, u.title))
+		u.seen = not b.fog
+		var spot := from + (Vector2(q.x, -200.0 * q.z) - mid).rotated(-yaw)
+		var g := {"u": u, "at": spot, "yaw": yaw, "w": u.width, "form": u.form}
+		for tries in 8: # nobody appears on top of others
+			Placing.set_down(b, g)
+			if not b.units.any(func(o): return o != u and o.state != "gone" and Placing.clash(u, o)): break
+			g.at -= Vector2(sin(yaw), cos(yaw)) * 45.0
+		if u.d.k != "art":
+			u.running = true
+		own.append(u)
+	var chief := {"n": e.who if e.who != "" else "The senior colonel", "spared": true}
+	General.add(b, e.side, e.n, nat(e), chief, own)
+	var k := b.corps.size() - 1
+	e.k = k
+	b.corps[k].aid = e
+	b.corps[k].hurry = true
+	if not Ntw.off and e.who != "": b.seat(e.side, k, nat(e), chief, own)
+	if e.side == 0:
+		b.corps[k].next = 1e9 # until he has reached the player he only marches
+		General.give(b, k, "hold", goal, yaw)
+		b.corps[k].path = [] # straight to his friends, not by bounds
+		b.corps[k].post = goal
+		b.say("%s, %s" % ["Your %s is here" % e.n if e.own else "%s arrives" % title(e), where(e.way)], true)
+	for q in b.stay: q[0] = 0.0
+	b.quiet_t = 0.0
+	b.quiet_men = 0
+
+static func nat(e: Dictionary) -> String: return e.nat if Data.NATION.has(e.nat) else "fr"
+
+static func post(b: Battle, e: Dictionary) -> Vector2: # where they want to go first: beside the friends who stand on their side of the field
+	var own := b.units.filter(func(u): return u.side == e.side and u.alive() and u.get_meta("aid", 0) != e.id)
+	if own.is_empty(): return rim(b, e.way) * 0.4
+	own.sort_custom(func(p, q): return p.centre().dot(e.way) > q.centre().dot(e.way))
+	var near: Vector2 = own[0].centre()
+	var back := Vector2(0, -1.0 if e.side == 0 else 1.0)
+	return near + e.way * 60.0 + back * 70.0
+
+static func spotted(b: Battle, e: Dictionary) -> void: # the enemy sends no word. One sees them, or one does not
+	if e.has("saw"): return
+	for u in b.units: if u.get_meta("aid", 0) == e.id and u.side == 1 and u.seen:
+		e.saw = true
+		e.saw_at = b.now
+		b.say("Fresh enemy troops %s!" % where(u.centre().normalized()), false)
+		return
+
+static func meet(b: Battle, e: Dictionary) -> void: # has he reached the player?
+	var k := index(b, e)
+	if k < 0 or b.corps[k].fallen: return
+	var own := General.of(b, k)
+	if own.is_empty(): return
+	var at := General.middle(own)
+	var near := 1e9
+	for u in b.units: if u.side == 0 and u.alive() and u.get_meta("aid", 0) != e.id: near = minf(near, u.centre().distance_to(at))
+	var hot: bool = b.corps[k].phase == "fight" or own.any(func(u): return not u.fighting.is_empty())
+	if near > 210.0 and not hot and b.now - e.came < 300.0: return
+	e.state = "with"
+	for u in own:
+		if u.fighting.is_empty(): u.running = false
+	b.corps[k].next = b.now + 1.0
+	b.corps[k].hurry = false
+	if e.own:
+		join(b, k)
+		b.say("Your %s is with you again" % e.n, true)
+	elif not e.kin: b.say("%s fights beside you and takes no orders from you" % e.who, true)
+	elif e.above > 0:
+		join(b, k)
+		b.say("%s: My men are yours, general. Your orders?" % e.who, true)
+	elif e.above < 0 and b.over_him.is_empty():
+		over(b, e)
+	else: b.say("%s: I am here. I hold this side, you hold yours" % e.who, true)
+
+static func index(b: Battle, e: Dictionary) -> int:
+	for k in b.corps.size(): if b.corps[k].get("aid", {}).get("id", 0) == e.id and b.corps[k].has("aid"): return k
+	return -1
+
+static func join(b: Battle, k: int) -> void: # this corps obeys the player from now on. His own corps stand first in the list, so the others move up
+	var to := b.mine
+	var c: Dictionary = b.corps[k]
+	b.corps.remove_at(k)
+	b.corps.insert(to, c)
+	b.mine += 1
+	var fresh := func(q: int) -> int: return to if q == k else q + 1 if q >= to and q < k else q
+	for u in b.units: if u.corps >= 0: u.corps = fresh.call(u.corps)
+	for s in b.suites: if s.corps >= 0: s.corps = fresh.call(s.corps)
+	for q in b.corps: q.help = fresh.call(q.help) if q.help >= 0 else -1
+	c.next = 0.0
+	var n := b.units.filter(func(u): return u.side == 0 and not u.ally).size()
+	for u in b.units: if u.corps == to and u.ally or u.corps == to and u.num == 0:
+		u.ally = false
+		n += 1
+		u.num = n
+
+static func over(b: Battle, e: Dictionary) -> void: # a higher general is on the field: he commands now. The player keeps his troops in hand, but whoever has no order from him follows the marshal
+	b.over_him = {"n": e.who}
+	if b.mine == 0: # his men become one body, so that the marshal can tell them something
+		var own := b.units.filter(func(u): return u.side == 0 and not u.ally and u.state == "ready")
+		if not own.is_empty():
+			var me: Dictionary = b.leaders[0] if not b.leaders[0].is_empty() else {"n": "You"}
+			General.add(b, 0, "Your men", b.nations[0], me, own)
+			for s in b.suites: if s.side == 0 and s.corps < 0: s.corps = b.corps.size() - 1
+			join(b, b.corps.size() - 1)
+			for u in own: if b.now - u.told_at < 60.0: u.led = false # they are busy with an order of his
+	b.say("%s takes command of the whole army. Your men follow your orders first, and his where you give none" % e.who, true)
+
+static func due(b: Battle, side: int, within := HOLD) -> Dictionary: # who comes soon enough to wait for
+	for e in b.aid: if e.side == side and e.state == "coming" and e.at - b.now < within: return e
+	return {}
+
+static func waits(b: Battle, side: int, dt: float) -> bool: # this side is beaten, but help is close: the battle is not over yet
+	var e := due(b, side)
+	if e.is_empty() or b.stay[side][0] > HOLD: return false
+	b.stay[side][0] += dt
+	if b.stay[side][1] != e.id:
+		b.stay[side][1] = e.id
+		if side == 0 and e.get("told", false): b.say("Hold on! %s will be here %s" % [e.who if e.who != "" else e.n, minutes(e.at - b.now)], true)
+		elif side == 1: b.say("The enemy is beaten, but some of them do not leave the field", true)
+	return true
+
+static func ask(b: Battle, e: Dictionary, what: String) -> bool: # a request to a general who does not obey him
+	var k := index(b, e)
+	if k < 0 or b.corps[k].fallen: return false
+	if b.now < e.get("asked", -99.0) + 30.0: return false
+	e.asked = b.now
+	if randf() > clampf(0.62 + e.like * 0.004 - 0.12 * float(e.above < 0), 0.15, 0.95):
+		b.say("%s: I see it differently" % e.who, false)
+		return false
+	var own := b.units.filter(func(u): return u.side == 0 and not u.ally and u.alive())
+	match what:
+		"attack": General.give(b, k, "attack")
+		"hold": General.give(b, k, "hold")
+		"close": if not own.is_empty(): General.give(b, k, "hold", post(b, e))
+	b.corps[k].next = b.now + 90.0 # so long he keeps to it
+	b.say("%s: %s" % [e.who, {"attack": "We attack!", "hold": "I hold this ground", "close": "I am coming to you"}[what]], true)
+	return true

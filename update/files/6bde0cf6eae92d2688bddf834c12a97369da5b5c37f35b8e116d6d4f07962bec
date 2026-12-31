@@ -1,0 +1,231 @@
+class_name LineUp
+# How an army forms for battle since v0.049: regiments in brigades, brigades in corps, each corps one body with its infantry
+# in two lines, its guns in the gaps, light troops ahead and its horse behind. The same for the player, his allies and the enemy. Only static functions
+
+const MANY := 19                     # from this many regiments on an army fights in corps. In a single battle both do or neither: one side alone under a general loses
+const FAME := {"fr": ["Davout", "Soult", "Lannes", "Ney", "Marmont"], "at": ["Archduke Charles", "Mack", "Kienmayer", "Schwarzenberg"], "gb": ["Sir Arthur Wellesley", "Sir John Moore"],
+	"ru": ["Kutuzov", "Bennigsen", "Buxhöwden"], "pr": ["Blücher", "Hohenlohe", "Brunswick"], "es": ["Castaños"]}
+const HORSE := {"fr": "Murat"}        # who leads the cavalry of the army, where history has a name for it
+
+static func sort(d: Dictionary) -> String:
+	return "cav" if d.k == "cav" else "gun" if d.k == "art" else "light" if d.get("light", false) and not d.get("wild", false) else "foot"
+
+static func muster(list: Array) -> Dictionary: # an army without corps of its own is told off into them
+	var by := {"foot": [], "light": [], "cav": [], "gun": []}
+	for q in list:
+		var k: String = q if q is String else q.k
+		by[sort(Data.T[k])].append({"u": q, "k": k, "men": Data.T[k].men if q is String else q.men, "b": 0})
+	var foot: Array = by.foot
+	if foot.size() < 3:
+		foot = by.light + foot
+		by.light = []
+	var n := clampi(roundi(list.size() / 13.0), 1, 5)
+	n = mini(n, maxi(1, foot.size() / 3))
+	var brigs := []
+	var corps := []
+	var items := []
+	var horse := []
+	if n > 1 and by.cav.size() >= 6: # the heaviest ride together as a corps of their own
+		by.cav.sort_custom(func(a, b): return Data.T[a.k].get("mass", 1.0) > Data.T[b.k].get("mass", 1.0))
+		horse = by.cav.slice(0, by.cav.size() / 2)
+		by.cav = by.cav.slice(by.cav.size() / 2)
+	var nth := ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th", "13th", "14th", "15th", "16th", "17th", "18th", "19th", "20th"]
+	var infantry := 0
+	for c in n:
+		corps.append({"n": ["I", "II", "III", "IV", "V", "VI"][c] + (" Corps" if n > 1 else ". Division") if n > 1 else "Main body"})
+		var mine: Array = []
+		for q in foot.size(): if q % n == c: mine.append(foot[q])
+		var m := maxi(1, roundi(mine.size() / 4.0))
+		for b in m:
+			brigs.append({"n": "%s Brigade" % nth[mini(infantry, 19)], "c": c, "deep": true, "post": "centre", "chief": {}})
+			infantry += 1
+			for q in mine.size(): if q % m == b:
+				mine[q].b = brigs.size() - 1
+				items.append(mine[q])
+			for q in by.light.size(): if q % n == c and (q / n) % m == b:
+				by.light[q].b = brigs.size() - 1
+				items.append(by.light[q])
+		for kind in ["cav", "gun"]:
+			var own := []
+			for q in by[kind].size(): if q % n == c: own.append(by[kind][q])
+			if own.is_empty(): continue
+			brigs.append({"n": "Cavalry" if kind == "cav" else "Artillery", "c": c, "deep": false, "post": "centre", "chief": {}})
+			for q in own:
+				q.b = brigs.size() - 1
+				items.append(q)
+	if not horse.is_empty():
+		corps.append({"n": "Horse Reserve", "horse": true})
+		brigs.append({"n": "Heavy cavalry", "c": corps.size() - 1, "deep": true, "post": "reserve", "chief": {}})
+		for q in horse:
+			q.b = brigs.size() - 1
+			items.append(q)
+	if n > 2: corps[n - 1].kept = true # one corps stays behind the others
+	return {"brigs": brigs, "corps": corps, "items": items}
+
+static func chiefs(nat: String, corps: Array, names := []) -> void: # who leads them: the men he knows first, then the famous of that army, then others
+	var pool := names.duplicate()
+	for q in FAME.get(nat, []): if q not in pool: pool.append(q)
+	var rest: Array = Data.NATION[nat].men.duplicate()
+	rest.shuffle()
+	for c in corps:
+		if c.get("chief", {}).has("n"): continue
+		var n: String = HORSE[nat] if c.get("horse", false) and HORSE.has(nat) else pool.pop_front() if not pool.is_empty() else "General " + rest.pop_back()
+		c.chief = {"n": n}
+
+static func lines(items: Array, brigs: Array, corps := []) -> Array: # every regiment's place: x to our left, z in parts of the 200 m to the middle of the field (as Battle.draw_up)
+	var out := []
+	var blocks := []
+	var known := {}
+	for b in brigs.size():
+		var c: int = brigs[b].get("c", -1)
+		if not known.has(c): known[c] = []
+		known[c].append(b)
+	for c in known: # one body for each corps
+		var foot := []
+		var cav := []
+		var gun := []
+		var back_ := 0
+		for b in known[c]:
+			var own: Array = items.filter(func(q): return q.b == b)
+			var line := []
+			var light := []
+			for q in own:
+				match sort(Data.T[q.k]):
+					"cav": cav.append(q)
+					"gun": gun.append(q)
+					"light": light.append(q)
+					_: line.append(q)
+			if not own.is_empty() and brigs[b].get("post", "") == "reserve": back_ += 1
+			if line.is_empty():
+				line = light
+				light = []
+			if line.is_empty(): continue
+			var front := line.size() if line.size() < 3 and not (brigs[b].get("deep", true) and line.size() == 2 and false) else ceili(line.size() / 2.0)
+			foot.append({"front": line.slice(0, front), "back": line.slice(front), "light": light, "w": maxf(span(line.slice(0, front), 9.0), span(line.slice(front), 14.0))})
+		if foot.is_empty() and cav.is_empty() and gun.is_empty(): continue
+		var spots := [] # [regiment, x, z in metres behind the front, part]
+		var w := 80.0
+		var deep := 0.0
+		var riders := [] # they stand behind the flank, with an open way to the front
+		if not foot.is_empty():
+			var side := 1 if foot.size() == 1 else 2 if foot.size() < 6 else 3
+			var rows := ceili(float(foot.size()) / side)
+			var lobs := gun.filter(func(q): return Data.T[q.k].has("lob"))
+			for r in rows:
+				var front := []
+				var back := []
+				var light := []
+				for q in foot.slice(r * side, (r + 1) * side):
+					front.append_array(q.front)
+					back.append_array(q.back)
+					light.append_array(q.light)
+				var got := order(spots, front, back, gun.filter(func(q): return not q in lobs) if r == 0 else [], lobs if r == 0 else [], r * 92.0, "front" if r == 0 else "back")
+				w = maxf(w, got)
+				spread(spots, light, 0.0, r * 92.0 - 52.0, 16.0, "light")
+				deep = r * 92.0 + 50.0
+			riders = cav
+		else:
+			var many := cav.size() if cav.size() < 4 else ceili(cav.size() / 2.0)
+			spread(spots, cav.slice(0, many), 0.0, 0.0, 20.0, "cav")
+			spread(spots, cav.slice(many), 0.0, 60.0, 20.0, "cav")
+			spread(spots, gun, 0.0, -10.0 if cav.is_empty() else 110.0, 30.0, "gun")
+			w = maxf(maxf(span(cav.slice(0, many), 20.0), span(gun, 30.0)), 80.0)
+			deep = 60.0 if cav.size() >= 4 else 0.0
+		var man: Dictionary = corps[c] if c >= 0 and c < corps.size() else {}
+		var post: String = brigs[known[c][0]].get("post", "centre")
+		blocks.append({"c": c, "w": w, "deep": deep, "spots": spots, "cav": riders, "behind": back_ >= known[c].size() or man.get("kept", false) or man.get("horse", false), "at": {"left": 0, "right": 2}.get(post, 1)})
+	blocks.sort_custom(func(p, q): return p.at * 100 + p.c < q.at * 100 + q.c)
+	var first := blocks.filter(func(k): return not k.behind)
+	var second := blocks.filter(func(k): return k.behind)
+	if first.is_empty():
+		first = second
+		second = []
+	while first.size() > 1 and first.reduce(func(s, k): return s + k.w + 45.0, 0.0) > 1300.0: second.push_front(first.pop_back())
+	var z := 0.0
+	for line in [first, second]:
+		var sum := -45.0
+		var most := 0.0
+		for k in line:
+			sum += k.w + 45.0
+			most = maxf(most, k.deep)
+		var x := sum * 0.5
+		for i in line.size():
+			var k: Dictionary = line[i]
+			flank(k.spots, k.cav, k.w, i == 0, i == line.size() - 1)
+			for q in k.spots: out.append({"u": q[0], "x": x - k.w * 0.5 + q[1], "z": 1.0 + (z + q[2]) / 200.0, "w": broad(q[0]), "role": q[3], "c": k.c})
+			x -= k.w + 45.0
+		z += most + 110.0
+	return out
+
+# the order of battle (his words, 31 Dec 2026: the computer has to understand line battles). Guns stand in the gaps of the first line, howitzers just behind it,
+# because only they fire over friends. The second line stands behind the gaps, so whoever rides in between the guns meets muskets. x to our left, z behind the front
+static func order(spots: Array, front: Array, back: Array, gun: Array, lobs: Array, z: float, role: String) -> float: # gives back how wide the line is
+	var l := mix(front, gun)
+	var gap := 10.0
+	var sum := span(l, gap)
+	var x := sum * 0.5
+	var holes := []
+	for q in l:
+		var w := broad(q) + gap
+		spots.append([q, x - w * 0.5, z + (3.0 if q in gun else 0.0), "gun" if q in gun else role])
+		if q in gun: holes.append(x - w * 0.5)
+		x -= w
+	for i in lobs.size(): spots.append([lobs[i], ((lobs.size() - 1) * 0.5 - i) * minf(sum / lobs.size(), 90.0), z + 22.0, "gun"])
+	var wide := maxf(sum, span(back, 14.0))
+	var at := []
+	for i in back.size(): at.append(wide * (0.5 - (i + 0.5) / back.size()))
+	var taken := {}
+	for h in holes: # who stands nearest moves behind the guns
+		var best := -1
+		for i in at.size(): if not taken.has(i) and (best < 0 or absf(at[i] - h) < absf(at[best] - h)): best = i
+		if best < 0: break
+		taken[best] = true
+		at[best] = h
+	at.sort()
+	at.reverse()
+	for turn in 6: # nobody inside another
+		for i in range(1, at.size()):
+			var short: float = (broad(back[i - 1]) + broad(back[i])) * 0.5 + 12.0 - (at[i - 1] - at[i])
+			if short <= 0.0: continue
+			at[i - 1] += short * 0.5
+			at[i] -= short * 0.5
+	for i in back.size(): spots.append([back[i], at[i], z + 50.0, "back"])
+	return wide
+
+static func mix(front: Array, gun: Array) -> Array: # batteries between the regiments, on the ends only when there are more of them than gaps
+	if gun.is_empty() or front.is_empty(): return front + gun
+	var inside := front.size() - 1
+	var out := []
+	var g := 0
+	for i in front.size() + 1:
+		while g < gun.size() and i >= (1 + int((g + 0.5) / gun.size() * inside) if gun.size() <= inside else int((g + 0.5) / gun.size() * (front.size() + 1))):
+			out.append(gun[g])
+			g += 1
+		if i < front.size(): out.append(front[i])
+	return out
+
+static func flank(spots: Array, cav: Array, w: float, left: bool, right: bool) -> void: # behind the line and out beyond its end. Between two corps: behind the interval
+	if cav.is_empty(): return
+	var parts := [cav, []] if left and not right else [[], cav] if right and not left else [cav.slice(0, ceili(cav.size() / 2.0)), cav.slice(ceili(cav.size() / 2.0))]
+	for q in 2:
+		var l: Array = parts[q]
+		if l.is_empty(): continue
+		var s := 1.0 if q == 0 else -1.0
+		var out := left if q == 0 else right # nobody beyond
+		var deep := 1 if l.size() < 3 else 2
+		for r in deep:
+			var these := l.slice(ceili(float(l.size()) / deep) * r, ceili(float(l.size()) / deep) * (r + 1))
+			var wide := span(these, 20.0)
+			spread(spots, these, s * (w * 0.5 + (wide * 0.5 + 12.0 if out else 22.0)), (78.0 if out else 108.0) + r * 58.0, 20.0, "cav")
+
+static func broad(q: Dictionary) -> float: return Battle.wide(q.k, q.men)
+
+static func span(l: Array, gap: float) -> float:
+	return l.reduce(func(s, q): return s + broad(q) + gap, 0.0)
+
+static func spread(spots: Array, l: Array, mid: float, z: float, gap: float, role: String) -> void:
+	var x := mid + span(l, gap) * 0.5
+	for q in l:
+		var w := broad(q) + gap
+		spots.append([q, x - w * 0.5, z, role])
+		x -= w

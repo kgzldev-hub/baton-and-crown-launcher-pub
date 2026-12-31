@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"e998dc33a4e124a6ccdb1808ea018352ef5562edc4d0ddfd59758eb1b608347b",
-			11321.0
+			"99c5ccc15ab81dcc2a6ba92e0371355751384f2b90b857e559e97a6b33e3ba1d",
+			11625.0
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,12 +245,20 @@
 			91.0
 		],
 		".godot/uid_cache.bin": [
-			"0c072476de9a9435d71fc892aaa8d56f4ed14f3810e42e55e4f9b13caa4a2a06",
-			4230.0
+			"a192e9dec9cb794e593aab4cbb7cd02d289f9170b048c890cb5a65eb903d4c91",
+			4285.0
+		],
+		"abreast.gd": [
+			"6169c5526f7efe264fab302401d895f154b710051a8396128753f452c934121b",
+			18002.0
+		],
+		"abreast.gd.uid": [
+			"570e0c63324f301a52dd765c0ec140a6ed7420327cfd6a0ede5b8112092aa5f6",
+			20.0
 		],
 		"aid.gd": [
-			"08179a32ec7e223cd773edb7f7f4ee46e04d2f66a59e71f2a2eba89d75a33285",
-			13077.0
+			"41b6da6ad14050371ff0cdf824f08df25b2f55d90d2aeebb56e3f4015c7ab8c0",
+			14018.0
 		],
 		"aid.gd.uid": [
 			"00bb13f05b41f2ea05b4172f45d47c6a1d7f25dcea274346936145e2ca2e3470",
@@ -281,16 +289,16 @@
 			20.0
 		],
 		"battalion.gd": [
-			"2d2e2716c0badfd89a508031d230d35e3fa0471b3caee0513f0a7cb5bb31e4d7",
-			152729.0
+			"e27e56b0016730faffe18efa774be8578698a8216f052c5387fc8106c27fcbd1",
+			159733.0
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
 			20.0
 		],
 		"battle.gd": [
-			"5e2db63b140f4cd987f6b6069d57cd1f9b69284c190c0c77fffbf5c0c7eb15fc",
-			110871.0
+			"6074698d5caf53167a3192263a5034bafe7415d85ce53da63827745e22536b8b",
+			116757.0
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -305,16 +313,16 @@
 			20.0
 		],
 		"camp.gd": [
-			"898658ffe5be8c689231accc9d17cd423aef770e7aed36ad1766cbf5cd52713e",
-			21877.0
+			"a03219a44aa88fbf39066aa83c4f3f89feb62e7b277be1a29e20535242b2cf44",
+			23439.0
 		],
 		"camp.gd.uid": [
 			"9f77a41f1fe6a9884851ab975a797434f117430faa88e410117389de56c1272a",
 			20.0
 		],
 		"campaign.gd": [
-			"69f8b252463114cd4c52ffd285c7cbefa7a2c2229defb9dd48a1e02ed17c8225",
-			206463.0
+			"71acfb92e5bbfabcb9f91f38d6bcd4e4223b79e2ef99124cb4448ea6780c2bc3",
+			206857.0
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -393,8 +401,8 @@
 			20.0
 		],
 		"data.gd": [
-			"6ffdfdbec24ad8a06aafe6b261a0293dfd2d60ba7a575c769993fe8b01706aba",
-			25714.0
+			"265d5dd6232ba5a056f1f01366080c0a0246ae4038d3fa909dbf9cbdc5fc9c84",
+			27326.0
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -489,7 +497,7 @@
 			20.0
 		],
 		"fog.gd": [
-			"804949190819c17e90734cae506145a9ffbc3de88dee133e93adf31724c6d170",
+			"9b6def8a1fa4f7f694726c5be5c01964ae653d6e6ddc04dcf80b2b7af8ae3165",
 			15885.0
 		],
 		"fog.gd.uid": [
@@ -529,16 +537,16 @@
 			19.0
 		],
 		"general.gd": [
-			"d84d30fa391e0a1675619d9ccb60658ee493f97becbb8765a30330aee96e0a80",
-			28140.0
+			"9313de3afe2834a712c6ce498a3791280592b305df45c6e206e563f05d5f2cdb",
+			45018.0
 		],
 		"general.gd.uid": [
 			"78eafe854c84af755a868370c047450e8095f233de333c5e13e90f74f8dcebe7",
 			20.0
 		],
 		"gilt.gd": [
-			"a5ebf1e0848300355229bc42dc3dc9fa2a7ed8eae26010384a4ec11c3b737727",
-			12629.0
+			"b4d36c0147e47533e1d45db66a375eafe10077b5b72f24d6508345b98669dceb",
+			13315.0
 		],
 		"gilt.gd.uid": [
 			"49fe23402e42c2c717e6d95c0291832863f2f6528e043ee1f610d83b71670cb0",
@@ -609,8 +617,8 @@
 			19.0
 		],
 		"hud.gd": [
-			"70962d125d9b56ae9f8eaa6f050218a523cc79bee17b51a2a8b8e02ab46b9d48",
-			67697.0
+			"b27bafe451c64240a2236935de07e11e940cc6012a80a53a1398b1d0107397eb",
+			68328.0
 		],
 		"hud.gd.uid": [
 			"98158fb98f5356f4933d4c3602420cbc90c6a142b77d19bddca8590f080e36f5",
@@ -669,8 +677,8 @@
 			20.0
 		],
 		"line_up.gd": [
-			"c4e927c03e5e6b272080255197d8a8abd9aaa45068791f6ecd21cf21a5494645",
-			8327.0
+			"6bde0cf6eae92d2688bddf834c12a97369da5b5c37f35b8e116d6d4f07962bec",
+			11179.0
 		],
 		"line_up.gd.uid": [
 			"ff75b892a4f8cadd25da066e4c625103d9dc629ecd6172f25bd31b816473fe20",
@@ -693,8 +701,8 @@
 			19.0
 		],
 		"main.gd": [
-			"c8c158459ce8b77dbd8a46cd1de1620268b2706422f4ce6ebc1190a8132be44b",
-			152701.0
+			"284b8e0e3ac39e498933544ee0d31de73802a948caba85d56454cc6c7f77e613",
+			170071.0
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -765,8 +773,8 @@
 			19.0
 		],
 		"nations.gd": [
-			"1b6b58caefc187b55e13660f3a4d2bbafb474d11cb8ba412eb64bc379c1233b4",
-			43729.0
+			"3e55496c8e1b8349c794e4e34d1580347bca666b6f8697dd16a46c1df56f0167",
+			43832.0
 		],
 		"nations.gd.uid": [
 			"0d004f76f21fb852c5f4433b2ff2da7d209fc50c6be31a2c405ac96d25d0fdf5",
@@ -781,8 +789,8 @@
 			20.0
 		],
 		"ntw.gd": [
-			"63a22900e1750e333e019580bd0eb5976921da0f5d741ee38d83af2e23ebf417",
-			14196.0
+			"284f6573dce0fd23225c335c3047a70f89d0b31ae9e44f7e613c156195644753",
+			19772.0
 		],
 		"ntw.gd.uid": [
 			"53d3dcd3b9143df06fe1cc4bc41828ef6cbda1ce91e57490200b83e30a8c6335",
@@ -805,8 +813,8 @@
 			20.0
 		],
 		"options.gd": [
-			"29545a0d884787a3464fe484f5294ec7f6ac9f903c6f8e2f2ac74f15c983999b",
-			8677.0
+			"bc534b3c8b7b7a4e7f14b5f234a84160fa7d5f888be9b85fd0b1eba2c05db014",
+			9210.0
 		],
 		"options.gd.uid": [
 			"c111e1c51fc77c0b54ef761eb3b95afaecc6dddc0d07f119032b3090587860d7",
@@ -837,8 +845,8 @@
 			20.0
 		],
 		"placing.gd": [
-			"fa92837591c4e837247214aa57ca6e9e52932f9c8ed2183b4bb4cd3b7f7db1a2",
-			8366.0
+			"cb46410944c3551199cf5ed2b803ab23b6956f7a9f87124caeb3eff52446b82a",
+			10186.0
 		],
 		"placing.gd.uid": [
 			"282cf62af3455693a6ec6b05a981e6bbb2a99c883417b791943b12d52ea195a0",
@@ -865,16 +873,16 @@
 			20.0
 		],
 		"realm.gd": [
-			"37dd7fa84e01d5d56cb6cd27e021aa3c3630c2b08359f35b58a70441dd04540d",
-			110594.0
+			"8576cab208c6f19e6a4f876dadbf4965f814226966f2de0128f01a612bfd24f2",
+			111729.0
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
 			20.0
 		],
 		"relief.gd": [
-			"22ad2d12a83d86b08f9115c67fc87d37925f0906d52034370fbe58decb61ad3f",
-			5099.0
+			"3aabc7fcc12dc6059cfe42b447731b260863b684d9fb2a343b6ee0e3a889d997",
+			5145.0
 		],
 		"relief.gd.uid": [
 			"e3f604ea7253ceb85decb9942146f888a67e4f943c0f62041fa6d6f892e59161",
@@ -1312,9 +1320,17 @@
 			"809a5d0f21a22eae87aa0bec786bb1de64f3560aab8fec6b04356696de2ee0e1",
 			19.0
 		],
+		"stress.gd": [
+			"272fe62274aee94ec0329a2ab79f2ec7f60d399df1596b1fc019f88a9077224e",
+			5127.0
+		],
+		"stress.gd.uid": [
+			"caf4f9a494b628df6fabdd84732b59f0373c25d3682cf98184bca4851530a6f3",
+			19.0
+		],
 		"suite.gd": [
-			"da8c8197bb66d48ebe5b952d32d524a934fe8d35634f9b3a6e9ff2a27468acc5",
-			17483.0
+			"bc6374dcc4e35de2993b057c37ef3edb24993dca8273f730469342a9dbf50ca4",
+			17495.0
 		],
 		"suite.gd.uid": [
 			"0f4980aee1816e300a91dafc4e95e2d462b6335fb094efec211a60fb8481fee4",
@@ -1458,6 +1474,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Your own saves\nEvery campaign now has its own saves: the last five autosaves, quick saves (F5) and saves with a name you give them. \"Load a campaign\" on the main menu shows them all, with face, rank, date, men and money. Your old campaign is in the list too, and the old file is kept.\n\n# Nobody goes broke for having nothing to do\nIn peace the state pays for the regiments your rank allows. If your chest runs empty anyway, your superior sends an advance with a letter and asks for a small task. A campaign that already went broke gets this help as soon as you load it.\n\n# Work close by\nThere is always something to do within a few days' march: deserters and robbers to clear out, villages to guard, recruits to drill, pay chests to bring home, patrols, and suspicious travellers. Look for the gold signs on the map and the list at the left. Click one, then March there.\n\n# Pictures a second\nA small counter at the bottom right shows how fast the game runs. F12 or the settings turn it off.",
-	"version": "0.068"
+	"notes": "# Lines that hold\nEvery regiment now has its own place in the line. Order two onto one spot and they stand next to each other. A regiment with friends in front holds its fire or finds a free place, so far fewer men are shot by their own side: in our test battles of 25,000 men about a fifth as many as before. It still happens in the crush, and cavalry still sometimes crosses its own reserve.\n\n# Generals who understand a line battle\nGuns stand in the gaps of the first line with infantry behind the gaps, howitzers stand behind the line, cavalry waits behind the flanks. Guns look for one good spot and fight from there. No more mass charges: a bayonet attack is made by one regiment at a time, your general tells you first, and X says no. Some cavalry always stays back and rides to guns in danger.\n\n# Lines that stand and shoot\nA regiment that has the enemy in range and a clear shot stays where it is and fires. Before, the generals kept walking good lines forward. A line now goes on only when the enemy has gone out of range or the bayonet attack comes, and the weaker army waits longer for the other to come.\n\n# Who leads your corps\nEvery corps panel has a switch: General or I lead (key L). When you lead, the corps is only a group. You can pick it with its number and draw it out as one line, and nobody in it moves without you, guns and cavalry included. It stays that way for the whole battle. Under Settings, Play you choose who leads when a battle begins.\n\n# Your guns\nGuns under your own command stay where you put them. Your officers pick targets, turn each gun and leave them only when they are about to be ridden down. Shift 7 limbers up: behind the horses they are faster but cannot fire. Unlimbered they fire, and every move is by hand, however far.\n\n# Light infantry\nLoose order is half as wide as before and fires to any side without turning. In every regiment the men now turn where they stand to aim, and the whole regiment only swings round when it really has to.\n\n# A button for every order\nOne slim row of small buttons at the bottom, only the ones that fit what you have in hand, with the key under each. Point at one to read its name.\n\n# Help on the way\nA small notice at the side shows who is coming to the battle, how many, from where and when. Click it to look there. Of enemy help you only see dust on the road until your men can see them. Once they have arrived the notice goes away.\n\n# Stress test\nSingle battle, then Stress test: pick how many men fight and how many arrive later, watch it or play it, and see how many frames a second your computer managed.\n\n# Faces and names\nSoldiers no longer show torn faces when you come close. Soldiers far away are drawn more simply, which makes big battles a little faster. And you can rename your regiments: open the army, pick one and press Rename.",
+	"version": "0.069"
 }

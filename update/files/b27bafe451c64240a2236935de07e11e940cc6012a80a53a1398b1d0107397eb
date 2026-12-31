@@ -1,0 +1,1169 @@
+class_name Hud
+extends Control
+# Everything drawn over the battlefield: markers, selection, dragged lines, unit cards, reports.
+
+var main
+var card_rects: Array = []       # [Rect2, unit]
+var lead_rects: Array = []       # the switch on each of these panels: who leads
+var corps_rects: Array = []      # [Rect2, number of the corps, its small arrow that opens it]
+var brig_rects: Array = []       # [Rect2, number of the brigade]
+var log_: Array = []             # [text, good, time]
+var font: Font
+var plain: Font                  # numbers alone are set in this one: the figures of the other dance up and down
+const INK := Color(0.09, 0.10, 0.13, 0.88)
+const PAPER := Color(0.95, 0.93, 0.86)
+const GOOD := Color(0.62, 0.88, 0.55)
+const BAD := Color(1.0, 0.55, 0.45)
+
+func _ready() -> void:
+	font = ThemeDB.fallback_font
+	plain = font
+	if Gilt.has(): font = Paper.serif()
+	set_anchors_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+
+func mood_col(u: Battalion) -> Color:
+	if u.state == "rout": return Color(0.95, 0.95, 0.95)
+	if u.mor < Data.WAVER: return Color(0.95, 0.28, 0.20)
+	if u.mor < Data.SHAKEN: return Color(0.98, 0.58, 0.18)
+	if u.mor < 5.0: return Color(0.93, 0.83, 0.30)
+	return Color(0.45, 0.80, 0.38)
+
+func text(p: Vector2, s: String, size_ := 16, col := PAPER, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0, outline := 4) -> void:
+	var f := plain if s.length() < 9 and s.to_lower() == s.to_upper() else font
+	if outline > 0: draw_string_outline(f, p, s, align, w, size_, outline, Color(0, 0, 0, 0.8))
+	draw_string(f, p, s, align, w, size_, col)
+
+func icon(c: Vector2, u: Battalion, s: float, col: Color) -> void:
+	var r := Rect2(c - Vector2(s, s * 0.66), Vector2(s * 2, s * 1.32))
+	draw_rect(r, INK)
+	draw_rect(r, col, false, 1.6)
+	match u.d.k:
+		"inf":
+			draw_line(r.position, r.end, col, 1.6, true)
+			draw_line(Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), col, 1.6, true)
+			if u.d.get("light", false): draw_circle(c, s * (0.15 if u.d.get("small", false) else 0.27), col)
+			if u.d.look == "gren": draw_circle(Vector2(c.x, r.position.y - 3.5), 2.6, col)
+		"cav":
+			draw_line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), col, 1.6, true)
+			if u.d.look == "cui": draw_rect(Rect2(r.position, Vector2(s * 0.45, s * 1.32)), col)
+			if u.d.get("lance", false): draw_circle(Vector2(c.x, r.position.y - 3.5), 2.6, col)
+		"art": draw_circle(c, s * 0.34, col)
+
+func outline(u_files_hx: float, z0: float, z1: float, at: Vector2, yaw: float, col: Color, w := 2.0) -> void:
+	var pts := PackedVector2Array()
+	var s := sin(yaw)
+	var c := cos(yaw)
+	var cor := [Vector2(-u_files_hx, z1), Vector2(u_files_hx, z1), Vector2(u_files_hx, z0), Vector2(-u_files_hx, z0), Vector2(-u_files_hx, z1)]
+	for k in 4:
+		var n := maxi(1, int(cor[k].distance_to(cor[k + 1]) / 12.0))
+		for q in n + (1 if k == 3 else 0):
+			var l: Vector2 = cor[k].lerp(cor[k + 1], float(q) / n)
+			var p := at + Vector2(l.x * c + l.y * s, -l.x * s + l.y * c)
+			var v := Vector3(p.x, Land.h(p.x, p.y) + 0.15, p.y)
+			if main.cam.is_position_behind(v): return
+			pts.append(main.cam.unproject_position(v))
+	if pts.size() > 2: draw_polyline(pts, col, w, true)
+
+func arrow(at: Vector2, yaw: float, col: Color) -> void:
+	var f := Vector2(sin(yaw), cos(yaw))
+	var r := Vector2(f.y, -f.x)
+	var tri := PackedVector2Array()
+	for p in [at + f * 12.0, at + f * 5.0 + r * 4.5, at + f * 5.0 - r * 4.5]:
+		var v := Vector3(p.x, Land.h(p.x, p.y) + 0.15, p.y)
+		if main.cam.is_position_behind(v): return
+		tri.append(main.cam.unproject_position(v))
+	if absf((tri[1] - tri[0]).cross(tri[2] - tri[0])) > 2.0: draw_colored_polygon(tri, col)
+
+func _draw() -> void:
+	card_rects.clear()
+	brig_rects.clear()
+	corps_rects.clear()
+	lead_rects.clear()
+	flag_rects.clear()
+	me_rects.clear()
+	foe_faces.clear()
+	var b: Battle = main.battle
+	if b == null: return
+	var size_ := get_viewport_rect().size
+	if main.mode == "menu": return
+	if main.mode == "play":
+		for u in main.chosen:
+			if not is_instance_valid(u) or u.state == "gone" or main.cbar.visible: continue # a corps shows its own way
+			if u.d.k == "art": outline(u.hx + 1.0, u.z0 - 1.0, u.z1 + 1.0, u.pos2(), u.rotation.y, Color(0.25, 0.55, 1.0, 0.8), 1.6)
+			if u.order == "move":
+				line3(u.centre(), u.goal, Color(0.35, 0.62, 1.0, 0.7))
+				arrow(u.goal, u.goal_yaw, Color(0.35, 0.62, 1.0, 0.8))
+			elif u.order == "attack" and u.target != null: line3(u.centre(), u.target.centre(), Color(1.0, 0.4, 0.3, 0.7))
+			if main.chosen.size() == 1 and u.d.k != "cav" and u.form != "square": reach(u)
+		if main.marks.visible and main.ghosts.is_empty(): # Space: every order on the field
+			for u in b.units:
+				if u.side != 0 or u.ally or u.state != "ready" or u.men <= 0: continue
+				if u.order == "move":
+					line3(u.centre(), u.goal, Color(0.35, 0.66, 1.0, 0.85))
+					arrow(u.goal, u.goal_yaw, Color(0.35, 0.66, 1.0, 0.85))
+				elif u.order == "attack" and u.target != null: line3(u.centre(), u.target.centre(), Color(1.0, 0.30, 0.22, 0.85))
+				else: arrow(u.to_field(0, u.z1), u.rotation.y, Color(0.35, 0.66, 1.0, 0.5))
+		for g in main.ghosts: # lines being drawn out
+			arrow(g.at, g.yaw, Color(0.45, 0.72, 1.0, 0.95))
+		if b.placing() and not (not b.sheet.is_empty() and b.sheet.on): ground_line()
+		Sketch.paint(self, b)
+		if main.leading() or main.cheering: circle(b.myself)
+	# markers over the units
+	if main.show_marks and Gilt.has(): pennants(size_)
+	elif main.show_marks:
+		for u in b.units:
+			if u.state == "gone" or u.men <= 0: continue
+			var c: Vector2 = u.mid
+			var v := Vector3(c.x, Land.h(c.x, c.y) + (5.2 if u.is_cav() else 4.4), c.y)
+			if main.cam.is_position_behind(v): continue
+			var p: Vector2 = main.cam.unproject_position(v)
+			if p.x < -40 or p.y < -40 or p.x > size_.x + 40 or p.y > size_.y + 40: continue
+			var col: Color = Data.NATION[u.key.left(2)].side
+			if u.state == "rout": col = Color(0.95, 0.95, 0.95, 0.75)
+			icon(p, u, 13.0 if u in main.chosen or u == main.hover else 10.5, col)
+			draw_rect(Rect2(p.x - 13, p.y + 10, 26, 4), Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(p.x - 13, p.y + 10, 26.0 * u.men / u.n0, 4), mood_col(u))
+	if main.mode != "play": return
+	if main.box_from != null: # selection box
+		var r := Rect2(main.box_from, get_local_mouse_position() - main.box_from).abs()
+		draw_rect(r, Color(0.98, 0.92, 0.55, 0.12))
+		draw_rect(r, Color(0.98, 0.92, 0.55, 0.9), false, 1.5)
+	corps_ways()
+	if Gilt.has():
+		camps(size_)
+		if main.show_marks: generals(size_)
+		banner(size_)
+		ntw_cards(size_)
+		me_card()
+		radar(size_)
+		Sketch.panel(self, size_)
+		reports()
+		label_at(size_)
+		return
+	else:
+		cards(size_)
+		top(size_)
+		panel(size_)
+	# reports
+	var y := 74.0
+	for k in range(log_.size() - 1, maxi(-1, log_.size() - 7), -1):
+		var age: float = main.wall - log_[k][2]
+		if age > 14.0: continue
+		var a := clampf((14.0 - age) / 3.0, 0.0, 1.0)
+		text(Vector2(18, y), log_[k][0], 17, Color((GOOD if log_[k][1] else BAD), a), HORIZONTAL_ALIGNMENT_LEFT, -1, 5 if a > 0.6 else 0)
+		y += 25
+
+func ground_line() -> void: # how far forward he may place his army, and what the corps will do first
+	var b: Battle = main.battle
+	var z := Placing.zone(b)
+	var gold := Color(1.0, 0.84, 0.45, 0.9)
+	for q in [[Vector2(z.position.x, z.end.y), z.end], [z.position, Vector2(z.position.x, z.end.y)], [Vector2(z.end.x, z.position.y), z.end]]:
+		var n := int(q[0].distance_to(q[1]) / 24.0)
+		for k in n:
+			if k % 2 == 0: line3(q[0].lerp(q[1], float(k) / n), q[0].lerp(q[1], float(k + 1) / n), gold)
+
+func line3(a: Vector2, z: Vector2, col: Color) -> void:
+	var pts := PackedVector2Array()
+	var n := maxi(2, int(a.distance_to(z) / 15.0))
+	for k in n + 1:
+		var p := a.lerp(z, float(k) / n)
+		var v := Vector3(p.x, Land.h(p.x, p.y) + 0.2, p.y)
+		if main.cam.is_position_behind(v): return
+		pts.append(main.cam.unproject_position(v))
+	draw_polyline(pts, col, 1.8, true)
+
+func reach(u: Battalion) -> void: # how far it can fire
+	if u.melee: return
+	var far: float = (u.d.can if u.shot_kind == "can" else u.d.far) if u.d.k == "art" else u.reach()
+	var pts := PackedVector2Array()
+	for k in 25:
+		var a := -0.55 + 1.1 * k / 24.0
+		var base := u.to_field(clampf(a / 0.3, -1, 1) * u.hx, 0)
+		var way := Vector2(sin(u.rotation.y + a), cos(u.rotation.y + a))
+		var p := base + way * far * clampf(1.0 - 1.2 * u.climb(base + way * far), 0.8, 1.2)
+		var v := Vector3(p.x, Land.h(p.x, p.y) + 0.3, p.y)
+		if main.cam.is_position_behind(v): return
+		pts.append(main.cam.unproject_position(v))
+	draw_polyline(pts, Color(1.0, 0.55, 0.20, 0.75), 2.0, true)
+	if u.d.has("lob") and far > u.d.near: # and what lies too near for a howitzer
+		pts.clear()
+		for k in 25:
+			var a := -0.55 + 1.1 * k / 24.0
+			var p: Vector2 = u.to_field(clampf(a / 0.3, -1, 1) * u.hx, 0) + Vector2(sin(u.rotation.y + a), cos(u.rotation.y + a)) * u.d.near
+			var v := Vector3(p.x, Land.h(p.x, p.y) + 0.3, p.y)
+			if main.cam.is_position_behind(v): return
+			pts.append(main.cam.unproject_position(v))
+		draw_polyline(pts, Color(1.0, 0.75, 0.40, 0.45), 1.5, true)
+
+func cards(size_: Vector2) -> void:
+	var mine: Array = main.battle.units.filter(func(u): return u.side == 0 and not u.ally)
+	var by: bool = not main.battle.brigs.is_empty()
+	var n := mine.size()
+	var rows := 1 if n <= 18 else 2
+	var per := ceili(float(n) / rows)
+	var many := 0
+	if by: # brigade by brigade, all in one row, each under its own name
+		var l := []
+		for b in main.battle.brigs.size():
+			var own := mine.filter(func(u): return u.brigade == b)
+			if not own.is_empty(): many += 1
+			l.append_array(own)
+		mine = l
+		rows = 1
+		per = n
+	var w := minf(84.0, (size_.x - 24.0 - 14.0 * maxi(0, many - 1)) / maxi(1, per) - 5.0)
+	var past := 0
+	var h := 62.0 if rows == 1 else 48.0
+	var i := 0
+	for u in mine:
+		var row := i / per
+		if by and i > 0 and u.brigade != mine[i - 1].brigade: past += 1
+		var x: float = size_.x * 0.5 + (i % per - per * 0.5) * (w + 5.0) + (past - (many - 1) * 0.5) * 14.0 * float(by)
+		if by and (i == 0 or u.brigade != mine[i - 1].brigade):
+			var own: int = mine.filter(func(o): return o.brigade == u.brigade).size()
+			var q: Dictionary = main.battle.brigs[u.brigade]
+			var hr := Rect2(x, size_.y - h - 30.0, own * (w + 5.0) - 5.0, 19)
+			brig_rects.append([hr, u.brigade])
+			draw_rect(hr, Color(0.49, 0.14, 0.19, 0.95) if u.led else Color(0.11, 0.15, 0.26, 0.95))
+			draw_rect(Rect2(hr.position, Vector2(hr.size.x, 2)), Color(0.72, 0.58, 0.29))
+			var t := "%d" % (u.brigade + 1)
+			if own > 1 and w > 60: t += "  " + q.n + ("" if q.chief.is_empty() or own < 3 else ", " + q.chief.n)
+			text(hr.position + Vector2(5, 15), t, 13, Color(0.96, 0.88, 0.68), HORIZONTAL_ALIGNMENT_LEFT, hr.size.x - 8, 0)
+		var r := Rect2(x, size_.y - (rows - row) * (h + 5.0) - 5.0, w, h)
+		card_rects.append([r, u])
+		var gone: bool = u.state == "gone" or u.men <= 0
+		draw_rect(r, Color(0.12, 0.14, 0.19, 0.55 if gone else 0.92))
+		if u in main.chosen: draw_rect(r, Color(0.98, 0.92, 0.55), false, 2.5)
+		elif u.state == "rout": draw_rect(r, Color(0.9, 0.3, 0.25), false, 2.0)
+		else: draw_rect(r, Color(0.4, 0.45, 0.55), false, 1.0)
+		var col: Color = Data.NATION[u.key.left(2)].side
+		if gone: col = Color(0.5, 0.5, 0.5, 0.6)
+		icon(r.position + Vector2(17, 16), u, 10, col)
+		text(r.position + Vector2(33, 21), str(u.men), 16, PAPER if not gone else Color(0.6, 0.6, 0.6), HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+		var st: String = "Lost" if gone else "Running" if u.state == "rout" else "Fighting" if not u.fighting.is_empty() else "Charging" if u.charge and u.speed > 2 else "Limbered" if u.towed and u.speed < 0.3 else "Pushing" if u.pushing else "No rounds" if u.d.has("ammo") and u.ammo <= 0 else "Forming" if u.busy_forming() and u.speed < 0.3 else "Marching" if u.speed > 0.4 else "Firing" if u.busy_firing() or u.aiming > 0 else Data.FORM_NAME.get(u.form, "Ready") if u.form in ["square", "march", "attack", "line"] else "Bayonets" if u.melee else "Ready"
+		if not gone and u.d.has("ammo"): # rounds left for each man or gun
+			var low: float = float(u.ammo) / maxi(1, u.pouch)
+			text(r.position + Vector2(33, 21), str(maxi(0, u.ammo)), 13, Color(1.0, 0.45, 0.35) if low < 0.2 else Color(0.98, 0.82, 0.45), HORIZONTAL_ALIGNMENT_RIGHT, w - 39, 0)
+		if h > 50: text(r.position + Vector2(6, 42), st, 13 if w > 66 else 11, Color(0.82, 0.84, 0.88) if not gone else Color(0.6, 0.6, 0.6), HORIZONTAL_ALIGNMENT_LEFT, w - 8, 0)
+		if not gone:
+			draw_rect(Rect2(r.position.x + 5, r.end.y - 12, w - 10, 4), Color(0, 0, 0, 0.6))
+			draw_rect(Rect2(r.position.x + 5, r.end.y - 12, (w - 10) * clampf((u.mor + 6.0) / 22.0, 0.03, 1.0), 4), mood_col(u))
+			draw_rect(Rect2(r.position.x + 5, r.end.y - 6, w - 10, 3), Color(0, 0, 0, 0.6))
+			draw_rect(Rect2(r.position.x + 5, r.end.y - 6, (w - 10) * (1.0 - u.tiredness()), 3), Color(0.55, 0.72, 0.95))
+		i += 1
+
+func top(size_: Vector2) -> void:
+	var b: Battle = main.battle
+	var a := b.strength(0)
+	var z := b.strength(1)
+	var w := 420.0
+	var x := size_.x * 0.5 - w * 0.5
+	var k := float(a) / maxf(1.0, a + z)
+	draw_rect(Rect2(x, 14, w, 14), Color(0, 0, 0, 0.6))
+	draw_rect(Rect2(x, 14, w * k, 14), Data.NATION[b.nations[0]].side)
+	draw_rect(Rect2(x + w * k, 14, w * (1.0 - k), 14), Data.NATION[b.nations[1]].side)
+	text(Vector2(x - 208, 28), "%s  %s" % [Data.NATION[b.nations[0]].n, main.comma(a)], 18, PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 200)
+	text(Vector2(x + w + 8, 28), "%s  %s" % [main.comma(z), Data.NATION[b.nations[1]].n], 18)
+	if main.speed == 0.0: text(Vector2(x, 58), "PAUSED: give orders, then press P", 20, Color(1.0, 0.9, 0.5), HORIZONTAL_ALIGNMENT_CENTER, w)
+
+func panel(size_: Vector2) -> void: # the unit you are looking at
+	var u: Battalion = main.hover if main.hover != null else main.chosen[0] if main.chosen.size() == 1 else null
+	if u == null or not is_instance_valid(u) or u.state == "gone": return
+	var mine := u.side == 0
+	var lines := []
+	lines.append([u.title, 20, PAPER])
+	lines.append(["%s %s" % ["Colonel" if u.is_cav() else "Captain" if u.d.k == "art" else "Major", u.officer] if mine else Data.NATION[u.key.left(2)].n, 15, Color(0.75, 0.77, 0.82)])
+	lines.append(["%d of %d men, %d kills%s" % [u.men, u.n0, u.kills, ", %d taken" % u.taken if u.taken > 0 else ""], 16, PAPER])
+	var tired: String = "Fresh" if u.tired < Data.ACTIVE else "Active" if u.tired < Data.WINDED else "Winded" if u.tired < Data.TIRED else "Tired" if u.tired < Data.VERY_TIRED else "Very tired" if u.tired < Data.EXHAUSTED else "Exhausted"
+	lines.append(["%s, %s" % [u.mood(), tired.to_lower()] + (", %d rounds" % u.ammo if mine and not u.is_cav() else ""), 16, mood_col(u)])
+	if mine:
+		for q in u.why: lines.append(["%s  %+d" % [q[0], roundi(q[1])], 15, GOOD if q[1] > 0 else BAD])
+	var from: Battalion = null
+	for o in main.picked():
+		if from == null or o.d.k == "inf" and from.d.k != "inf": from = o
+	if not mine and from != null: # what the ground does for you
+		var up: float = from.climb(u.centre())
+		var fire := roundi((Battalion.hill_fire(up) - 1.0) * 100.0)
+		if absf(up) < 0.012: lines.append(["Level ground between you", 15, Color(0.75, 0.77, 0.82)])
+		elif from.is_cav(): lines.append(["Uphill: your charge is slower" if up > 0 else "Downhill: your charge hits harder", 15, BAD if up > 0 else GOOD])
+		else: lines.append(["%s: your fire %+d%%" % ["Uphill" if up > 0 else "Downhill", fire], 15, BAD if up > 0 else GOOD])
+	var h := 16.0
+	for l in lines: h += l[1] + 7
+	var r := Rect2(size_.x - 296, 64, 280, h)
+	draw_rect(r, Color(0.09, 0.10, 0.14, 0.86))
+	draw_rect(r, Color(Data.NATION[u.key.left(2)].side, 0.8), false, 1.5)
+	var y := r.position.y + 8
+	for l in lines:
+		y += l[1] + 5
+		text(Vector2(r.position.x + 13, y), l[0], l[1], l[2], HORIZONTAL_ALIGNMENT_LEFT, 256, 0)
+		y += 2
+
+func sign_(c: Vector2, u: Battalion, s: float, col: Color) -> void: # small signs: crossed belts, bugle, grenade, sabre, lance, cannon
+	match u.d.k:
+		"inf":
+			if u.d.look == "gren": # a burning grenade
+				draw_circle(c + Vector2(0, 2), s * 0.55, col)
+				for a in [-0.5, 0.0, 0.5]: draw_line(c, c + Vector2(sin(a), -cos(a)) * s, col, 1.4, true)
+			elif u.d.get("light", false): # a bugle horn
+				draw_arc(c + Vector2(0, -1), s * 0.62, 0.1, PI - 0.1, 10, col, 2.0, true)
+				draw_line(c + Vector2(-s * 0.62, -1), c + Vector2(-s, -s * 0.6), col, 2.6, true)
+				draw_line(c + Vector2(s * 0.62, -1), c + Vector2(s * 0.8, -s * 0.5), col, 1.4, true)
+			else: # crossed muskets
+				draw_line(c + Vector2(-s, s) * 0.72, c + Vector2(s, -s) * 0.72, col, 1.6, true)
+				draw_line(c + Vector2(s, s) * 0.72, c + Vector2(-s, -s) * 0.72, col, 1.6, true)
+		"cav":
+			draw_arc(c + Vector2(s * 0.5, s * 0.6), s * 1.35, PI * 0.98, PI * 1.55, 9, col, 1.8, true)
+			draw_line(c + Vector2(-s * 0.95, s * 0.35), c + Vector2(-s * 0.35, s * 0.75), col, 1.6, true)
+			if u.d.get("lance", false): draw_line(c + Vector2(s * 0.7, s), c + Vector2(s * 0.7, -s), col, 1.4, true)
+			if u.d.look == "cui": draw_circle(c + Vector2(s * 0.35, s * 0.35), s * 0.30, col)
+		"art":
+			draw_line(c + Vector2(-s * 0.8, -s * 0.1), c + Vector2(s, -s * 0.55), col, 2.8, true)
+			draw_arc(c + Vector2(-s * 0.1, s * 0.35), s * 0.48, 0, TAU, 12, col, 1.5, true)
+
+func doing(c: Vector2, u: Battalion) -> void: # a small sign: running, fighting, shooting, marching, square
+	var col := Color(1.0, 0.92, 0.72)
+	if u.state == "rout": # a white flag
+		draw_circle(c, 9.0, Color(0.35, 0.06, 0.05, 0.9))
+		draw_line(c + Vector2(-3, 6), c + Vector2(-3, -6), Color.WHITE, 1.4, true)
+		draw_rect(Rect2(c + Vector2(-3, -6), Vector2(7, 5)), Color.WHITE)
+	elif not u.fighting.is_empty():
+		draw_circle(c, 9.0, Color(0.45, 0.08, 0.06, 0.9))
+		for s in [-1.0, 1.0]: draw_line(c + Vector2(-5 * s, 5), c + Vector2(5 * s, -5), Color.WHITE, 1.8, true)
+	elif u.aiming > 0.0 or u.busy_firing() or not u.due.is_empty():
+		draw_circle(c, 9.0, Color(0.05, 0.05, 0.06, 0.8))
+		for a in 8: draw_line(c + Vector2.from_angle(a * TAU / 8) * 2.5, c + Vector2.from_angle(a * TAU / 8) * (6.5 if a % 2 == 0 else 4.5), Color(1.0, 0.75, 0.32), 1.5, true)
+	elif u.form == "square":
+		draw_circle(c, 9.0, Color(0.05, 0.05, 0.06, 0.8))
+		draw_rect(Rect2(c - Vector2(4.5, 4.5), Vector2(9, 9)), col, false, 1.8)
+	elif u.speed > 0.4:
+		draw_circle(c, 9.0, Color(0.05, 0.05, 0.06, 0.8))
+		for k in (2 if u.speed > u.d.walk * 1.3 else 1): draw_polyline(PackedVector2Array([c + Vector2(-3, 3 - k * 5), c + Vector2(0, -1 - k * 5), c + Vector2(3, 3 - k * 5)]), col, 1.8, true)
+
+# ---------- the battle screen since v0.049: small panels of navy and brass, paper for what is written, NTW's own signs ----------
+
+var HIGH := 120.0                 # how tall the panels at the bottom are just now
+var floor_ := Rect2()             # where they lie
+var map_rect := Rect2()
+var map_pic: Texture2D
+var map_of = null
+var flag_rects: Array = []        # [Rect2, regiments] of the flags over the field and on the small map
+var shifts := []                  # how far the signs on the small map were moved apart, and when
+var apart_at := -9.0
+var tip_at := Vector2.INF         # for pictures: where the pointer would be
+const NAVY := Color(0.105, 0.155, 0.275)
+const CREAM := Color(0.925, 0.878, 0.753)
+const SHEET := Color(0.90, 0.85, 0.71)
+const PEN := Color(0.17, 0.11, 0.05)
+const SEAL := Color(0.62, 0.13, 0.10)
+const ROMANS := ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+
+func brass(r: Rect2, paper := false, seen := 0.94) -> void: # a panel in a thin brass frame
+	draw_rect(r.grow(2.0), Color(0, 0, 0, 0.22))
+	if paper: fade(r, SHEET.lightened(0.10), SHEET.darkened(0.10))
+	else: fade(r, Color(NAVY, seen), Color(NAVY.darkened(0.45), seen))
+	draw_rect(r, Color(0.20, 0.13, 0.04), false, 1.0)
+	draw_rect(r.grow(-1.5), Color(0.66, 0.50, 0.24), false, 2.0)
+	draw_line(r.position + Vector2(2, 1), Vector2(r.end.x - 2, r.position.y + 1), Color(0.88, 0.74, 0.44), 1.0)
+
+func strip(r: Rect2, a := 1.0) -> void: # a slip of paper
+	draw_rect(Rect2(r.position + Vector2(1, 2), r.size), Color(0, 0, 0, 0.28 * a))
+	fade(r, Color(SHEET.lightened(0.12), a), Color(SHEET.darkened(0.08), a))
+	draw_rect(r, Color(0.42, 0.29, 0.12, a), false, 1.0)
+
+func sign_key(u: Battalion) -> String:
+	if u.d.k == "art": return "mortars" if u.d.has("lob") else "horse_artillery" if u.d.has("horse") else "artillery"
+	if u.d.k == "cav": return "lancers" if u.d.get("lance", false) else "cavalry" if u.d.look == "cui" else "missile_cavalry" if u.d.look == "drag" else "light_cavalry"
+	return "grenades" if u.d.look == "gren" else "riflemen" if u.d.get("small", false) else "light_infantry" if u.d.get("light", false) else "line_infantry"
+
+func stamp(k: String, c: Vector2, high: float, col: Color) -> void: # one of NTW's signs
+	var t := Gilt.part(k + ("-s" if high < 24.0 else ""), "u_sign")
+	if t == null: return
+	var z := minf(high / t.region.size.y, high * 1.45 / t.region.size.x)
+	draw_texture_rect_region(t.atlas, Rect2(c - t.region.size * z * 0.5, t.region.size * z), t.region, col)
+
+func tone(u: Battalion) -> Array: # [ground, sign] by their spirits: blue is well, orange is shaky, red is about to break, white runs
+	if u.state == "gone" or u.men <= 0: return [Color(0.13, 0.14, 0.17), Color(0.42, 0.42, 0.44)]
+	if u.state == "rout": return [Color(0.957, 0.933, 0.867), Color(0.55, 0.10, 0.09)]
+	if u.mor < Data.WAVER: return [Color(0.71, 0.165, 0.125), Color.WHITE]
+	if u.mor < Data.SHAKEN: return [Color(0.85, 0.596, 0.11), Color(0.14, 0.08, 0.01)]
+	return [Color(0.184, 0.341, 0.659), Color.WHITE]
+
+func breath(u: Battalion) -> Color: # rested is pale blue, tired amber, worn out red
+	return Color(0.62, 0.84, 1.0) if u.tired < Data.WINDED else Color(0.86, 0.88, 0.80) if u.tired < Data.TIRED else Color(1.0, 0.74, 0.25) if u.tired < Data.VERY_TIRED else Color(1.0, 0.36, 0.24)
+
+func tile(r: Rect2, u: Battalion) -> void: # a regiment as a sign
+	var c := tone(u)
+	var gone: bool = u.state == "gone" or u.men <= 0
+	draw_rect(r, c[0])
+	stamp(sign_key(u), r.get_center() - Vector2(0, 1.5), r.size.y * 0.68, c[1])
+	if not gone:
+		var b := Rect2(r.position + Vector2(2, r.size.y - 4.0), Vector2(r.size.x - 4, 2.5))
+		draw_rect(b, Color(0.04, 0.06, 0.12))
+		if u.side == 0: # how much breath they have left: a bar along the right edge that sinks and turns red
+			var v := Rect2(r.end.x - 4.5, r.position.y + 2, 3.0, r.size.y - 7.0)
+			var k: float = 1.0 - u.tiredness()
+			draw_rect(v, Color(0.04, 0.06, 0.12))
+			draw_rect(Rect2(v.position + Vector2(0, v.size.y * (1.0 - k)), Vector2(3.0, v.size.y * k)), breath(u))
+		draw_rect(Rect2(b.position, Vector2(b.size.x * u.men / u.n0, b.size.y)), Color(0.65, 0.88, 0.49) if u.state != "rout" else Color(0.55, 0.10, 0.09))
+	var fight: bool = not gone and not u.fighting.is_empty() and fmod(main.wall, 1.0) < 0.6
+	draw_rect(r, Color(1.0, 0.95, 0.75) if u in main.chosen else Color(1.0, 0.36, 0.26) if fight else CREAM if u == main.hover else Color(0.04, 0.06, 0.12), false, 2.0 if u in main.chosen else 1.4 if fight else 1.0)
+	if u.posted: draw_colored_polygon(PackedVector2Array([Vector2(r.end.x - 8, r.position.y), Vector2(r.end.x, r.position.y), Vector2(r.end.x, r.position.y + 8)]), Color(1.0, 0.82, 0.36)) # detached
+	card_rects.append([r, u])
+
+func face(n: String, nat: String, c: Vector2, d: float) -> void: # a portrait in its thin cream trim
+	var t := Gilt.bust(n, nat, d < 70.0)
+	draw_circle(c + Vector2(0, 1.5), d * 0.5 + 1.0, Color(0, 0, 0, 0.45))
+	if t: draw_texture_rect_region(t.atlas, Rect2(c - Vector2(d, d) * 0.5, Vector2(d, d)), t.region)
+	else:
+		draw_circle(c, d * 0.5, CREAM)
+		draw_circle(c, d * 0.455, NAVY)
+
+func state_of(u: Battalion) -> String:
+	if u.state == "gone" or u.men <= 0: return "Lost"
+	if u.state == "rout": return "Running away"
+	if not u.fighting.is_empty(): return "Fighting"
+	if u.charge and u.speed > 2: return "Charging"
+	if u.d.k == "art" and u.guns_left() == 0: return "All guns lost"
+	if u.left: return "Away from their guns"
+	if u.d.k == "art" and u.guns_left() < u.d.guns and u.fighting.is_empty() and u.speed < 0.3 and not u.pushing: return "%d of %d guns left" % [u.guns_left(), u.d.guns]
+	if u.towed and u.speed < 0.3: return "Limbered"
+	if u.pushing: return "Pushing the guns"
+	if u.d.has("ammo") and u.ammo <= 0: return "Out of cartridges"
+	if u.busy_forming() and u.speed < 0.3: return "Forming"
+	if u.speed > 3.0 and not u.is_cav(): return "Running"
+	if u.speed > 0.4: return "Marching" if not u.is_cav() else "Riding"
+	if u.busy_firing() or u.aiming > 0: return "Firing"
+	return "Bayonets ready" if u.melee and u.d.k == "inf" else "Standing"
+
+func ntw_cards(size_: Vector2) -> void: # everything along the bottom
+	var b: Battle = main.battle
+	var mine: Array = b.units.filter(func(u): return u.side == 0 and not u.ally)
+	var bodies := [] # [corps or -2, regiments]
+	for k in b.mine:
+		if b.corps[k].men0 > 0: bodies.append([k, mine.filter(func(u): return u.corps == k)])
+	var own := mine.filter(func(u): return u.corps < 0 or u.corps >= b.mine)
+	if not own.is_empty() and (not bodies.is_empty() or own.size() > 18): bodies.append([-2, own])
+	if bodies.is_empty():
+		photo_cards(size_, mine)
+		return
+	var gap := 5.0
+	var w := minf(228.0, (size_.x - 16.0 - gap * (bodies.size() - 1)) / bodies.size())
+	if bodies.size() == 1: w = 330.0
+	var rows := 1
+	var plans := []
+	for q in bodies:
+		var p := flow(q[1], w - 12.0)
+		plans.append(p[0])
+		rows = maxi(rows, p[1])
+	HIGH = 42.0 + rows * 22.0
+	var x := (size_.x - (w + gap) * bodies.size() + gap) * 0.5
+	floor_ = Rect2(x, size_.y - HIGH - 5.0, (w + gap) * bodies.size() - gap, HIGH)
+	for i in bodies.size():
+		corps_panel(Rect2(x, floor_.position.y, w, HIGH), bodies[i][0], bodies[i][1], plans[i])
+		x += w + gap
+
+func flow(l: Array, w: float) -> Array: # brigade after brigade along the rows: [[place, brigade number or regiment]...], rows
+	var by := {}
+	for u in l:
+		if not by.has(u.brigade): by[u.brigade] = []
+		by[u.brigade].append(u)
+	var out := []
+	var x := 0.0
+	var row := 0
+	var ks := by.keys()
+	ks.sort()
+	for k in ks:
+		var need: float = 15.0 + by[k].size() * 26.0
+		if x > 0.0 and x + need > w:
+			x = 0.0
+			row += 1
+		out.append([Vector2(x, row * 22.0), k, minf(need, w)])
+		x += 15.0
+		for u in by[k]:
+			if x + 25.0 > w:
+				x = 15.0
+				row += 1
+			out.append([Vector2(x, row * 22.0), u])
+			x += 26.0
+		x += 5.0
+	return [out, row + 1]
+
+func corps_panel(r: Rect2, k: int, own: Array, plan: Array) -> void: # a corps: its general, his order, his men, every regiment by brigades
+	var b: Battle = main.battle
+	var c: Dictionary = {} if k < 0 else b.corps[k]
+	var held: bool = k >= 0 and main.corps_on == k and main.corps_held()
+	var aim: bool = main.helping >= 0 and k >= 0 and k != main.helping
+	brass(r)
+	var at := get_local_mouse_position()
+	var head := Rect2(r.position, Vector2(r.size.x, 38))
+	corps_rects.append([head, k, false])
+	if held or aim: draw_rect(r.grow(1.0), Color(1.0, 0.92, 0.66, 1.0 if held else 0.5 + 0.5 * sin(main.wall * 5.0)), false, 2.5)
+	elif head.has_point(at): fade(head.grow(-3.0), Color(1, 1, 1, 0.10), Color(1, 1, 1, 0.02))
+	var men := 0
+	var live := own.filter(func(u): return u.state == "ready" and u.men > 0)
+	for u in live: men += u.men
+	var x := r.position.x + 8.0
+	if k >= 0:
+		face(c.chief.get("n", ""), b.nations[0], r.position + Vector2(21, 20), 30.0)
+		x += 34.0
+	var w := r.end.x - x - 8.0
+	var lead := 0.0
+	if k >= 0:
+		var me_: bool = c.order == "own"
+		var chip := Rect2(r.end.x - 60.0, r.position.y + 5.0, 54.0, 16.0)
+		lead = 60.0
+		lead_rects.append([chip, k])
+		draw_rect(chip, Color(0.62, 0.45, 0.13, 0.95) if me_ else Color(0.11, 0.15, 0.26, 0.95))
+		draw_rect(chip, Color(1.0, 0.92, 0.66) if chip.has_point(at) else Color(0.62, 0.52, 0.32), false, 1.0)
+		text(chip.position + Vector2(0, 12), "I lead" if me_ else "General", 11, Color.WHITE if me_ else CREAM, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, 0)
+	text(Vector2(x, r.position.y + 17), "Your own" if k < 0 else c.n, 14, Color(0.96, 0.84, 0.55), HORIZONTAL_ALIGNMENT_LEFT, w - 34 - lead, 0)
+	text(Vector2(x, r.position.y + 17), main.comma(men), 13, CREAM, HORIZONTAL_ALIGNMENT_RIGHT, w - lead, 0)
+	var what: String = "They take orders from you" if k < 0 else "Gone from the field" if live.is_empty() else "You lead them" if c.order == "own" else General.ORDER[c.order][3] + (" " + b.corps[c.help].n if c.order == "support" and c.help >= 0 else "")
+	var how: String = c.get("going", "") if k >= 0 and not live.is_empty() else ""
+	if k >= 0 and not live.is_empty() and c.get("foe", "") != "" and (c.phase == "fight" or how in ["Winning", "Even", "Losing"]): what = ("Fighting " if c.order in ["attack", "left", "right", "support"] else "Facing " if c.order == "hold" else what + ", ") + String(c.foe).trim_prefix("Archduke ").trim_prefix("Prince ")
+	var room := w
+	if how != "":
+		var tag := {"Winning": Color(0.52, 0.86, 0.47), "Even": Color(0.93, 0.86, 0.62), "Losing": Color(1.0, 0.45, 0.36), "Idle": Color(1.0, 0.77, 0.30)}
+		text(Vector2(x, r.position.y + 32), how, 12, tag[how], HORIZONTAL_ALIGNMENT_RIGHT, w, 0)
+		room -= font.get_string_size(how, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 6.0
+	while what.length() > 8 and font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > room: what = what.trim_suffix("…").left(-1) + "…"
+	text(Vector2(x, r.position.y + 32), what, 12, Color(1.0, 0.66, 0.48) if k >= 0 and c.phase == "fight" else Color(0.85, 0.79, 0.64), HORIZONTAL_ALIGNMENT_LEFT, w, 0)
+	var o := r.position + Vector2(6, 40)
+	for q in plan:
+		if q[1] is Battalion: tile(Rect2(o + q[0], Vector2(24, 19)), q[1])
+		else:
+			var n := Rect2(o + q[0], Vector2(14, 19))
+			brig_rects.append([n, q[1]])
+			var on: bool = not main.chosen.is_empty() and main.chosen.all(func(u): return is_instance_valid(u) and u.brigade == q[1]) and not held
+			if on: draw_rect(Rect2(o + q[0] - Vector2(1, 1.5), Vector2(q[2], 22)), Color(1.0, 0.89, 0.59, 0.30))
+			text(n.position + Vector2(0, 14), str(q[1] + 1) if q[1] >= 0 else "", 12, Color.WHITE if n.has_point(at) else Color(0.94, 0.81, 0.51), HORIZONTAL_ALIGNMENT_CENTER, 14, 0)
+
+func photo_cards(size_: Vector2, mine: Array) -> void: # a smaller army: every regiment with its own picture
+	var by: bool = not main.battle.brigs.is_empty()
+	var many := 1
+	if by:
+		var l := []
+		many = 0
+		for b in main.battle.brigs.size():
+			var own := mine.filter(func(u): return u.brigade == b)
+			if not own.is_empty(): many += 1
+			l.append_array(own)
+		mine = l
+	var n := mine.size()
+	if n == 0: return
+	var top_ := 25.0 if by else 6.0
+	HIGH = 92.0 + top_
+	var w := minf(66.0, (size_.x - 40.0 - 10.0 * (many - 1)) / n)
+	var wide := n * w + 10.0 * (many - 1) + 10.0
+	floor_ = Rect2((size_.x - wide) * 0.5, size_.y - HIGH - 5.0, wide, HIGH)
+	brass(floor_, false, 0.84)
+	var x := floor_.position.x + 7.0
+	for i in n:
+		var u: Battalion = mine[i]
+		if by and i > 0 and u.brigade != mine[i - 1].brigade: x += 10.0
+		var y := floor_.position.y + top_
+		if by and (i == 0 or u.brigade != mine[i - 1].brigade):
+			var own: int = mine.filter(func(o): return o.brigade == u.brigade).size()
+			var q: Dictionary = main.battle.brigs[u.brigade]
+			var hr := Rect2(x, y - 19.0, own * w - 4.0, 17)
+			brig_rects.append([hr, u.brigade])
+			var over := hr.has_point(get_local_mouse_position())
+			if u.led: fade(hr, Color(SEAL, 0.95), Color(SEAL.darkened(0.4), 0.95))
+			draw_line(Vector2(hr.position.x, hr.end.y), hr.end, CREAM if over else Color(0.66, 0.50, 0.24), 1.0)
+			var t := "%d" % (u.brigade + 1)
+			if own > 1: t += "  " + q.n + ("" if q.chief.is_empty() or own < 3 else ", " + q.chief.n)
+			text(hr.position + Vector2(4, 13), t, 12, CREAM if over else Color(0.96, 0.84, 0.55), HORIZONTAL_ALIGNMENT_LEFT, hr.size.x - 6, 0)
+		ntw_card(Rect2(x, y, w - 4.0, 86.0), u)
+		x += w
+
+# ---------- over the field ----------
+
+func bands() -> Array: # regiments that share a flag: [side, regiments, brigade or -1]. Brigades in great battles, single regiments from close by
+	var b: Battle = main.battle
+	var live := b.units.filter(func(u): return u.state != "gone" and u.men > 0 and (u.side == 0 or u.seen))
+	if live.size() <= 26 or main.dist < 170.0: return live.map(func(u): return [u.side, [u], -1])
+	var far := live.filter(func(u): return b.mine > 0 and u.corps >= 0 and u.corps < b.corps.size() and not u.posted and not u in main.chosen and Vector2(main.cam.position.x, main.cam.position.z).distance_to(u.mid) > 430.0)
+	var by := {} # far away one flag stands for a whole corps
+	for u in far:
+		if not by.has(u.corps): by[u.corps] = [u.side, [], -1]
+		by[u.corps][1].append(u)
+	return troops(live.filter(func(u): return not u in far)) + by.values()
+
+func troops(live: Array) -> Array:
+	var by := {}
+	for u in live:
+		var k: String = "0-%d" % u.brigade if u.side == 0 and not u.ally and u.brigade >= 0 else u.get_meta("band", "u%d" % u.get_instance_id())
+		if not by.has(k): by[k] = [u.side, [], u.brigade if u.side == 0 and not u.ally else -1]
+		by[k][1].append(u)
+	return by.values()
+
+func most(l: Array) -> Battalion: # who gives the group its sign
+	var n := {}
+	var best: Battalion = l[0]
+	for u in l:
+		var k := sign_key(u)
+		n[k] = n.get(k, 0) + 1
+		if n[k] > n[sign_key(best)]: best = u
+	return best
+
+func on_screen(p: Vector2, up: float, size_: Vector2) -> Vector2: # INF: not to be seen
+	var v := Vector3(p.x, Land.h(p.x, p.y) + up, p.y)
+	if main.cam.is_position_behind(v): return Vector2.INF
+	var q: Vector2 = main.cam.unproject_position(v)
+	return q if q.x > -30 and q.y > -10 and q.x < size_.x + 30 and q.y < size_.y + 40 else Vector2.INF
+
+func lost_ones() -> Array: # enemies who were in sight and are not any more
+	var b: Battle = main.battle
+	if not b.fog: return []
+	return b.units.filter(func(u): return u.side == 1 and not u.seen and u.alive() and u.seen_at > 0.0 and b.now - u.seen_at < Fog.FORGET)
+
+func last_seen(size_: Vector2) -> void: # a pale flag with a question mark at the place
+	var b: Battle = main.battle
+	var taken: Array[Vector2] = []
+	for u in lost_ones():
+		var p := on_screen(u.seen_spot, 4.4, size_)
+		if p == Vector2.INF or taken.any(func(o): return o.distance_to(p) < 30.0): continue
+		taken.append(p)
+		var k := clampf(1.15 - (b.now - u.seen_at) / Fog.FORGET, 0.15, 0.85)
+		var r := Rect2(p - Vector2(13, 26), Vector2(26, 18))
+		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(p.x, r.end.y + 7), Vector2(r.position.x, r.end.y)])
+		draw_colored_polygon(pts, Color(0.42, 0.40, 0.36, k * 0.75))
+		pts.append(pts[0])
+		draw_polyline(pts, Color(0.92, 0.88, 0.76, k), 1.2, true)
+		text(r.position + Vector2(9, 14.5), "?", 15, Color(1, 1, 1, k), HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+
+func pennants(size_: Vector2) -> void:
+	last_seen(size_)
+	var list := bands()
+	var eye := Vector2(main.cam.position.x, main.cam.position.z)
+	for q in list: # his own and the near ones first. What would lie on top of another flag is left out
+		var first: bool = q[1].any(func(u): return u in main.chosen or u == main.hover)
+		q.append(-1.0 if first else eye.distance_to(q[1][0].mid) + (0.0 if q[1].size() > 1 else 60.0))
+	list.sort_custom(func(p, z): return p[3] < z[3])
+	var taken: Array[Rect2] = []
+	var b_: Battle = main.battle
+	for q in list:
+		var l: Array = q[1]
+		var m := Vector2.ZERO
+		var men := 0
+		var full := 0
+		var fight := false
+		var runs := 0
+		for u in l:
+			m += u.mid / l.size()
+			men += u.men
+			full += u.n0
+			fight = fight or not u.fighting.is_empty()
+			runs += int(u.state == "rout")
+		var p := on_screen(m, 5.2 if l[0].is_cav() else 4.4, size_)
+		if p == Vector2.INF: continue
+		var left_ := false
+		if l.size() == 1: for x in b_.reliefs: if l[0] in [x.out, x["in"]]: # two regiments in one place: their signs stand side by side
+			var o := on_screen((x["in"] if l[0] == x.out else x.out).mid, 4.4, size_)
+			if o == Vector2.INF or o.distance_to(p) > 74.0: continue
+			left_ = p.x < o.x if absf(p.x - o.x) > 6.0 else l[0] == x.out
+			p.x = (p.x + o.x) * 0.5 + (-37.0 if left_ else 37.0)
+		var on: bool = l.any(func(u): return u in main.chosen)
+		var big: bool = on or main.hover != null and main.hover in l
+		var s := (1.0 if l.size() == 1 else 1.18) * (1.15 if big else 1.0)
+		var u := most(l)
+		var col: Color = Data.NATION[u.key.left(2)].side.darkened(0.18)
+		if runs * 2 > l.size(): col = Color(0.94, 0.92, 0.86)
+		var r := Rect2(p - Vector2(14, 27) * s, Vector2(28, 19) * s)
+		if not on and taken.any(func(o): return o.intersection(r).get_area() > r.get_area() * 0.35): continue
+		taken.append(r)
+		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(p.x, r.end.y + 7 * s), Vector2(r.position.x, r.end.y)])
+		draw_line(p, p - Vector2(0, 4 * s), CREAM, 1.5)
+		draw_colored_polygon(pts, col)
+		pts.append(pts[0])
+		draw_polyline(pts, Color(1.0, 0.95, 0.75) if on else Color(1.0, 0.36, 0.26) if fight and fmod(main.wall, 1.0) < 0.6 else Color(0.94, 0.81, 0.51), 2.4 if on else 1.3, true)
+		stamp(sign_key(u), r.get_center() + Vector2(0, 1), 14.0 * s, Color.WHITE if runs * 2 <= l.size() else Color(0.55, 0.10, 0.09))
+		var bar_ := Rect2(r.position.x, r.position.y - 4.5, r.size.x, 3.0)
+		draw_rect(bar_.grow(0.7), Color(0.03, 0.05, 0.10, 0.8))
+		var worst: Battalion = l.reduce(func(a, z): return z if z.mor < a.mor else a)
+		draw_rect(Rect2(bar_.position, Vector2(bar_.size.x * men / maxf(1.0, full), 3.0)), mood_col(worst))
+		if l[0].side == 0 and not l[0].ally and runs == 0: # their breath, and a word when it matters
+			var w: Battalion = l.reduce(func(a, z): return z if z.tired > a.tired else a)
+			var v := Rect2(r.end.x + 2.0, r.position.y, 3.0, r.size.y)
+			draw_rect(v.grow(0.7), Color(0.03, 0.05, 0.10, 0.8))
+			draw_rect(Rect2(v.position + Vector2(0, v.size.y * w.tiredness()), Vector2(3.0, v.size.y * (1.0 - w.tiredness()))), breath(w))
+			var need: bool = main.chosen.any(func(u): return u.side == 0 and u.tired > Data.TIRED)
+			if l.size() == 1 and main.dist < 260.0 and (w.tired > Data.TIRED or need and w.tired < Data.RELIEF.fresh and w.d.k == "inf"): 
+				var t := tired_word(w).left(1).to_upper() + tired_word(w).substr(1)
+				var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				var plate_ := Rect2(r.position.x - tw - 18.0 if left_ else r.end.x + 8.0, r.get_center().y - 10.0, tw + 12.0, 20.0)
+				if not taken.any(func(o): return o != r and o.intersects(plate_)):
+					taken.append(plate_)
+					draw_rect(plate_, Color(0.03, 0.05, 0.10, 0.82))
+					draw_rect(plate_, Color(breath(w), 0.55), false, 1.0)
+					text(plate_.position + Vector2(6, 15), t, 14, breath(w).lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+		if Aide.how != "off" and l[0].side == 0 and not l[0].ally and Aide.waits(b_, l[0]) != null: # an order is on its way: still on the old one
+			letter(Rect2(r.position.x - 17.0, r.position.y - 8.0, 15, 11))
+			if big:
+				var t := "Still on the old order"
+				var o := Rect2(r.position.x - 24.0, r.position.y - 32.0, font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 12.0, 20.0)
+				draw_rect(o, Color(0.03, 0.05, 0.10, 0.82))
+				draw_rect(o, Color(1.0, 0.90, 0.62, 0.55), false, 1.0)
+				text(o.position + Vector2(6, 15), t, 14, Color(1.0, 0.93, 0.74), HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+		flag_rects.append([Rect2(r.position, r.size + Vector2(0, 7 * s + 8.0)), l, q[2] if l.size() > 1 else -1])
+
+var plan_rects := []                 # [place, what a click does, which step]
+var foe_faces := []                  # [place, staff]: enemy generals he can click on
+var me_rects := []                   # where a click takes the player himself
+
+func circle(s: Suite) -> void: # how far he is felt: a faint broken line on the grass
+	if s == null: return
+	var at := s.at()
+	var r := Presence.wide(s)
+	var n := 72
+	for i in n:
+		var p := []
+		for k in 3:
+			var a := (i + k * 0.27) / n * TAU
+			var q := at + Vector2(sin(a), cos(a)) * r
+			var v := Vector3(q.x, Land.h(q.x, q.y) + 0.4, q.y)
+			if main.cam.is_position_behind(v): break
+			p.append(main.cam.unproject_position(v))
+		if p.size() == 3 and (main.dist > 45.0 or main.cam.position.distance_to(Vector3(at.x + sin(i / float(n) * TAU) * r, main.cam.position.y, at.y + cos(i / float(n) * TAU) * r)) > r): draw_polyline(PackedVector2Array(p), Color(1.0, 0.97, 0.86, 0.34), 1.6, true)
+	if main.wall < main.ride_until or not s.auto and s.at().distance_to(s.place) > 12.0: line3(at, s.place, Color(0.40, 0.68, 1.0, 0.7))
+
+func moods(size_: Vector2) -> void: # with himself in hand: what his being there does for each regiment
+	var b: Battle = main.battle
+	var s := b.myself
+	for u in b.units:
+		if u.side != 0 or u.state == "gone" or not Presence.inside(s, u): continue
+		var t := ""
+		var col := Color(1.0, 0.93, 0.70)
+		if b.now - u.last.steadied < 8.0:
+			t = "Rallying"
+			col = Color(0.72, 0.86, 1.0)
+		elif b.now - u.last.inspired < Data.CHIEF.inspire_for: t = "Inspired +%d" % roundi(Data.CHIEF.lift + Data.CHIEF.inspire)
+		elif u.state == "rout": continue
+		else: t = "+%d" % roundi(Data.CHIEF.lift)
+		var p := on_screen(u.mid, 5.2 if u.is_cav() else 4.4, size_)
+		if p != Vector2.INF: text(p + Vector2(-60, -30), t, 12, col, HORIZONTAL_ALIGNMENT_CENTER, 120, 4)
+
+func me_card() -> void: # his own card, left of his men
+	var s: Suite = main.battle.myself
+	if s == null or floor_.size.x < 1.0: return
+	var r := Rect2(floor_.position.x - 80.0, floor_.end.y - 92.0, 74, 92)
+	if r.position.x < 4.0: r.position = Vector2(4.0, floor_.position.y - 97.0)
+	brass(r, false, 0.84)
+	me_rects.append(r)
+	var on: bool = main.leading()
+	if on: draw_rect(r.grow(1.0), Color(1.0, 0.92, 0.66), false, 2.5)
+	elif r.has_point(get_local_mouse_position()): fade(r.grow(-3.0), Color(1, 1, 1, 0.10), Color(1, 1, 1, 0.02))
+	face(s.title, main.battle.nations[0], r.position + Vector2(37, 34), 54.0)
+	text(Vector2(r.position.x, r.position.y + 76), "You", 13, Color(0.96, 0.84, 0.55), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 0)
+	text(Vector2(r.position.x, r.position.y + 88), "C", 10, Color(0.85, 0.79, 0.64), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 0)
+
+func letter(r: Rect2) -> void:
+	draw_rect(r, SHEET.lightened(0.15))
+	draw_rect(r, PEN, false, 1.0)
+	draw_polyline(PackedVector2Array([r.position, r.get_center() + Vector2(0, 1.5), Vector2(r.end.x, r.position.y)]), PEN, 1.0, true)
+
+var camp_rect := Rect2()             # the label of his camp: before the battle he can take hold of it
+
+func slip(q: Vector2, t: String, t2: String, col := PEN) -> Rect2: # two lines on paper over a spot
+	var w := maxf(font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x, font.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 18.0
+	var r := Rect2(q - Vector2(w * 0.5, 54 if t2 != "" else 38), Vector2(w, 38 if t2 != "" else 23))
+	draw_line(q, Vector2(q.x, r.end.y), CREAM, 2.0)
+	strip(r)
+	text(Vector2(r.position.x, r.position.y + 17), t, 15, col, HORIZONTAL_ALIGNMENT_CENTER, w, 0)
+	if t2 != "": text(Vector2(r.position.x, r.position.y + 32), t2, 12, Color(0.42, 0.26, 0.10), HORIZONTAL_ALIGNMENT_CENTER, w, 0)
+	return r
+
+func camps(size_: Vector2) -> void: # the camps and their wagons
+	camp_rect = Rect2()
+	var b: Battle = main.battle
+	for k in b.parks:
+		if k == null or k.side == 1 and not k.known: continue
+		var eye := Vector2(main.cam.position.x, main.cam.position.z)
+		var far: bool = eye.distance_to(k.spot) > 420.0 and k.grip == 0.0 and not b.placing() # the small map shows it
+		var q := Vector2.INF if far else on_screen(k.spot, 3.4, size_)
+		if q != Vector2.INF:
+			var bad: bool = k.lost or k.grip > 0.0
+			var n := int(ceilf(k.loads))
+			var t2: String = "" if k.side == 1 or k.lost else "%d wagon load%s of cartridges" % [n, "" if n == 1 else "s"] if k.loads >= 0.05 else "no cartridges left"
+			var r := slip(q, "The camp is lost" if k.lost and k.side == 0 else "Their camp, taken" if k.lost else "Enemies in the camp!" if bad and k.side == 0 else "Camp" if k.side == 0 else "Their camp", t2, SEAL if bad or k.side == 1 else PEN)
+			if k.side == 0 and not k.lost: camp_rect = r
+		if k.side == 1: continue
+		for w in k.wagons:
+			if w.state != "out" and w.state != "serve": continue
+			var p := on_screen(w.p, 2.6, size_)
+			var u: Battalion = w.u
+			if not is_instance_valid(u): continue
+			if w.state == "out" and (u in main.chosen or main.marks.visible): dashes(w.p, k.behind(u))
+			if p != Vector2.INF and eye.distance_to(w.p) < 260.0 and p.y > 120.0: slip(p, "To %s" % u.title if w.state == "out" else "Cartridges for %s" % u.title if u.d.k == "inf" else "Shot for %s" % u.title, "%d shots a %s left" % [u.ammo, "man" if u.d.k == "inf" else "gun"], PEN)
+
+func dashes(a: Vector2, z: Vector2) -> void: # the way of a wagon
+	var n := clampi(int(a.distance_to(z) / 9.0), 1, 40)
+	for i in n: line3(a.lerp(z, (i + 0.15) / n), a.lerp(z, (i + 0.7) / n), Color(0.96, 0.78, 0.36, 0.95))
+
+func generals(size_: Vector2) -> void: # their faces over the staffs
+	var taken: Array[Rect2] = []
+	for s in main.battle.couriers: # aides with his orders
+		if not s is Aide or s.side == 1 or s.gone or s.back: continue
+		var q := on_screen(s.at(), 3.2, size_)
+		if q == Vector2.INF: continue
+		var t: String = s.words()
+		var t2 := "Your aide, there in %d s" % ceili(s.left())
+		var w := maxf(font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, font.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x) + 16.0
+		var r := Rect2(q - Vector2(w * 0.5, 52), Vector2(w, 38))
+		draw_line(q, q - Vector2(0, 14), CREAM, 2.0)
+		if taken.any(func(o): return o.intersects(r)): r = Rect2(q - Vector2(9, 27), Vector2(18, 13)) # no room for words: the letter alone
+		taken.append(r)
+		strip(r)
+		if r.size.x < 20.0:
+			letter(r)
+			continue
+		text(r.position + Vector2(8, 16), t2, 14, PEN, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+		text(r.position + Vector2(8, 32), t, 13, Color(0.42, 0.26, 0.10), HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	for s in main.battle.couriers: # and those who were taken
+		if not s is Captive or s.gone: continue
+		var q := on_screen(s.at(), 3.6, size_)
+		if q == Vector2.INF: continue
+		draw_line(q, q - Vector2(0, 12), CREAM, 2.0)
+		face(s.title, s.nat, q - Vector2(0, 24), 26.0)
+		draw_arc(q - Vector2(0, 24), 14.0, 0, TAU, 30, Color(1.0, 0.45, 0.36) if s.side == 0 else Color(0.62, 0.92, 0.55), 2.5, true)
+		text(q + Vector2(17, -20), "Prisoner", 12, Color(1.0, 0.6, 0.5) if s.side == 0 else GOOD, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+	if main.leading(): moods(size_)
+	var b: Battle = main.battle
+	for s in b.suites:
+		if s.gone or s.side == 1 and not s.seen: continue
+		var p := on_screen(s.at(), 3.6, size_)
+		if p == Vector2.INF: continue
+		var held: bool = s.side == 0 and s.corps >= 0 and s.corps == main.corps_on and main.corps_held() or s.own and main.leading()
+		var c := p - Vector2(0, 27)
+		if s.own: me_rects.append(Rect2(c - Vector2(16, 16), Vector2(32, 32)))
+		if s.side == 1: foe_faces.append([Rect2(c - Vector2(17, 17), Vector2(34, 34)), s])
+		if s.grip > 0.0: draw_arc(c, 19.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(s.grip / Data.CHIEF.seize, 0.0, 1.0), 30, Color(1.0, 0.34, 0.24), 4.0, true) # how close they are to taking him
+		draw_line(p, p - Vector2(0, 12), CREAM, 2.0)
+		if held: draw_circle(c, 18.5, Color(1.0, 0.92, 0.62))
+		face(s.title, s.nat, c, 32.0)
+		text(c + Vector2(20, 5), s.title, 13, Color.WHITE if s.side == 0 else Color(1.0, 0.86, 0.72), HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+		if s.side == 0 and s.corps >= 0 and s.corps < b.mine and not s.own: corps_rects.append([Rect2(c - Vector2(16, 16), Vector2(32, 32)), s.corps, false])
+
+func corps_ways() -> void: # where the corps he holds is going. Space: all of them
+	var b: Battle = main.battle
+	for k in b.mine:
+		var c: Dictionary = b.corps[k]
+		var own := General.of(b, k)
+		if own.is_empty() or not own.any(func(u): return u.led) or c.order == "own": continue
+		if not (main.corps_on == k and main.corps_held() or b.placing() and c.has("first") or main.marks.visible and main.ghosts.is_empty()): continue
+		var to: Vector2 = c.aim if c.phase == "fight" or c.order in ["attack", "left", "right"] else c.post
+		var col := Color(1.0, 0.42, 0.30, 0.85) if c.order in ["attack", "left", "right"] else Color(0.40, 0.68, 1.0, 0.85)
+		var from := General.middle(own)
+		if c.phase == "march" and not c.path.is_empty():
+			for q in c.path:
+				line3(from, q, col)
+				from = q
+		if from.distance_to(to) > 12.0: line3(from, to, col)
+		arrow(to, c.yaw, col)
+
+static var number_ := RegEx.create_from_string("\\d+")
+
+func ntw_card(r: Rect2, u: Battalion) -> void: # one regiment: its own soldier, its sign, its men, its courage
+	card_rects.append([r, u])
+	var gone: bool = u.state == "gone" or u.men <= 0
+	var on: bool = u in main.chosen
+	var nat: Color = Data.NATION[u.key.left(2)].side
+	fade(r, nat.darkened(0.40) if not gone else Color(0.16, 0.16, 0.17), Color(0.04, 0.05, 0.09))
+	var t := Gilt.card(u.key)
+	if t: # his picture fills the card, cut at the sides
+		var whole := t.region.size
+		var want := r.size.x / r.size.y
+		var part := Vector2(whole.y * want, whole.y) if want < whole.x / whole.y else Vector2(whole.x, whole.x / want)
+		var from := t.region.position + (whole - part) * Vector2(0.62 if u.d.k == "inf" else 0.5, 0.0)
+		draw_texture_rect_region(t.atlas, r, Rect2(from, part), Color(0.30, 0.30, 0.33, 0.9) if gone else Color(1.0, 0.55, 0.5) if u.state == "rout" and fmod(main.wall, 0.8) < 0.4 else Color(1.12, 1.12, 1.12))
+	fade(Rect2(r.position.x, r.end.y - 34, r.size.x, 24), Color(0, 0, 0, 0), Color(0.02, 0.03, 0.06, 0.92))
+	draw_rect(Rect2(r.position.x, r.end.y - 10, r.size.x, 10), Color(0.02, 0.03, 0.06, 0.95))
+	var c := tone(u)
+	var s := Rect2(r.position + Vector2(2, 2), Vector2(21, 16)) # its sign on the colour of its spirits
+	draw_rect(s, c[0])
+	draw_rect(s, Color(0.04, 0.06, 0.12), false, 1.0)
+	stamp(sign_key(u), s.get_center(), 12.0, c[1])
+	var no := number_.search(u.title)
+	if no and r.size.x > 46.0: text(r.position + Vector2(0, 14), no.get_string(), 13, CREAM if not gone else Paper.FADED, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4, 4)
+	var xp: float = u.roster.get("xp", 0.0) # experience: chevrons, as on a sleeve
+	for i in (0 if xp < 25.0 or gone else 1 if xp < 50.0 else 2 if xp < 80.0 else 3):
+		var a := r.position + Vector2(8, 23 + i * 5)
+		draw_polyline(PackedVector2Array([a + Vector2(-4, 3), a, a + Vector2(4, 3)]), Color(0, 0, 0, 0.8), 3.5, true)
+		draw_polyline(PackedVector2Array([a + Vector2(-4, 3), a, a + Vector2(4, 3)]), Paper.TITLE, 1.8, true)
+	text(Vector2(r.position.x, r.end.y - 13), str(u.men) if not gone else "lost", 14, Color.WHITE if not gone else Paper.FADED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 4)
+	if not gone:
+		var b := Rect2(r.position.x + 3, r.end.y - 9, r.size.x - 6, 4) # men left, in the colour of their courage; below it their strength
+		draw_rect(b, Color(1, 1, 1, 0.13))
+		draw_rect(Rect2(b.position, Vector2(b.size.x * float(u.men) / u.n0, 4)), mood_col(u))
+		draw_rect(Rect2(b.position + Vector2(0, 5), Vector2(b.size.x * (1.0 - u.tiredness()), 2)), breath(u))
+		if u.d.has("ammo"):
+			var low: float = float(u.ammo) / maxi(1, u.pouch)
+			if low < 0.35: text(Vector2(r.position.x, r.position.y + 28), str(maxi(0, u.ammo)), 12, Color(1.0, 0.45, 0.35) if low < 0.2 else Color(0.98, 0.82, 0.45), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4, 4)
+		doing(Vector2(r.end.x - 11, r.end.y - 32), u)
+	var fight: bool = not gone and not u.fighting.is_empty() and fmod(main.wall, 1.0) < 0.6
+	draw_rect(r, Color(1.0, 0.95, 0.75) if on else Color(1.0, 0.36, 0.26) if fight else CREAM if u == main.hover else Color(0.66, 0.50, 0.24, 0.8 if not gone else 0.25), false, 2.0 if on else 1.0)
+
+func tired_word(u: Battalion) -> String:
+	return "fresh" if u.tired < Data.ACTIVE else "active" if u.tired < Data.WINDED else "winded" if u.tired < Data.TIRED else "tired" if u.tired < Data.VERY_TIRED else "very tired" if u.tired < Data.EXHAUSTED else "exhausted"
+
+func on_map(p: Vector2) -> Vector2: return map_rect.position + map_rect.size * (Vector2(-p.x, -p.y) / field_span() + Vector2(0.5, 0.5))
+func from_map(p: Vector2) -> Vector2: return -((p - map_rect.position) / map_rect.size - Vector2(0.5, 0.5)) * field_span()
+func field_span() -> float: return 1500.0 * float(main.battle.edge) / Battle.EDGE # metres of field on the small map
+
+func radar(size_: Vector2) -> void: # the field as an officer would sketch it
+	map_rect = Rect2(size_.x - 184, 9, 175, 175)
+	var b: Battle = main.battle
+	if map_of != b:
+		map_of = b
+		var n := 260
+		var im := Image.create_empty(n, n, false, Image.FORMAT_RGB8)
+		var span := field_span()
+		for y in n:
+			for x in n:
+				var p := -(Vector2(x, y) / n - Vector2(0.5, 0.5)) * span
+				var h := Land.h(p.x, p.y)
+				var s := clampf((Land.h(p.x + 14, p.y) - Land.h(p.x - 14, p.y)) * 0.018, -0.07, 0.05)
+				var c := Color(0.86, 0.78, 0.57).lerp(Color(0.73, 0.62, 0.41), clampf(h / 45.0 + 0.45, 0.0, 1.0))
+				c = c.lerp(Color(0.62, 0.50, 0.30), 0.16 * absf(sin(p.x * 0.013) * sin(p.y * 0.017 + 1.0)))
+				if int(floor(h / 5.0)) != int(floor(Land.h(p.x + span / n, p.y) / 5.0)) or int(floor(h / 5.0)) != int(floor(Land.h(p.x, p.y + span / n) / 5.0)): c = c.lerp(Color(0.45, 0.31, 0.15), 0.35)
+				for w in b.woods:
+					var l := Vector2(w.x, w.y).distance_to(p) - w.z - sin(p.x * 0.3) * 4.0
+					if l < 0.0: c = Color(0.46, 0.51, 0.31) if l < -span / n * 1.5 else Color(0.29, 0.33, 0.18)
+				im.set_pixel(x, y, Color(c.r + s, c.g + s, c.b + s))
+		map_pic = ImageTexture.create_from_image(im)
+	brass(map_rect.grow(4), true)
+	draw_texture_rect(map_pic, map_rect, false)
+	if b.fog and b.view_map != null: # what his men cannot see lies in shade here too
+		var k := field_span() / 2048.0
+		draw_texture_rect_region(b.view_map, map_rect, Rect2(Vector2.ONE * Fog.N * (1.0 - k) * 0.5, Vector2.ONE * Fog.N * k))
+	if Wall.on:
+		var a_ := on_map(Vector2(Wall.mid + Wall.half, Wall.front + Wall.depth))
+		draw_rect(Rect2(a_, on_map(Vector2(Wall.mid - Wall.half, Wall.front)) - a_), Color(0.45, 0.16, 0.10), false, 2.5)
+		for i in 4: if Wall.gaps[i] < 9000.0: draw_circle(on_map(Vector2(Wall.gaps[i], Wall.front)), 3.0, Color(0.9, 0.5, 0.3))
+	if b.placing():
+		var y_ := on_map(Vector2(0, Placing.LINE)).y
+		draw_line(Vector2(map_rect.position.x, y_), Vector2(map_rect.end.x, y_), SEAL, 1.5)
+	var e: Vector3 = main.cam.position
+	var at := on_map(Vector2(e.x, e.z))
+	var f: Vector3 = -main.cam.global_basis.z
+	var way := Vector2(-f.x, -f.z).normalized()
+	if map_rect.has_point(at): # what he is looking at
+		var fan := PackedVector2Array([at])
+		for q in 7: fan.append((at + way.rotated(-0.55 + q * 1.1 / 6.0) * 42.0).clamp(map_rect.position, map_rect.end))
+		draw_polygon(fan, PackedColorArray([Color(1.0, 0.97, 0.85, 0.55), Color(1.0, 0.97, 0.85, 0.08), Color(1.0, 0.97, 0.85, 0.08), Color(1.0, 0.97, 0.85, 0.08), Color(1.0, 0.97, 0.85, 0.08), Color(1.0, 0.97, 0.85, 0.08), Color(1.0, 0.97, 0.85, 0.08), Color(1.0, 0.97, 0.85, 0.08)]))
+	for u in lost_ones(): # where they were seen last
+		var at_ := on_map(u.seen_spot)
+		if map_rect.grow(-6).has_point(at_): text(at_ + Vector2(-4, 5), "?", 14, Color(0.50, 0.12, 0.08, clampf(1.2 - (b.now - u.seen_at) / Fog.FORGET, 0.2, 1.0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	var live := b.units.filter(func(u): return u.state != "gone" and u.men > 0 and (u.side == 0 or u.seen))
+	var l := troops(live) if live.size() > 26 else live.map(func(u): return [u.side, [u], -1])
+	var box_ := Vector2(17, 12) if l.size() <= 34 else Vector2(13.5, 10)
+	var pts := []
+	for q in l:
+		var m := Vector2.ZERO
+		for u in q[1]: m += u.mid / q[1].size()
+		pts.append(on_map(m))
+	var fresh: bool = main.wall - apart_at > 0.3 or shifts.size() != pts.size() or main.speed == 0.0 and main.wall - apart_at > 0.1
+	var bare := pts.duplicate()
+	for t in (14 if fresh else 0): # so that they can be told apart. Worked out three times a second
+		for i in pts.size():
+			for j in i:
+				var d: Vector2 = pts[i] - pts[j]
+				var o := box_ - d.abs()
+				if o.x <= 0.0 or o.y <= 0.0: continue
+				var s := Vector2((1.0 if d.x >= 0.0 else -1.0) * o.x * 0.5, 0) if o.x < o.y * 1.3 else Vector2(0, (1.0 if d.y >= 0.0 else -1.0) * o.y * 0.5)
+				pts[i] += s
+				pts[j] -= s
+	if fresh:
+		apart_at = main.wall
+		shifts = range(pts.size()).map(func(k_): return pts[k_] - bare[k_])
+	else: for i in pts.size(): pts[i] += shifts[i]
+	for i in l.size():
+		var u := most(l[i][1])
+		var p: Vector2 = (pts[i] as Vector2).clamp(map_rect.position + box_ * 0.55, map_rect.end - box_ * 0.55)
+		var r := Rect2(p - box_ * 0.5, box_)
+		var runs: bool = l[i][1].all(func(o): return o.state == "rout")
+		draw_rect(r, Color(0.96, 0.94, 0.88) if runs else Data.NATION[u.key.left(2)].side.darkened(0.25))
+		stamp(sign_key(u), p, box_.y * 0.78, Color(0.55, 0.10, 0.09) if runs else Color.WHITE)
+		var on: bool = l[i][1].any(func(o): return o in main.chosen)
+		draw_rect(r, SEAL.lightened(0.1) if on else Color(0.12, 0.07, 0.02), false, 2.0 if on else 1.0)
+		flag_rects.append([r, l[i][1], -1])
+	for k in b.parks: # a little tent
+		if k == null or k.lost or k.side == 1 and not k.known: continue
+		var p := on_map(k.spot).clamp(map_rect.position + Vector2(7, 7), map_rect.end - Vector2(7, 7))
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-6, 5), p + Vector2(0, -6), p + Vector2(6, 5)]), Color(0.98, 0.96, 0.88))
+		draw_polyline(PackedVector2Array([p + Vector2(-6, 5), p + Vector2(0, -6), p + Vector2(6, 5), p + Vector2(-6, 5)]), Data.NATION[b.nations[k.side]].side.darkened(0.3), 1.6, true)
+	for s in b.suites:
+		if s.gone or s.corps < 0 and live.size() > 26 or s.side == 1 and not s.seen: continue
+		var p := on_map(s.at())
+		if map_rect.grow(-3).has_point(p):
+			draw_circle(p, 3.6, Color(0.12, 0.07, 0.02))
+			draw_circle(p, 2.5, CREAM if s.side == 0 else Color(0.95, 0.60, 0.42))
+
+func label_at(size_: Vector2) -> void: # beside the pointer: how are they?
+	var u: Battalion = main.hover
+	if u == null or not is_instance_valid(u) or u.state == "gone": return
+	var mine := u.side == 0
+	var why := []
+	for q in u.why: if absf(q[1]) >= 0.5: why.append([q[0], "%+d" % roundi(q[1]) if mine else "", GOOD if q[1] > 0 else Color(1.0, 0.62, 0.55)])
+	if mine and u.why.size() > 6: # the six that weigh most
+		var by := u.why.duplicate()
+		by.sort_custom(func(p_, q_): return absf(p_[1]) > absf(q_[1]))
+		var least := absf(by[5][1])
+		why = why.filter(func(w_): return absf(float(w_[1])) >= roundf(least)).slice(0, 6)
+	if not mine: why = why.slice(0, 3)
+	if u.d.k == "art": why.push_front([Arms.words(u.d), "", Color(0.86, 0.84, 0.76)])
+	if u.d.get("steel", 0.0) > 0.0: why.append(["Steel cuirass" + (" and backplate" if u.d.get("back", false) else ""), "", Color(0.75, 0.82, 0.95)])
+	var from: Battalion = null
+	for o in main.picked():
+		if from == null or o.d.k == "inf" and from.d.k != "inf": from = o
+	if not mine and from != null: # what the ground does for you
+		var up: float = from.climb(u.centre())
+		if absf(up) >= 0.012 and from.is_cav(): why.append(["Uphill: your charge is slower" if up > 0 else "Downhill: your charge hits harder", "", Color(1.0, 0.62, 0.55) if up > 0 else GOOD])
+		elif absf(up) >= 0.012: why.append(["Uphill from you" if up > 0 else "Downhill from you", "your fire %+d%%" % roundi((Battalion.hill_fire(up) - 1.0) * 100.0), Color(1.0, 0.62, 0.55) if up > 0 else GOOD])
+	var w := 212.0
+	var h := 82.0 + why.size() * 15.0
+	var here := get_local_mouse_position() if tip_at == Vector2.INF else tip_at
+	var p := here + Vector2(20, 18)
+	if p.x + w > size_.x - 6: p.x -= w + 34.0
+	p.y = clampf(p.y, 6.0, size_.y - h - 6.0)
+	if floor_.has_point(here): p.y = floor_.position.y - h - 46.0
+	var r := Rect2(p, Vector2(w, h))
+	draw_rect(r.grow(2.0), Color(0, 0, 0, 0.14))
+	draw_rect(r, Color(0.055, 0.078, 0.150, 0.64))
+	draw_rect(Rect2(p, Vector2(w, 20)), Color(Data.NATION[u.key.left(2)].side.darkened(0.25), 0.62))
+	draw_rect(r, Color(CREAM, 0.55), false, 1.0)
+	text(p + Vector2(7, 14.5), u.title, 13, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, w - 12, 2)
+	var box_ := Rect2(p + Vector2(7, 26), Vector2(34, 50))
+	var pic := Gilt.card(u.key)
+	fade(box_, Data.NATION[u.key.left(2)].side.darkened(0.4), Color(0.03, 0.04, 0.08))
+	if pic:
+		var cut := pic.region.size.y * box_.size.x / box_.size.y
+		draw_texture_rect_region(pic.atlas, box_, Rect2(pic.region.position + Vector2((pic.region.size.x - cut) * 0.62, 0), Vector2(cut, pic.region.size.y)), Color(1.12, 1.12, 1.12))
+	draw_rect(box_, Color(CREAM, 0.6), false, 1.0)
+	var x := p.x + 48.0
+	var ww := w - 55.0
+	text(Vector2(x, p.y + 36), "%d / %d" % [u.men, u.n0] if mine else "about %d" % maxi(10, roundi(u.men / 20.0) * 20), 13, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, 2)
+	text(Vector2(x, p.y + 36), "%d kills" % u.kills if mine else Data.NATION[u.key.left(2)].n, 12, Color(0.88, 0.84, 0.73), HORIZONTAL_ALIGNMENT_RIGHT, ww, 2)
+	draw_rect(Rect2(x, p.y + 40, ww, 3), Color(0, 0, 0, 0.5))
+	draw_rect(Rect2(x, p.y + 40, ww * u.men / u.n0, 3), Color(0.65, 0.88, 0.49))
+	text(Vector2(x, p.y + 57), "%s, %s" % [u.mood(), tired_word(u)], 13, mood_col(u).lightened(0.15), HORIZONTAL_ALIGNMENT_LEFT, ww, 2)
+	text(Vector2(x, p.y + 73), state_of(u) + (", %d rounds" % u.ammo if mine and u.d.has("ammo") and not u.is_cav() else ""), 12, Color(0.88, 0.84, 0.73), HORIZONTAL_ALIGNMENT_LEFT, ww, 2)
+	var y := p.y + 90.0
+	for q in why:
+		text(Vector2(p.x + 7, y), q[0], 12, q[2], HORIZONTAL_ALIGNMENT_LEFT, w - (92 if q[1].length() > 4 else 34), 2)
+		text(Vector2(p.x + 7, y), q[1], 12, q[2], HORIZONTAL_ALIGNMENT_RIGHT, w - 14, 2)
+		y += 15.0
+
+func glass(r: Rect2, edge := Color(0.62, 0.49, 0.24, 0.85), c := Color(0.045, 0.047, 0.055, 0.86)) -> void: # dark glass with a thin gold line, as in the campaign
+	for k in 3: draw_rect(r.grow(2.0 + k * 2.0), Color(0, 0, 0, 0.13))
+	draw_rect(r, c)
+	draw_rect(r, edge, false, 1.0)
+
+func fade(r: Rect2, a: Color, b: Color) -> void: # from a at the top to b below
+	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), PackedColorArray([a, a, b, b]))
+
+func banner(size_: Vector2) -> void: # at the top: both armies, how they stand, the hour
+	var b: Battle = main.battle
+	var a := b.strength(0)
+	var z := b.strength(1)
+	var more := false # he only knows of those his men have seen
+	if b.fog:
+		z = 0
+		for u in b.units: if u.side == 1 and u.alive():
+			if u.seen or u.seen_at > 0.0: z += u.men
+			else: more = true
+	var r := Rect2(size_.x * 0.5 - 226, 5, 452, 42)
+	brass(r)
+	var in_ := r.grow(-3.0)
+	draw_polygon(PackedVector2Array([in_.position + Vector2(in_.size.x * 0.5 + 8, 0), Vector2(in_.end.x, in_.position.y), in_.end, Vector2(in_.position.x + in_.size.x * 0.5 - 8, in_.end.y)]), PackedColorArray([SHEET.darkened(0.12), SHEET.lightened(0.08), SHEET, SHEET.darkened(0.16)]))
+	for s in 2:
+		var nat: String = b.nations[s]
+		var f := Gilt.part("flag_%s_infantry" % nat)
+		var at := Rect2(r.position.x + 8 if s == 0 else r.end.x - 52, r.position.y + 7, 44, 28)
+		if f: draw_texture_rect(f, at, false)
+		else: draw_rect(at, Data.NATION[nat].side.darkened(0.2))
+		draw_rect(at, Color(0.66, 0.50, 0.24), false, 1.0)
+		var side_ := HORIZONTAL_ALIGNMENT_LEFT if s == 0 else HORIZONTAL_ALIGNMENT_RIGHT
+		var x := r.position.x + 59 if s == 0 else r.end.x - 159
+		text(Vector2(x, r.position.y + 17), Data.NATION[nat].n, 12, CREAM if s == 0 else Color(0.35, 0.14, 0.08), side_, 100, 0)
+		text(Vector2(x, r.position.y + 33), main.comma(a) if s == 0 else "?" if z == 0 and more else main.comma(z) + ("+" if more else ""), 15, Color.WHITE if s == 0 else PEN, side_, 100, 0)
+	var k := float(a) / maxf(1.0, a + z)
+	var bar_ := Rect2(size_.x * 0.5 - 92, r.position.y + 16, 184, 10)
+	fade(bar_, Data.NATION[b.nations[1]].side.lightened(0.1), Data.NATION[b.nations[1]].side.darkened(0.3))
+	fade(Rect2(bar_.position, Vector2(bar_.size.x * k, 10)), Data.NATION[b.nations[0]].side.lightened(0.1), Data.NATION[b.nations[0]].side.darkened(0.3))
+	draw_line(Vector2(bar_.position.x + bar_.size.x * k, bar_.position.y - 3), Vector2(bar_.position.x + bar_.size.x * k, bar_.end.y + 3), Color.WHITE, 2.0)
+	draw_rect(bar_.grow(1.0), Color(0.24, 0.16, 0.05), false, 1.0)
+	draw_rect(bar_.grow(2.0), Color(0.79, 0.63, 0.31), false, 1.0)
+	strip(Rect2(size_.x * 0.5 - 172, 50, 326, 27))
+	var t: float = b.now
+	text(Vector2(size_.x * 0.5 - 161, 69), "%02d:%02d" % [int(t) / 60, int(t) % 60], 15, PEN, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	if b.placing(): # the help and the buttons on a strip of their own
+		var top_ := Rect2(size_.x * 0.5 - 430, 81, 860, 66)
+		brass(top_, false, 0.88)
+	sky_sign(Rect2(size_.x * 0.5 - 226 - 126, 9, 118, 26), b)
+	if main.speed == 0.0: text(Vector2(0, 98), "Paused. You can give orders" if b.started else "Take a corps and draw its way with the left button; click a line of the list to choose when they set out" if main.on_paper() else "Place your army behind the golden line: drag a regiment, a flag or a chosen corps with the left button, turn it with the wheel", 15, Color(1.0, 0.93, 0.72), HORIZONTAL_ALIGNMENT_CENTER, size_.x, 5)
+
+const KINDS := [ # what it ends with or holds, how much it matters (0 to 2), how several are told in one line
+	[" breaks and runs!", 1, "%d regiments break and run"], [" rallies", 0, "%d regiments rally"], [" forms square", 0, "%d regiments form square"],
+	[" runs back behind ", 0, "%d bodies of skirmishers fall back"], [" swirls around ", 0, "%d charges break on squares"], [" turns away from ", 0, "%d charges turn away from squares"],
+	[" lays down its arms", 0, "%d regiments lay down their arms"], [" surrenders: ", 0, "%d regiments surrender"], [" crashes into ", 1, "%d charges go home"],
+	[" charges with the bayonet", 1, "%d enemy regiments charge with the bayonet"], ["Enemy cavalry is coming", 2, "Enemy cavalry is coming at %d regiments"], ["leaves the field", 2, ""], ["gone from the field", 2, ""],
+	["Send help", 2, ""], ["falling back", 2, ""], ["breach", 2, ""]]
+
+func sky_sign(r: Rect2, b: Battle) -> void: # rain or snow, and what it does: in full before the battle, or with the mouse on it
+	if Weather.kind == "dry": return
+	brass(r)
+	text(Vector2(r.position.x, r.position.y + 18), Weather.title(), 14, Color(0.72, 0.84, 1.0), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 0)
+	if not b.placing() and not r.has_point(get_local_mouse_position()): return
+	var l := Weather.effects()
+	var w := 0.0
+	for t in l: w = maxf(w, font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x)
+	var q := Rect2(8, 156, w + 24, 34 + l.size() * 20)
+	if not b.placing(): q.position = Vector2(r.position.x, r.end.y + 6)
+	brass(q)
+	text(q.position + Vector2(12, 21), Weather.title(), 16, Color(0.72, 0.84, 1.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	for i in l.size(): text(q.position + Vector2(12, 43 + i * 20), l[i], 15, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+
+func note(t: String, good: bool) -> void: # news from the field: the same again within a moment becomes one line. An entry: text, good, when, weight, kind, how many
+	var kind := -1
+	for i in KINDS.size():
+		if t.contains(KINDS[i][0]):
+			kind = i
+			break
+	var rank: int = 1 if kind < 0 else KINDS[kind][1]
+	for k in range(log_.size() - 1, maxi(-1, log_.size() - 12), -1):
+		var q: Array = log_[k]
+		if main.wall - q[2] > 9.0: break
+		if q[0] == t: return
+		if kind >= 0 and q.size() > 5 and q[4] == kind and q[1] == good and KINDS[kind][2] != "":
+			var n: int = q[5] + 1
+			var whose := KINDS[kind][2] as String
+			if kind == 0: whose = "%d enemy regiments break and run" if good else "%d of our regiments break and run"
+			log_.remove_at(k)
+			log_.append([whose % n, good, main.wall, rank, kind, n])
+			return
+	log_.append([t, good, main.wall, rank, kind, 1])
+
+func reports() -> void: # what is happening: slips of paper, top left, sealed in red when it is bad
+	var y := 11.0
+	var fresh := []
+	for k in range(log_.size() - 1, maxi(-1, log_.size() - 24), -1):
+		var weight: int = log_[k][3] if log_[k].size() > 3 else 2 # his own orders
+		if main.wall - log_[k][2] < [6.0, 11.0, 14.0][weight]: fresh.append([weight, k])
+	fresh.sort_custom(func(p, q): return p[0] > q[0] or p[0] == q[0] and p[1] > q[1])
+	fresh = fresh.slice(0, 4)
+	fresh.sort_custom(func(p, q): return p[1] > q[1])
+	for f in fresh:
+		var k: int = f[1]
+		var last: float = [6.0, 11.0, 14.0][f[0]]
+		var age: float = main.wall - log_[k][2]
+		var a := clampf((last - age) / 2.0, 0.0, 1.0) * (1.0 if y < 40.0 else 0.92)
+		var w := minf(430.0, font.get_string_size(log_[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 38.0)
+		var r := Rect2(10, y, w, 23)
+		strip(r, a)
+		var c := r.position + Vector2(13, 11.5)
+		draw_circle(c, 6.0, Color(SEAL if not log_[k][1] else Color(0.20, 0.34, 0.62), a))
+		draw_arc(c, 4.0, 0, TAU, 14, Color(1, 1, 1, 0.28 * a), 1.0, true)
+		text(r.position + Vector2(26, 16), log_[k][0], 13, Color(PEN, a), HORIZONTAL_ALIGNMENT_LEFT, w - 30, 0)
+		y += 27

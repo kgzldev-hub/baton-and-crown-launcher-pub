@@ -1,0 +1,351 @@
+class_name Abreast
+extends RefCounted
+# Every regiment has a place of its own (v0.069, after his battle of 31 Dec 2026: regiments stood inside each other, shot each other in the back,
+# whole corps charged at once and the guns stood alone). Only static functions. All distances and times are ours, in Data.LINE.
+# A box is [middle, facing, half its width, half its depth]: the ground a regiment stands on, or the ground it is on its way to
+
+static func L(k: String) -> float: return Data.LINE[k]
+static func on() -> bool: return not Wall.on # storming a town has rules of its own
+
+static func body(u: Battalion) -> Array:
+	return [u.centre(), u.body_yaw if u.unsettled else u.rotation.y, u.hx, maxf(1.5, (u.z1 - u.z0) * 0.5)]
+
+static func deep(u: Battalion, f: String, w: float) -> float: # metres from the front rank to the last
+	if f == "square": return u.square_half() * 2.0
+	if f == "guns": return 6.5
+	var files := maxf(1.0, w / u.gap(f))
+	return ceilf(u.men / files) * u.depth(f) * (1.0 if f != "two" else 1.35) + 1.2
+
+static func box(u: Battalion, p: Vector2, yaw: float, w: float, f: String) -> Array: # p: the middle of the front, as in Battalion.go()
+	var d := deep(u, f, w)
+	if f == "square": return [p, yaw, d * 0.5, d * 0.5]
+	return [p - Vector2(sin(yaw), cos(yaw)) * d * 0.5, yaw, w * 0.5, d * 0.5]
+
+static func place_of(b: Battle, o: Battalion) -> Array: # the ground that belongs to it
+	if o.order == "move" and o.recoil <= 0.0: return box(o, o.goal, o.goal_yaw, o.goal_width if o.goal_width > 0.0 else o.hx * 2.0, o.form)
+	if o.fighting.is_empty() and o.order == "none" and General.leads(b, o) and o.d.k != "art":
+		var c: Dictionary = b.corps[o.corps]
+		if c.order != "own" and o.pos2().distance_to(General.slot(c, o)) < 12.0: return box(o, General.slot(c, o), c.yaw, o.hx * 2.0, o.form)
+	return body(o)
+
+static func overlap(a: Array, q: Array, side: float, back: float) -> bool: # do they come closer than this? Below zero: they may touch by so much
+	var way: Vector2 = q[0] - a[0]
+	if way.length() > a[2] + a[3] + q[2] + q[3] + maxf(side, back): return false
+	for k in 2:
+		var m: Array = a if k == 0 else q
+		var o: Array = q if k == 0 else a
+		var f := Vector2(sin(m[1]), cos(m[1]))
+		var r := Vector2(f.y, -f.x)
+		var turn := absf(angle_difference(m[1], o[1]))
+		var c := absf(cos(turn))
+		var s := absf(sin(turn))
+		if absf(way.dot(r)) > m[2] + o[2] * c + o[3] * s + side: return false
+		if absf(way.dot(f)) > m[3] + o[2] * s + o[3] * c + back: return false
+	return true
+
+static func others(b: Battle, u: Battalion, skip := []) -> Array: # friends whose ground he has to respect
+	var out := []
+	var mine := b.units.find(u)
+	var led := General.leads(b, u)
+	for i in b.units.size():
+		var o := b.units[i]
+		if o == u or o.side != u.side or not o.alive() or o.left or o == u.passing or o in skip: continue
+		if o in b.movers and o.order_no != b.order_no: continue # he is about to get his order too
+		if led and i > mine and General.leads(b, o) and o.fighting.is_empty() and o.d.k != "art": continue # one of the two has to give way: the later one
+		out.append(o)
+	return out
+
+static func spot(b: Battle, u: Battalion, p: Vector2, yaw: float, w := 0.0, f := "", skip := []) -> Vector2: # the nearest place of his own beside or behind that spot
+	if not on() or u.left: return p
+	if f == "": f = u.form
+	if w <= 0.0: w = u.hx * 2.0
+	var me := box(u, p, yaw, w, f)
+	var near := []
+	for o in others(b, u, skip):
+		var q := place_of(b, o)
+		if p.distance_to(q[0]) < 330.0 + q[2]: near.append(q)
+	if near.is_empty() or not near.any(func(q): return overlap(me, q, L("touch"), L("touch"))): return p
+	var ahead := Vector2(sin(yaw), cos(yaw))
+	var side := Vector2(ahead.y, -ahead.x)
+	var best := Vector2.INF
+	var bd := 1e9
+	for row in 5:
+		var back: float = row * (me[3] * 2.0 + L("behind")) * (1.0 if row < 2 else 1.3)
+		for k in range(-30, 31):
+			var off: Vector2 = side * (k * 7.0) - ahead * back
+			var cost: float = absf(k * 7.0) + back * 1.1
+			if cost >= bd: continue
+			var at: Array = [me[0] + off, me[1], me[2], me[3]]
+			if near.any(func(q): return overlap(at, q, L("beside"), L("behind") * 0.5)): continue
+			bd = cost
+			best = p + off
+	return best if best != Vector2.INF else p
+
+static func mixed(u: Battalion) -> bool: # he stands inside friends who stand as well, and it is for him to make room
+	var me := body(u)
+	for o in u.mates():
+		if o == u or o.side != u.side or not o.alive() or o.left or o.d.k == "art" or o.order != "none" or not o.fighting.is_empty() or o == u.passing: continue
+		if u.d.get("light", false) == o.d.get("light", false) and u.get_instance_id() < o.get_instance_id() or o.d.get("light", false) and not u.d.get("light", false): continue
+		if overlap(me, body(o), L("touch") - 1.0, L("touch") - 1.0): return true
+	return false
+
+static func ahead_of(b: Battle, u: Battalion) -> Battalion: # a friend in his path
+	var way := u.along()
+	var me := body(u)
+	var look := L("stop") + u.speed * (2.2 if u.is_cav() else 1.6)
+	var next: Array = [me[0] + way * look, me[1], me[2] * 0.96, me[3]]
+	var best: Battalion = null
+	var bd := 1e9
+	for o in u.mates():
+		if o == u or o.side != u.side or o.state != "ready" or o.men < 15 or o.left or o == u.passing: continue
+		var q := body(o)
+		var to: Vector2 = q[0] - me[0]
+		if u.order == "move" and o.order == "move" and o.in_way == null and overlap(me, q, L("touch") - 1.0, L("touch") - 1.0) and o.along().dot(way) > 0.5: # both on the march and inside each other: the one with the longer way lets the other go first
+			var mine := u.goal.distance_to(u.pos2())
+			var his := o.goal.distance_to(o.pos2())
+			if mine > his + 3.0 or absf(mine - his) <= 3.0 and u.get_instance_id() > o.get_instance_id():
+				u.apart = true # at the same pace they would stay inside each other all the way
+				return o
+			continue
+		if to.dot(way) <= 0.0 or overlap(me, q, -2.0, -1.0): continue # behind him, or he already stands in them: out of there
+		if not overlap(next, q, 0.0, 0.0): continue
+		if o.speed > u.speed * 0.75 and o.along().dot(way) > 0.8: continue # they go the same way
+		if to.length() < bd:
+			bd = to.length()
+			best = o
+	return best
+
+static func around(b: Battle, u: Battalion, o: Battalion, to: Vector2) -> Array: # round the nearer end of a friend: two places to pass
+	var q := body(o)
+	var f := Vector2(sin(q[1]), cos(q[1]))
+	var r := Vector2(f.y, -f.x)
+	var here := u.centre()
+	var turn := absf(angle_difference(q[1], u.rotation.y))
+	var wide: float = q[2] + u.hx * absf(cos(turn)) + (u.z1 - u.z0) * 0.5 * absf(sin(turn)) + 9.0
+	var near: float = q[3] + u.hx * absf(sin(turn)) + (u.z1 - u.z0) * 0.5 * absf(cos(turn)) + 8.0
+	var from := signf((here - q[0]).dot(f) + 0.01)
+	var best := []
+	var bd := 1e9
+	for s in [-1.0, 1.0]:
+		var one: Vector2 = q[0] + r * wide * s + f * near * from
+		var two: Vector2 = q[0] + r * wide * s - f * near * from
+		var beyond: bool = (to - q[0]).dot(f) * from < 0.0
+		var l := here.distance_to(one) + (one.distance_to(two) + two.distance_to(to) if beyond else one.distance_to(to))
+		var me: Array = [one, u.rotation.y, u.hx, 3.0]
+		for x in u.mates(): if x != u and x != o and x.side == u.side and x.alive() and overlap(me, body(x), 0.0, 0.0): l += 90.0
+		if l < bd:
+			bd = l
+			best = [one, two] if beyond else [one]
+	if bd > here.distance_to(to) + 65.0: return [] # too far out of the way
+	return best
+
+static func clear(b: Battle, u: Battalion, to: Vector2, short := 12.0) -> bool: # nobody of ours between him and that spot, in his whole width
+	var here := u.centre()
+	var way := to - here
+	var l := way.length() - short
+	if l < 5.0: return true
+	way = way.normalized()
+	var half := minf(u.hx, 26.0) if u.is_cav() else u.hx * 0.8
+	var lane: Array = [here + way * (l * 0.5 + 6.0), atan2(way.x, way.y), half, maxf(1.0, l * 0.5 - 6.0)]
+	for o in u.mates():
+		if o == u or o.side != u.side or not o.alive() or o.left: continue
+		if overlap(body(u), body(o), -2.0, -1.0): continue
+		if overlap(lane, body(o), 0.0, 0.0): return false
+	return true
+
+# ---------- fire ----------
+
+static func screen(b: Battle, u: Battalion, e: Battalion) -> Array: # friends who may stand between his muskets and this enemy, or right behind him in a melee
+	var out := []
+	var a := u.centre()
+	var to := e.centre()
+	var way := (to - a).normalized()
+	var far := a.distance_to(to) + e.hx + 30.0
+	for o in u.mates():
+		if o == u or o.side != u.side or o.state == "gone" or o.men <= 0: continue
+		var q := o.centre() - a
+		if q.dot(way) < -o.hx - 4.0 or q.length() > far + o.hx: continue
+		var c := o.centre()
+		var l := q.length()
+		if l > 8.0 and lerpf(Land.h(a.x, a.y) + 1.42, Land.h(to.x, to.y) + 1.0, clampf(l / maxf(1.0, a.distance_to(to)), 0.0, 1.0)) - Land.h(c.x, c.y) > 2.4: continue # from a steep hill over their heads
+		out.append([o, L("melee") if not o.fighting.is_empty() or o.state == "rout" else L("shade")])
+	return out
+
+static func shaded(list: Array, w: Vector2, at: Vector2) -> bool: # would this man's ball go through friends, or just past them?
+	var way := at - w
+	var l := way.length()
+	if l < 0.5: return false
+	way /= l
+	for q in list:
+		var o: Battalion = q[0]
+		var m: float = q[1]
+		var p := o.body_unit(w)
+		var z := o.body_unit(w + way * (l + 25.0))
+		var x0: float = o.hx + m
+		var a0: float = o.z0 - m
+		var a1: float = o.z1 + m
+		var lo := 0.0
+		var hi := 1.0
+		var dx := z.x - p.x
+		var dz := z.y - p.y
+		if absf(dx) < 0.001:
+			if absf(p.x) > x0: continue
+		else:
+			var t0 := (-x0 - p.x) / dx
+			var t1 := (x0 - p.x) / dx
+			lo = maxf(lo, minf(t0, t1))
+			hi = minf(hi, maxf(t0, t1))
+		if absf(dz) < 0.001:
+			if p.y < a0 or p.y > a1: continue
+		else:
+			var t0 := (a0 - p.y) / dz
+			var t1 := (a1 - p.y) / dz
+			lo = maxf(lo, minf(t0, t1))
+			hi = minf(hi, maxf(t0, t1))
+		if lo < hi and hi > 0.0: return true
+	return false
+
+static func stand_for(b: Battle, u: Battalion, e: Battalion) -> Array: # where he can shoot at them from, with ground of his own: [place, facing]
+	var at := e.near_point(u.centre())
+	var way := (at - u.centre()).normalized()
+	if way == Vector2.ZERO: way = u.fwd()
+	var yaw := atan2(way.x, way.y)
+	var f := "line" if u.form == "two" and not e.is_cav() else u.form if u.form not in ["square", "march"] else u.default_form()
+	return [spot(b, u, at - way * u.reach() * (0.72 if u.d.get("light", false) else 0.82), yaw, u.natural_width(f), f), yaw]
+
+# ---------- the bayonet ----------
+
+static func rushing(b: Battle, u: Battalion) -> int: # how many of his corps, or of an army without corps, go in just now
+	var n := 0
+	for o in b.units:
+		if o != u and o.side == u.side and o.state == "ready" and o.d.k == "inf" and o.order == "attack" and o.charge and (o.corps == u.corps): n += 1
+	return n
+
+static func backed(b: Battle, u: Battalion) -> bool: # a friend beside or behind him who stands
+	for o in u.mates():
+		if o != u and o.side == u.side and o.alive() and o.state == "ready" and o.d.k != "art" and o.men > 60 and o.mor > Data.SHAKEN and not (o.order == "attack" and o.charge) and u.gap_to(o) < L("support"): return true
+	return false
+
+static func may_charge(b: Battle, u: Battalion, e: Battalion) -> bool: # one regiment, against somebody who will give way, with others at hand
+	if e.form == "square" or e.is_cav() or not u.fighting.is_empty() or u.shaky() or u.dressing(): return false
+	var weak: bool = e.mor < 2.5 or e.men * maxf(1.0, e.mor + 4.0) < u.men * maxf(1.0, u.mor + 4.0) * L("weaker") and e.mor < 5.0
+	if not weak or u.mor < 4.5 or u.tired > Data.VERY_TIRED: return false
+	var many := 1
+	if u.corps < 0: many = maxi(1, b.units.filter(func(o): return o.side == u.side and o.alive() and o.d.k == "inf" and o.corps < 0).size() / 6)
+	if rushing(b, u) >= many: return false
+	return backed(b, u) and clear(b, u, e.near_point(u.centre()))
+
+# ---------- horse ----------
+
+static func out(b: Battle, u: Battalion) -> Array: # [riders of his corps, how many of them are away]
+	var all := 0
+	var gone := 0
+	for o in b.units:
+		if o.side != u.side or not o.is_cav() or not o.alive() or o.corps != u.corps or o.ally != u.ally: continue
+		all += 1
+		if o != u and (o.order == "attack" or o.quarry != null or not o.fighting.is_empty()): gone += 1
+	return [all, gone]
+
+static func spare(b: Battle, u: Battalion, danger := false) -> bool: # may he go, or is he the one who has to stay?
+	var q := out(b, u)
+	if q[0] <= 1: return true
+	return q[1] < (q[0] - 1 if danger else ceili(q[0] * 0.5))
+
+static func alone(b: Battle, g: Battalion, e: Battalion) -> bool: # nobody of ours stands between or beside: this battery is in danger
+	for o in g.mates():
+		if o != g and o.side == g.side and o.alive() and o.state == "ready" and o.d.k == "inf" and not o.d.get("light", false) and o.men > 80 and o.fighting.is_empty() and g.gap_to(o) < 30.0 and o.gap_to(e) < g.gap_to(e) + 10.0: return false
+	return true
+
+static func alarm(b: Battle, u: Battalion, far: float) -> Battalion: # who comes at our guns, and is nobody's business yet?
+	if u.tired > Data.TIRED or u.mor < 4.0 or u.shaky(): return null
+	var best: Battalion = null
+	var bd := far
+	for g in b.units:
+		if g.side != u.side or g.d.k != "art" or g.state == "gone" or g.guns_left() == 0: continue
+		var lg := g.gun_line.distance_to(u.centre()) if g.left else g.centre().distance_to(u.centre())
+		if lg > far: continue
+		for e in g.foes() if not g.left else u.foes():
+			if e.state != "ready" or not e.seen or e.men < 25 or e.d.k == "art" or e.form == "square": continue
+			var l: float = e.edge_to(g.gun_line) if g.left else g.gap_to(e)
+			var coming: bool = e.target == g or e.is_cav() and e.speed > 3.0 and e.along().dot((g.centre() - e.centre()).normalized()) > 0.8
+			if l > (L("alarm") if coming else 90.0): continue
+			if not e.is_cav() and (l > 60.0 or not alone(b, g, e)): continue
+			if e.is_cav() and l > 70.0 and not alone(b, g, e): continue
+			var on_it := 0.0
+			for o in b.units: if o != u and o.side == u.side and o.is_cav() and o.alive() and o.target == e: on_it += o.men * o.d.mass
+			if on_it > e.men * (e.d.mass if e.is_cav() else 0.6) * 0.9: continue
+			var s: float = u.gap_to(e) + l * 0.5
+			if s < bd and clear(b, u, e.centre(), e.hx + 15.0):
+				bd = s
+				best = e
+	return best
+
+# ---------- corps beside each other ----------
+
+static func half_of(b: Battle, k: int) -> float: # half the front of a corps
+	var w := 40.0
+	for u in General.of(b, k): if u.led and u.role != "back" and not u.is_cav(): w = maxf(w, absf(u.slot.x) + u.hx)
+	return w
+
+static func lane(b: Battle, k: int, aim: Vector2, yaw: float) -> Vector2: # the spot beside the corps that already fight there. INF: no room in reach
+	var c: Dictionary = b.corps[k]
+	var ahead := Vector2(sin(yaw), cos(yaw))
+	var side := Vector2(ahead.y, -ahead.x)
+	var mine := half_of(b, k)
+	var taken := []
+	for j in b.corps.size():
+		var o: Dictionary = b.corps[j]
+		if j == k or o.side != c.side or o.fallen or o.get("horse", false) or o.order in ["reserve", "support", "retire"]: continue
+		var at: Vector2 = o.aim if o.order in ["attack", "left", "right"] else o.post
+		if o.order not in ["attack", "left", "right"] and (o.post - General.middle(General.of(b, k))).dot(ahead) < 60.0: continue # he stands beside or behind us
+		if absf((at - aim).dot(ahead)) > 260.0: continue
+		taken.append(Vector2((at - aim).dot(side), half_of(b, j)))
+	var tries := [0.0]
+	for q in taken: tries.append_array([q.x - q.y - mine - 18.0, q.x + q.y + mine + 18.0])
+	var best := INF
+	for t in tries:
+		if taken.any(func(q): return absf(q.x - t) < q.y + mine - 12.0): continue
+		if absf(t) < absf(best): best = t
+	return Vector2.INF if best == INF or absf(best) > 480.0 else aim + side * best
+
+# ---------- guns in time behind the line ----------
+# What keeps them safe is their place in the line (LineUp.order). When the line beside them is gone, they leave before anybody reaches them
+
+static func fit(o: Battalion) -> bool: return o.state == "ready" and o.d.k != "art" and o.men > 80 and o.mor > 3.0 and not o.shaky() and not o.left
+
+static func covered(b: Battle, g: Battalion, near: float) -> bool: # somebody who can fight stands by these guns
+	for o in b.units: if o.side == g.side and fit(o) and not o.breaking() and o.edge_to(g.centre()) < near + g.hx: return true
+	return false
+
+static func leaves(b: Battle, g: Battalion) -> Battalion: # the enemy before whom this battery has to go
+	if g.towed or g.left or covered(b, g, 45.0): return null
+	var need := 26.0 # seconds: hitch up the teams and get away
+	for e in g.foes():
+		if e.side == g.side or not e.alive() or not e.seen or e.state != "ready" or e.d.k == "art" or e.men < 40 or e.d.get("light", false) and not e.is_cav(): continue
+		var l := g.gap_to(e)
+		if e.is_cav() and (l < 260.0 or e.speed > 2.5 and l < 380.0) or not e.is_cav() and l / 1.8 < need + 30.0 and e.speed > 0.3 and e.along().dot((g.centre() - e.centre()).normalized()) > 0.5: return e
+	return null
+
+static func shelter(b: Battle, g: Battalion, from: Battalion) -> Vector2: # behind the nearest regiment that stands, away from this enemy
+	var here := g.centre()
+	var off := (here - from.centre()).normalized()
+	var best := here + off * 110.0
+	var bd := 260.0
+	for o in b.units:
+		if o.side != g.side or not fit(o) or o.d.k != "inf" or o.d.get("light", false) or not o.fighting.is_empty(): continue
+		var at := o.centre() + off * 45.0
+		var l := here.distance_to(at)
+		if l < bd and at.distance_to(from.centre()) > here.distance_to(from.centre()) * 0.9:
+			bd = l
+			best = at
+	return best
+
+static func warn(b: Battle) -> void: # guns the player has placed himself stay where they are. He is told once when that becomes dangerous
+	for g in b.units:
+		if g.side != 0 or g.ally or g.d.k != "art" or not g.alive() or g.left or g.towed or g.order == "move" or g.led and not g.posted or 0 in b.ai_sides: continue
+		if covered(b, g, 60.0):
+			if g.has_meta("warned") and b.now - float(g.get_meta("warned")) > 90.0: g.remove_meta("warned")
+			continue
+		if g.has_meta("warned") or leaves(b, g) == null: continue
+		g.set_meta("warned", b.now)
+		b.say("%s stands alone and the enemy is coming for it!" % g.title, false)

@@ -1,0 +1,108 @@
+class_name Stress
+# The stress test (his idea, 31 Dec 2026): two great armies with help on the way for both, to see what the computer can take. Only static things
+static var live := false             # this battle is one
+static var stop := INF              # for tests: end it after so many seconds of battle
+static var watch := true             # generals lead both armies, he only looks on
+static var on := [10000, 7000]       # men on the field at the start
+static var late := [5000, 3000]      # men who come later
+static var past := []                # one row a minute: average, lowest, men on the field
+
+const MIX := ["line", "line", "gun", "line", "light", "line", "hus", "line", "gren", "line", "line", "gun", "line", "drag", "line", "gren", "line", "light", "line", "heavy"]
+const SOME := [3000, 5000, 7000, 10000, 15000, 20000]
+const THEN := [0, 3000, 5000, 10000, 15000]
+const MUCH := 30000                  # beyond this a warning
+
+static func all() -> int: return on[0] + on[1] + late[0] + late[1]
+
+static func army(r: Realm, nat: String, men: int, from := 0) -> Array:
+	var out := []
+	var n := 0
+	while n < men and out.size() < 150:
+		var k: String = nat + "_" + MIX[(from + out.size()) % MIX.size()]
+		if not Data.T.has(k): k = nat + "_line"
+		var u := r.plain(k)
+		out.append(u)
+		n += int(u.men)
+	return out
+
+static func fill(b: Battle, nats: Array) -> void: # both armies and those who are still on the road
+	var r := Realm.new()
+	b.rosters = [army(r, nats[0], on[0]), army(r, nats[1], on[1])]
+	b.aid = []
+	for s in 2:
+		var left: int = late[s]
+		var i := 0
+		while left > 0: # bodies of 5,000 at most, each on its own road
+			var some := mini(left, 5000)
+			var units := army(r, nats[s], some, 3 * i)
+			var who: String = LineUp.FAME.get(nats[s], [])[-1 - i] if LineUp.FAME.get(nats[s], []).size() > i + 3 else "General " + Data.NATION[nats[s]].men.pick_random()
+			var x := (1.0 if (i + s) % 2 == 0 else -1.0) * randf_range(0.5, 1.0)
+			b.aid.append({"id": 9000 + s * 100 + i, "side": s, "n": "%s's corps" % who, "who": who, "nat": nats[s], "men": r.men(units), "units": units, "at": 130.0 + 70.0 * i + 25.0 * s, "way": Vector2(x, -0.8 if s == 0 else 0.8).normalized(),
+				"own": false, "kin": true, "above": 1, "like": 50.0, "state": "coming"})
+			left -= some
+			i += 1
+
+# ---------- measuring ----------
+
+static var t0 := 0                   # clock of the last picture, microseconds
+static var secs := 0.0
+static var shots := 0
+static var one := [0, 0.0]           # pictures and seconds of this second
+static var minute := [0, 0.0, 1e9]
+static var low := [1e9, 0.0, 0]      # the worst second: pictures, when, men on the field
+static var long := [0.0, 0.0, 0]     # the longest pause: seconds, when, men
+static var most := 0
+
+static func begin() -> void:
+	past = []
+	secs = 0.0; shots = 0; t0 = 0; most = 0
+	one = [0, 0.0]; minute = [0, 0.0, 1e9]; low = [1e9, 0.0, 0]; long = [0.0, 0.0, 0]
+
+static func men(b: Battle) -> int:
+	var n := 0
+	for u in b.units: if u.state in ["ready", "rout"]: n += u.men
+	return n
+
+static func pause() -> void: t0 = 0 # stopped or in a menu: that does not count
+
+static func frame(b: Battle) -> void: # after every picture of the running battle
+	var t := Time.get_ticks_usec()
+	var dt := (t - t0) / 1e6
+	var first := t0 == 0
+	t0 = t
+	if first or b.now < 2.0: return
+	shots += 1
+	secs += dt
+	one[0] += 1; one[1] += dt
+	minute[0] += 1; minute[1] += dt
+	if dt > long[0]: long = [dt, b.now, men(b)]
+	if one[1] >= 1.0:
+		var f: float = one[0] / one[1]
+		var n := men(b)
+		most = maxi(most, n)
+		if f < low[0]: low = [f, b.now, n]
+		minute[2] = minf(minute[2], f)
+		one = [0, 0.0]
+	if minute[1] >= 60.0: turn(b)
+
+static func turn(b: Battle) -> void:
+	past.append([minute[0] / maxf(0.01, minute[1]), minute[2], men(b), b.now])
+	print("STRESS minute %d: %.0f pictures a second, lowest %.0f, %d men on the field, battle time %.0f s" % [past.size(), past[-1][0], minf(past[-1][1], past[-1][0]), past[-1][2], b.now])
+	minute = [0, 0.0, 1e9]
+
+static func clock(t: float) -> String: return "%d:%02d" % [int(t) / 60, int(t) % 60]
+
+static func result(b: Battle, quality: int, size: Vector2i) -> Array: # rows for the page at the end, and one line for the log
+	if minute[1] > 5.0: turn(b)
+	var rows := [["Average", "%.0f frames a second" % (shots / maxf(0.01, secs))],
+		["Lowest", "%.0f, at %s with %s men on the field" % [low[0], clock(low[1]), group(low[2])] if low[0] < 1e8 else "not measured"],
+		["Longest pause", "%.2f s, at %s with %s men on the field" % [long[0], clock(long[1]), group(long[2])]],
+		["Men", "%s in all, at most %s on the field at once" % [group(all()), group(most)]],
+		["Picture", "%s, %d x %d" % [["Fast", "High", "Ultra"][quality], size.x, size.y]],
+		["Computer", "%s, %s" % [OS.get_processor_name(), RenderingServer.get_video_adapter_name()]],
+		["Measured", "%s of battle, %s" % [clock(b.now), "generals led both armies" if watch else "you led your army"]]]
+	print("STRESS RESULT  " + " | ".join(rows.map(func(q): return "%s: %s" % q)))
+	return rows
+
+static func group(n: int) -> String:
+	return "%d,%03d" % [n / 1000, n % 1000] if n >= 1000 else str(n)
