@@ -1,0 +1,131 @@
+class_name Adc
+extends RefCounted
+# v0.077: the aide-de-camp, the voice of the campaign. A named officer with a face and a character. Only static.
+# He speaks the alerts (Handy.alerts), brings news, and late in October in wartime asks about the winter.
+# How much he talks is a switch: me.stand.talk 0 only what matters, 1 the usual, 2 everything.
+
+static func S(k: String): return Data.SEASON[k]
+
+static func of(r: Realm) -> Dictionary: # the man himself; a new one is found when there is none
+	var m: Dictionary = r.me
+	if not m.has("adc") or m.adc.is_empty():
+		var o: Dictionary = r.officer(m.o, 1)
+		var life: Dictionary = Life.roll(m.o, o.n)
+		m.adc = {"n": o.n, "sk": 25 + randi() % 55, "t": life.get("temper", ["honest", "wary"]), "since": r.day}
+	return m.adc
+
+static func name_of(r: Realm) -> String:
+	var a := of(r)
+	return "%s %s" % [["Lieutenant", "Captain", "Captain", "Major"][clampi(int(a.sk) / 25, 0, 3)], a.n]
+
+static func face(r: Realm) -> Texture2D:
+	return Gilt.bust(of(r).n, r.nation(r.me.o)) if Gilt.has() else null
+
+static func talk(r: Realm) -> int: return int(r.me.get("stand", {}).get("talk", 1))
+
+static func says(r: Realm, id: String, t: String, matters := false, answers := []) -> void: # he reports. Small things only if he may
+	if not matters and talk(r) == 0: return
+	if answers.is_empty() and not matters and talk(r) < 2:
+		r.say("%s: \"%s\"" % [name_of(r), t])
+		return
+	Staff.file(r, id, name_of(r), "\"%s\"" % t, answers, matters)
+	r.say("%s: \"%s\"" % [name_of(r), t], matters)
+
+static func daily(r: Realm) -> void:
+	var m: Dictionary = r.me
+	var a := of(r)
+	if Fate.gone(r): return
+	var t := r.date()
+	# late in October, in wartime, where winter is more than mild
+	var due: bool = int(t.month) == 10 and int(t.day) >= 20 or int(t.month) == 11 or int(t.month) == 12 and int(t.day) < 10
+	var year := int(t.year)
+	if due and r.campaigning(m.o) and Season.clime(r, m.p) > 0 and not m.has("quarters") and not Season.kit(r) and m.get("kit", {}).get("till", 0.0) < r.day:
+		var w: Dictionary = m.get("winter", {})
+		if w.get("year", 0) != year: w = {"year": year, "asked": 0, "next": r.day}
+		if w.get("done", false) or r.day < w.next or w.asked >= 3:
+			m.winter = w
+			return
+		w.asked += 1
+		w.next = r.day + S("again")
+		m.winter = w
+		ask(r, w.asked)
+	# he learns with his general
+	if int(r.day) % 30 == 0: a.sk = minf(100.0, a.sk + 0.6)
+
+static func ask(r: Realm, time := 1) -> void:
+	var t: String = ["Sir, the nights are getting cold and the men are asking about winter. Do we settle in, or do we press on?", "Sir, there was ice on the buckets this morning. The men still ask where they will spend the winter. We should decide.", "Sir, winter is here. If we are to have quarters or coats, it must be now. I will not ask again."][clampi(time - 1, 0, 2)]
+	Staff.file(r, "winter", "Where do we spend the winter?", "\"%s\"" % t, ["wq", "wkit", "wlater", "wadvice"], true)
+	r.say("%s asks what the army will do this winter." % name_of(r), true)
+
+static func label(a: String, r: Realm) -> String: # the words on his answers
+	match a:
+		"wq": return "Find winter quarters"
+		"wkit": return "Prepare to fight through it, %d fr." % Season.prepare_cost(r)
+		"wlater": return "Not yet"
+		"wadvice": return "What would you do?"
+	return a
+
+static func later(r: Realm) -> String:
+	Staff.off(r, "winter")
+	return "\"Very well, sir. I will come back to it in two weeks.\""
+
+static func advice(r: Realm) -> String: # his honest opinion. A better aide weighs more
+	var m: Dictionary = r.me
+	var a := of(r)
+	var k := Season.clime(r, m.p)
+	var mine := r.power(m.units)
+	var foe := 0.0
+	var near := 999.0
+	var asleep := 0
+	for p in r.parties:
+		if p.kind != "army" or not r.hostile(p.o, m.o) or p.p.distance_to(m.p) > 260.0: continue
+		foe += r.power(p.units)
+		near = minf(near, p.p.distance_to(m.p))
+		if not Season.bold(r, p): asleep += 1
+	var l := []
+	var press := 0.0
+	if a.sk < 35: # a young man: he says what young men say
+		return "\"%s\"" % ("Sir, I would press on. The enemy will not expect us." if "bold" in a.t or randf() < 0.5 else "Sir, I would find a roof. Nobody fights in winter.")
+	if k == 2:
+		l.append("this country kills in winter")
+		press -= 2.0
+	else: l.append("the winter here is hard but no killer")
+	if foe <= 0.0:
+		l.append("no enemy army stands within ten marches")
+		press -= 1.0
+	elif mine > foe * 1.3:
+		l.append("we are the stronger")
+		press += 1.0
+	elif mine < foe * 0.8:
+		l.append("they are the stronger")
+		press -= 1.0
+	if a.sk >= 60 and asleep > 0 and foe > 0.0:
+		l.append("their generals are not the kind to stir before spring, so whoever marches finds them scattered")
+		press += 1.0
+	if a.sk >= 60 and not Ration.linked(r):
+		l.append("we are cut off, and a hungry army dies twice as fast in the cold")
+		press -= 1.5
+	if a.sk >= 50 and m.gold < Season.prepare_cost(r):
+		l.append("we cannot pay for coats")
+		press -= 0.5
+	var c := Season.choices(r)
+	var t := ", ".join(l).left(1).to_upper() + ", ".join(l).substr(1) + ". "
+	if press > 0.4: return "\"%sI would buy the coats and press on, sir.\"" % t
+	return "\"%sI would go into quarters, sir%s.\"" % [t, (": %s is %d km away and has room" % [r.map.towns[c[0][1]].n, int(c[0][2])]) if c.size() > 0 else ""]
+
+static func monthly(r: Realm) -> void: # a good aide is promoted away
+	var m: Dictionary = r.me
+	var a := of(r)
+	if a.sk > 70 and r.day - a.since > 300.0 and randf() < 0.06:
+		var was := name_of(r)
+		m.adc = {}
+		r.say("%s has been given a battalion of his own. He thanks you for everything he learned. %s takes his place." % [was, name_of(r)], true)
+
+static func battle(r: Realm, won: bool, hard: float) -> void: # he rides with you
+	var m: Dictionary = r.me
+	var a := of(r)
+	a.sk = minf(100.0, a.sk + 1.5)
+	if randf() < (0.01 if won else 0.03) * (0.5 + hard):
+		var was := name_of(r)
+		m.adc = {}
+		r.say("%s fell at your side, carrying an order. %s takes his place." % [was, name_of(r)], true)

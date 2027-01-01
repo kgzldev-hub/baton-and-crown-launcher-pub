@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"4f09ad84a5e82545a4275d92293b71d95f16a4c7e3ffacccf3101645cfea11ad",
-			12672
+			"4d11a5ee1a61e3dd242c74532af99d0d50be045540e629d904a61d1ceb025452",
+			12968
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"9a3876cd256e851673e934096ae820ba9624c4cc966720a464d7d6ef9adbc426",
-			4469
+			"49fefcc638162bac95421d9bff4decb9f56cfadbc3f23c350b29b6d81d9413b0",
+			4520
 		],
 		"abreast.gd": [
 			"6169c5526f7efe264fab302401d895f154b710051a8396128753f452c934121b",
@@ -254,6 +254,14 @@
 		],
 		"abreast.gd.uid": [
 			"570e0c63324f301a52dd765c0ec140a6ed7420327cfd6a0ede5b8112092aa5f6",
+			20
+		],
+		"adc.gd": [
+			"b0576b0e07d6de317066849f172bba301f03d87a161f128cab7389d53f2e21ca",
+			5921
+		],
+		"adc.gd.uid": [
+			"072d35b7538ead3cd01ab3d4b1c74c01663ad9dbb8c1a8c2a0ba68d16d1a5884",
 			20
 		],
 		"aid.gd": [
@@ -321,8 +329,8 @@
 			20
 		],
 		"campaign.gd": [
-			"0f6edaa596ad755406f260e9d69ca19fa1eb7001ebb1b6b3a2b26f959264bb64",
-			224008
+			"23bf14f30b2db6a2726b34657bd1a040927670b296df3e31e70cdd547c796fc7",
+			228056
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -401,8 +409,8 @@
 			20
 		],
 		"data.gd": [
-			"b225f197cd7c64083a705b2dc3db074f56ec511254f18982fb2e34ea216b09c6",
-			32648
+			"45ef2bd06fec4fb405f56b4881df9d4f9a03e84fcc182aee1ab0e6e54d563bc9",
+			34712
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -601,8 +609,8 @@
 			19
 		],
 		"handy.gd": [
-			"dbad8b4464e79c137352511fe421bb03cdabc9ba7068a58c437a266a5bb00715",
-			22817
+			"7b28ce15abf82d8abe76a95ccd7e3c1b4b3e418e396fd815a250113e87cd2c37",
+			23388
 		],
 		"handy.gd.uid": [
 			"f1f0ff98ded6753bcc9b52b2bc2d69e9820fb3a6907775bfcbb31f0d426fd6f6",
@@ -725,7 +733,7 @@
 			19
 		],
 		"main.gd": [
-			"0b0dea01d92ac974bd75a1a2a997e3a512cfdae2910dd73b0fff293ed2c5a834",
+			"a10766e309460984584244430eb8609faae2c9dde08e667d3fdfe61bffe00170",
 			178840
 		],
 		"main.gd.uid": [
@@ -913,16 +921,16 @@
 			20
 		],
 		"ration.gd": [
-			"ecb08eb21ede0381603857e80ec48827d8372836e431a2bb550583b26637bd08",
-			8722
+			"74cab863e63de80b85d74ee0ad16e04f87f04eda0fad4689cdf8c1bd6c97b703",
+			10830
 		],
 		"ration.gd.uid": [
 			"6e5c4dd40eb04f5bdf12745511dc7ab809367be0015f5ca77b2e9c33b7cb5476",
 			20
 		],
 		"realm.gd": [
-			"4bd8ac3c3787551d9a3adaa2d27d82f95c48311a5d27c77193c04ac73572b635",
-			115734
+			"848816ef7e26b409e5922fbe33932627a8a9c671b683bfa689699c52c43697b5",
+			116389
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -961,8 +969,8 @@
 			20
 		],
 		"rooms.gd": [
-			"6e7e43e013e58ef2a815753c99c36422eb810b9f93260052c36c91168b6a98bf",
-			29641
+			"a91af22abdf15eebbd2c40e22c380f7a29aa2ac657454dbb381bf1a3018bca88",
+			29789
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
@@ -977,8 +985,8 @@
 			20
 		],
 		"rules.gd": [
-			"eaa9cc88f31640a097bda807dc6498c2951650ac9fd04a5040b676d248813669",
-			82807
+			"75c8c23a18e1c329a47f51df6573f4f09470e02146ec8e9e6b32fe9e8aff07e8",
+			89873
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1030,6 +1038,14 @@
 		],
 		"sea.gd.uid": [
 			"778ab2745b01963d73124d5d5a82d4faebbd9537044fc8bfd7aeaa218a58333a",
+			19
+		],
+		"season.gd": [
+			"2b567b595fe637387a105215088a091451c1cf8b22a03f69deda77555ac06443",
+			11676
+		],
+		"season.gd.uid": [
+			"bc301929291212acaf700c4373ad5024614735be35c21f0679118d9b976c83be",
 			19
 		],
 		"ship.gd": [
@@ -1337,8 +1353,8 @@
 			19
 		],
 		"staff.gd": [
-			"ee4ef1c51fdb90b94e19918c641db8c7da579cb290e38cde72fd33f42dd05cfd",
-			19267
+			"903dde6d623de12679c9b79d074afd79c7b09d76feb9864ee26ce9de8a7b9683",
+			19390
 		],
 		"staff.gd.uid": [
 			"5f46d05adbd815cc71c16e0ae9f6ee9a3558c23f48e8f651ebfcce1dda86eeb3",
@@ -1353,8 +1369,8 @@
 			19
 		],
 		"stores.gd": [
-			"dca1016b0d70dc6ccfd1abb1bc72f885d9b19cba868665ad4aa96e0484e9fdf5",
-			41108
+			"dd4bf3c6a94929c2239d9dc63fbc7099ad11436948f29d3e160511ef36c5b5c2",
+			41148
 		],
 		"stores.gd.uid": [
 			"27a4206595c2f34aced51da972b3c5d6c2ac4347ba2c172a8945e0fb31d00200",
@@ -1493,8 +1509,8 @@
 			20
 		],
 		"war.gd": [
-			"a3e5714abeb30af7d5863a45efb304ea765b54bc73e6e54a242bd9264722645c",
-			22939
+			"5f08f03d3533b0ac0aa3740e5a34945ed1ffbf3043681f6effd68ca1e42222a7",
+			23079
 		],
 		"war.gd.uid": [
 			"2d2a3556bfdbd4b87832b0f47107261cbf77950a6d87c8f1d0debc1e59e6a983",
@@ -1530,6 +1546,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# The state feeds and pays your army\nWhile you are connected to your depots, the state pays your regiments and officers and sends the bread, the powder and the shot. Nobody counts loaves any more. The top bar shows one light: Fed, Running low or Hungry, and pointing at it says why.\n\n# Your money is yours\nWhat is in your chest is your own pay, your prizes and your rewards. Spend it on choices: more recruits, better guns, spies, forts, depots. Regiments beyond what your rank is given are paid by you.\n\n# Cut off\nWhen the enemy sits on your road home, no wagons and no paymaster reach you. The army lives on what its wagons carry and on the country. The first two weeks are barely felt. After that the bread runs low and the first men fall sick; after three or four weeks the men are hungry, march slowly, and slip away. Rich farmland and harvest time help. Mountains, winter, poor country, a large army and standing still in one place make it worse. Keep moving into fresh country, send out foragers, or open the road. Powder and shot cannot be foraged.\n\n# Late pay\nCut off on pay day, the men wait for their pay, and so do you. A second month and some go home. When the road is open again the paymaster brings everything that was owed.\n\n# The quartermaster\nHe sees to the routine and comes to you only with real decisions. His one report when you are cut off says how long the wagons will last where you stand.",
-	"version": "0.076"
+	"notes": "# Winter is a choice\nEach region has its own winter: mild in Italy, Spain and the Balkans, hard in France, Germany, Austria and Poland, deadly in Russia. A hard winter slows the march by about a third, the Russian one by half. The first two weeks of cold in the open only slow. After that about 1 man in 200 a week falls sick in Germany, 3 in 200 in Russia, more if the men are hungry, none under a roof. Most of the sick come back in spring if a friendly town is near.\n\n# Winter quarters\nFrom the middle of October: Camp, Winter quarters. Your aide suggests two or three towns. In quarters the men rest, the sick and wounded come back faster and new regiments are drilled. \"Stay until spring\" lets time run. The risk: an enemy army that comes upon your quarters finds a third of the men away, unless outposts or good scouts gave warning.\n\n# Or fight on\n\"Prepare to fight through the winter\" buys greatcoats, shoes, extra bread and wagons. They arrive in ten days and halve the sick.\n\n# Your aide\nA named officer with a face, who signs the reports that nobody else signs. Late in October in wartime he asks what the army will do this winter. Ask him \"What would you do?\": a better aide weighs more. Put off, he comes back in two weeks, three times at most. On the Alerts page you choose how much he says. He can fall in battle or be promoted away.\n\n# The other seasons\nSpring mud slows an army with guns in March and early April. Heat and thirst slow the march in the south in July and August.\n\n# The computer plays by the same rules\nComputer armies are fed while connected and live on their wagons and the country when cut off, with the same hunger, sickness, slow march and late pay as you. Hungry, they fall back to open their road. Winter hits them the same way, and most of their generals go into quarters; the bold ones do not.",
+	"version": "0.077"
 }
