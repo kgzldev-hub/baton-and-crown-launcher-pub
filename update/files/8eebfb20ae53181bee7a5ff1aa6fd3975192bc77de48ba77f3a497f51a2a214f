@@ -1,0 +1,172 @@
+class_name Diary
+extends Node
+# Writes down what happens while someone plays, so that a crash or a fault can be found afterwards.
+# Everything goes into the game's log through print(), so errors stand between the events that led to them.
+# Nothing is ever sent anywhere. The launcher packs a report when the player asks for one.
+# The launcher reads three things from here: "== the game ended", "== FAULT" and the file alive.txt.
+
+class Ear extends Logger: # hears every error of the engine and of our own code. Called from any thread: only counts
+	var n := 0
+	func _log_error(_f: String, _file: String, _line: int, _code: String, _why: String, _ed: bool, kind: int, _traces: Array[ScriptBacktrace]) -> void:
+		if kind == ERROR_TYPE_SCRIPT: n += 1
+
+var main
+var ear := Ear.new()
+var heard := 0
+var told := false
+var folder := ""                    # where pictures go: beside the log
+var was_mode := ""
+var was_battle := 0                 # which battle was described last
+var was_over := false
+var was_day := -100
+var was_window := ""
+var next := 0.0
+var beat := 0.0
+var last := 0.0
+var slow := 0.0                     # the longest picture since the last line
+var frames := 0
+var card := CanvasLayer.new()
+var text := Label.new()
+var till := 0.0
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	OS.add_logger(ear)
+	folder = OS.get_environment("BC_LOGS") if OS.get_environment("BC_LOGS") != "" else ProjectSettings.globalize_path("user://logs") # the launcher says where
+	card.layer = 120
+	add_child(card)
+	text.position = Vector2(24, 20)
+	text.add_theme_font_size_override("font_size", 18)
+	text.add_theme_color_override("font_color", Color(0.95, 0.90, 0.78))
+	text.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	text.add_theme_constant_override("outline_size", 6)
+	text.visible = false
+	card.add_child(text)
+	var gpu := RenderingServer.get_video_adapter_name()
+	note("version %s on %s %s, %s with %d threads, %.0f GB, %s (%s)" % [main.VERSION, OS.get_name(), OS.get_version(), OS.get_processor_name(), OS.get_processor_count(), OS.get_memory_info().get("physical", 0) / 1073741824.0, gpu, ", ".join(OS.get_video_adapter_driver_info())])
+	note("screen %s at %d dpi, window %s, picture quality %d, text size %d, NTW soldiers %s" % [DisplayServer.screen_get_size(), DisplayServer.screen_get_dpi(), get_window().size, main.quality, main.ui_size, "yes" if not Ntw.off and FileAccess.file_exists("res://ntw/clips.dat") else "no"])
+	last = secs()
+	if OS.get_environment("BC_BREAK") != "": get_tree().create_timer(4.0).timeout.connect(try_out.bind(OS.get_environment("BC_BREAK")))
+
+func try_out(how: String) -> void: # tests of the reports: BC_BREAK=crash, fault, hang, mark or quit
+	note("test: " + how)
+	if how == "crash": OS.crash("a test of the crash report")
+	if how == "mark": mark()
+	if how == "hang": while true: OS.delay_msec(100)
+	get_tree().create_timer(3.0).timeout.connect(get_tree().quit)
+	if how == "fault":
+		var nobody = null
+		nobody.position = Vector2.ZERO
+
+func secs
+() -> float: return Time.get_ticks_msec() / 1000.0
+
+func note(t: String) -> void: print("== %s  %s" % [Time.get_time_string_from_system(), t])
+
+func say(t: String, long := 7.0) -> void: # a line at the top left of the screen
+	text.text = t
+	text.visible = true
+	till = secs() + long
+
+func _exit_tree() -> void:
+	OS.remove_logger(ear)
+	note("the game ended")
+
+func _process(_dt: float) -> void:
+	var t := secs()
+	var gap := t - last
+	last = t
+	frames += 1
+	slow = maxf(slow, gap)
+	if gap > 3.0: note("stood still for %.1f seconds" % gap)
+	if text.visible and t > till: text.visible = false
+	if t > beat: # a sign of life for the launcher
+		beat = t + 5.0
+		var f := FileAccess.open(folder + "/alive.txt", FileAccess.WRITE)
+		if f: f.store_string("%d" % Time.get_unix_time_from_system())
+	if ear.n > heard:
+		if heard == 0: note("== FAULT, the first one of this session")
+		heard = ear.n
+		if not told:
+			told = true
+			say("Something went wrong and was written down. F11 adds a picture; the launcher can then make a report.", 10.0)
+	watch()
+	if t > next:
+		var span := t - next + 60.0
+		if next > 0.0: numbers(span)
+		next = t + 60.0
+		frames = 0
+		slow = 0.0
+
+func numbers(span: float) -> void:
+	var men := 0
+	if is_instance_valid(main.battle): for u in main.battle.units: men += u.men
+	note("%d pictures a second, slowest %d ms, memory %d MB, graphics memory %d MB, %d nodes, %d men, faults %d" % [int(frames / span), int(slow * 1000), OS.get_static_memory_usage() / 1048576, int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1048576, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), men, heard])
+
+func watch() -> void: # what changed since the last picture
+	if main.mode != was_mode:
+		was_mode = main.mode
+		note("now in: " + was_mode)
+	var b = main.battle
+	if is_instance_valid(b) and b.units.size() > 0:
+		if b.get_instance_id() != was_battle:
+			was_battle = b.get_instance_id()
+			was_over = false
+			note("battle: %s%s%s" % [host(b), ", from the campaign" if not main.stake.is_empty() else "", ", storming a town" if Wall.on else ""])
+		elif b.over >= 0 and not was_over:
+			was_over = true
+			note("battle over after %d s, side %d won: %s" % [int(b.now), b.over, host(b)])
+			for s in 2: # v0.079: how each army stood at the end, to judge whether battles end too early
+				var us: Array = b.units.filter(func(u): return u.side == s)
+				var all := 0; var left := 0; var ready := 0; var shaky := 0
+				for u in us:
+					all += u.n0
+					if u.alive(): left += u.men
+					if u.alive() and u.state == "ready": ready += u.men
+					if u.alive() and u.state == "ready" and u.shaky(): shaky += u.men
+				note("END side %d: %d men at the start, %d left, %d of them in the ranks (%d shaken), %d running or gone; corps %s" % [s, all, left, ready, shaky, left - ready, b.corps.filter(func(c): return c.side == s).map(func(c): return "%s %s%s" % [c.n, c.order, " beaten" if c.get("beaten", false) else ""])])
+	if is_instance_valid(main.campaign) and main.campaign.realm:
+		var c = main.campaign
+		if int(c.realm.day) >= was_day + 10 or int(c.realm.day) < was_day:
+			was_day = int(c.realm.day)
+			note("campaign day %d, %s, %d regiments" % [was_day, c.realm.me.get("o", "?"), c.realm.me.get("units", []).size()])
+		var w: String = c.panel_what if is_instance_valid(c.panel) else ""
+		if w != was_window:
+			was_window = w
+			if w != "": note("window: " + w)
+
+func host(b) -> String:
+	var o := []
+	for s in 2:
+		var kinds := {}
+		var men := 0
+		var n := 0
+		for u in b.units: if u.side == s:
+			n += 1
+			men += u.men
+			kinds[u.key] = kinds.get(u.key, 0) + 1
+		o.append("%s %d men in %d regiments (%s)" % [b.nations[s], men, n, " ".join(kinds.keys().map(func(k): return "%s x%d" % [k, kinds[k]]))])
+	return " against ".join(o)
+
+func _input(e: InputEvent) -> void: # keys and clicks: the way to the fault. Never what is typed into a field
+	if e is InputEventKey and e.pressed and not e.echo:
+		var at := get_viewport().gui_get_focus_owner()
+		if at is LineEdit or at is TextEdit: return
+		if e.physical_keycode == KEY_F11 or e.keycode == KEY_F11:
+			mark()
+			get_viewport().set_input_as_handled()
+			return
+		print("   key ", e.as_text_physical_keycode())
+	elif e is InputEventMouseButton and e.pressed and e.button_index <= 2:
+		var over := get_viewport().gui_get_hovered_control()
+		print("   %s click %d,%d%s" % ["left" if e.button_index == 1 else "right", e.position.x, e.position.y, " on " + (over.text.left(40) if over is Button and over.text != "" else "%s %s" % [over.get_class(), over.name]) if over else ""])
+
+func mark() -> void: # F11: this moment looks wrong
+	var name_ := "mark_" + Time.get_datetime_string_from_system().replace(":", "").replace("T", "_") + ".jpg"
+	note("MARKED BY THE PLAYER, picture " + name_)
+	numbers(maxf(1.0, secs() - next + 60.0))
+	var im := get_viewport().get_texture().get_image()
+	if im == null: return
+	if im.get_width() > 1920: im.resize(1920, int(1920.0 * im.get_height() / im.get_width()), Image.INTERPOLATE_BILINEAR)
+	im.save_jpg(folder + "/" + name_, 0.85)
+	say("Noted, with a picture. Close the game and press \"Make a report\" in the launcher.")

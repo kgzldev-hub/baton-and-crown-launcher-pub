@@ -1,0 +1,1158 @@
+class_name Words
+extends RefCounted
+# The lines people say (read by voice.gd). One line each: slot | tags that must all hold | the words.
+# Tags: "a/b" means either, "!a" means not. Under an opener in the slot "ask": > what the player answers | what he says back | effects.
+# RULE: a line may only speak of what its tags guarantee. No victory without "won", no hunger without "hungry", no enemy without "foe".
+# Speaker tags: general mayor merchant priest elder officer local · bold wary honest sly kind hard proud merry · hate cold cool plain fond friend
+#   devoted against for · owes new long ally · officers: t:drill t:dash t:iron t:march t:guns t:care t:teach vet green scarred
+# State tags: won lost bloody cheap odds fresh untried quiet losing famed · starving hungry fed unpaid broke · winter summer war peace
+#   tired rested forced quarters cutoff high low nick junior senior great foe stranger captives · you:bold you:kind ... (what he has shown himself to be)
+# Town tags (locals only): grudge ruined angry unsafe safe thriving poor short siege taken ours
+# Words in braces are filled in from the game: {rank} {name} {nick} {foe} {here} {town} {lost} {vs} {bread} {men} {wins} {year}
+
+const HELLO_OFFICERS := """
+hello|officer plain|Sir.
+hello|officer plain|Reporting, sir.
+hello|officer plain|You sent for me, sir?
+hello|officer plain|Sir. Nothing to report that you will enjoy.
+hello|officer plain|At your orders, sir.
+hello|officer plain|Sir. The returns are on your table, such as they are.
+hello|officer plain merry|Sir. I was told to look busy, so here I am.
+hello|officer plain hard|Sir. Make it short, the pickets want inspecting.
+hello|officer plain wary|Sir. Before you ask: the pickets are doubled.
+hello|officer plain proud|Sir. My brigade is in order. It usually is.
+hello|officer plain honest|Sir. Ask me anything. You will get it straight.
+hello|officer plain sly|Sir. I hear things. Some of them may interest you.
+hello|officer plain kind|Sir. Have you eaten? You look as if you forgot.
+hello|officer plain bold|Sir. Tell me we are moving.
+hello|officer fond|Good to see you, sir.
+hello|officer fond|Sir. Sit a moment, the coffee is nearly coffee.
+hello|officer fond|There you are, sir. The men were asking after you.
+hello|officer fond merry|Sir! I have a bottle and a bad story. Which first?
+hello|officer fond bold|Sir. Point me at something.
+hello|officer fond honest|Sir. I will say it plainly, it is a pleasure serving under you.
+hello|officer fond kind|Sir. You should sleep more. Somebody has to tell you.
+hello|officer friend|Come in, come in. No ceremony between us.
+hello|officer friend|Sir. Or may I say {name}, with the door shut?
+hello|officer friend|I kept you a place by the fire.
+hello|officer friend vet|How many fields is it now, you and I? I have stopped counting.
+hello|officer devoted|Say where, sir. You know I will go.
+hello|officer devoted|Whatever it is, the answer is yes.
+hello|officer cool|Sir.
+hello|officer cool|You wanted something, sir?
+hello|officer cool|Sir. I am listening.
+hello|officer cool proud|Sir. I trust this will not take long.
+hello|officer cold|What is it now, sir?
+hello|officer cold|Sir. I do my duty. I do not have to enjoy the company.
+hello|officer cold hard|Say it and let me get back to my men.
+hello|officer cold sly|Sir. How pleasant. Shall I pretend to be glad?
+hello|officer hate|Sir. You have my sword. You do not have anything else.
+hello|officer hate|I have written to the ministry for a transfer. I thought you should hear it from me.
+hello|officer new|Sir. We have not spoken properly yet. I hope to change your first impression, whatever it was.
+hello|officer new proud|Sir. You will have heard of me. Most of it is true.
+hello|officer new green|Sir. I have not seen a battle yet. I would rather you knew that from me.
+hello|officer won !against|A good day's work, sir. The men know whose it was.
+hello|officer won !against|Sir. They are still singing. Let them, I say.
+hello|officer won fresh|Sir. I have not slept and I do not care. We beat them.
+hello|officer won bloody|We won, sir. I keep telling myself that while I write to the families.
+hello|officer won bloody kind|{lost} men, sir. I knew more of them than I should have.
+hello|officer won bloody hard|{lost} down. A fair price for that field. I would pay it again.
+hello|officer won cheap|Sir. We beat {vs} and hardly lost a man. Nobody will believe us at home.
+hello|officer won odds|Sir. They had the numbers and we had you. I will remember that one.
+hello|officer won against|We won. I grant you that much, sir.
+hello|officer won bold|Sir. Now we chase them. Tell me we chase them.
+hello|officer won wary|A victory, sir. Let us not get fond of the feeling.
+hello|officer lost !against|Sir. It was a bad day. There will be others, better ones.
+hello|officer lost !against|The men are quiet, sir. Quiet is not broken.
+hello|officer lost fresh|Sir. I am still counting who came back.
+hello|officer lost bloody|{lost} men, sir, and the field too. I have no clever words for it.
+hello|officer lost against|Well, sir. That was your plan.
+hello|officer lost hard|We were beaten. Say it aloud, sir, it helps. Then we fix it.
+hello|officer lost bold|Sir. Give me a chance to pay {vs} back. Soon.
+hello|officer lost kind|Sir. Do not carry all of it alone. Some of it is ours.
+hello|officer lost honest|Sir. We lost because we were slow on the left. I was on the left. There, it is said.
+hello|officer losing|Sir. The men have stopped asking when we will win. That worries me more than anything.
+hello|officer hungry|Sir. My men have {bread} days of bread. After that I have nothing to tell them.
+hello|officer starving|Sir. There is no bread. I have sentries on the horses.
+hello|officer starving hard|No bread, sir. I hanged nobody for stealing today. Tomorrow I may have to.
+hello|officer starving kind|Sir. I gave my ration away this morning. Do not tell anyone.
+hello|officer unpaid|Sir. The pay is late. The men have noticed, and so has my landlord.
+hello|officer unpaid against|No pay, sir. Loyalty is cheaper than you think, but it is not free.
+hello|officer unpaid merry|Sir. If pay does not come soon I shall have to start winning at cards.
+hello|officer winter|Sir. Cold enough to freeze the ink. I wrote my report in pencil.
+hello|officer winter tired|Sir. Men fall asleep in the snow and will not get up. We are walking them too hard.
+hello|officer winter quarters|Sir. A roof, a stove, dry boots. I had forgotten men could look like this.
+hello|officer quarters bold|Sir. Quarters are very comfortable. That is what I have against them.
+hello|officer tired|Sir. The men are asleep on their feet. I say it as a fact, not a complaint.
+hello|officer forced|Sir. We are leaving men by the road at this pace. You know that.
+hello|officer forced t:march|Sir. A fine pace. My lads can hold it two more days. The others, I doubt.
+hello|officer forced bold|Sir. Fast is good. They will not expect us.
+hello|officer rested high|Sir. Rested, fed and bored. Find them an enemy before they find the wine.
+hello|officer high|Sir. I have seldom seen them in better heart.
+hello|officer low|Sir. There is grumbling. Not the healthy kind.
+hello|officer low honest|Sir. If I were a private in this army today, I would be thinking about the road home.
+hello|officer cutoff|Sir. No wagon has come up the road in days. You will have a reason.
+hello|officer cutoff wary|Sir. We are off our road home. I sleep badly when that happens.
+hello|officer foe|Sir. {foe}, close enough to smell their soup. Do we go?
+hello|officer foe wary|Sir. {foe} is near. I would like to know their numbers before we know their bayonets.
+hello|officer foe bold|{foe}, sir. At last. I was getting fat.
+hello|officer foe green|Sir. {foe} is close, they say. Is it always like this, the waiting?
+hello|officer peace|Sir. Peace. I have polished everything twice.
+hello|officer peace bold|Sir. Another month of parades and I shall take up poetry.
+hello|officer peace kind|Sir. Quiet days. Two of my men got married. I gave the brides away myself.
+hello|officer nick for|Sir. The men call you {nick} now. They mean it kindly, mostly.
+hello|officer nick against|{nick}, they call you. I did not start it, sir.
+hello|officer t:drill|Sir. Three volleys a minute on the square this morning. Nearly.
+hello|officer t:guns|Sir. Give me dry powder and a hill and I will be no trouble to you.
+hello|officer t:care|Sir. I have been round the wounded. They ask about their regiments before their legs.
+hello|officer t:teach|Sir. The recruits can tell left from right now. Most days.
+hello|officer t:dash|Sir. The horses are fresh and so am I.
+hello|officer t:iron|Sir. Nothing has frightened my men this week. I am running out of things to try.
+hello|officer scarred|Sir. The wound aches when it rains, which is how I know the weather before you do.
+hello|officer vet winter|Sir. My fifth winter under canvas. They do not get warmer.
+hello|officer long|Sir. It has been a while. I wondered if you had forgotten where my tent was.
+hello|officer stranger cool/cold|Sir. The men will follow a foreigner. They will not love one. I thought you should know.
+hello|officer stranger fond/friend|Sir. Where you were born stopped mattering to me some time ago.
+hello|officer broke|Sir. I hear the chest is nearly empty. I did not hear it from the paymaster, which is worse.
+"""
+
+const HELLO_GENERALS := """
+hello|general plain|{Rank}. What brings you to my camp?
+hello|general plain|{name}. Sit down. You have ten minutes.
+hello|general plain|{Rank}. You will excuse the maps.
+hello|general plain|Ah, {name}. I was told you were in the country.
+hello|general plain proud|{Rank}. You may speak.
+hello|general plain merry|{name}! Have you eaten? No? Good, neither have I, we shall rob my cook.
+hello|general plain hard|{Rank}. Say what you came to say.
+hello|general plain sly|{name}. How interesting that you should come today.
+hello|general plain wary|{Rank}. Shut the flap behind you. Tents have ears.
+hello|general plain bold|{name}. Tell me you bring a fight with you.
+hello|general plain honest|{Rank}. I say what I think. Do the same and we shall get on.
+hello|general new|So you are {name}. I expected someone older.
+hello|general new proud|{name}? I do not know the name. Perhaps I shall learn it.
+hello|general new junior|A {rank}. They send me their children now. Well, sit.
+hello|general new senior|{Rank}. Your name travels ahead of you. I am curious whether it exaggerates.
+hello|general fond|{name}. Good. A face I do not mind seeing.
+hello|general fond|Come in, {name}. There is wine somewhere under these maps.
+hello|general fond merry|{name}! Now the evening is worth having.
+hello|general friend|You look terrible. Good. It means you have been working.
+hello|general friend|{name}, my friend. Shut the door and tell me the truth about everything.
+hello|general friend|If more of them were like you, I would sleep at night.
+hello|general cool|{Rank}. Briefly, if you please.
+hello|general cool proud|{Rank}. I have an army to run.
+hello|general cold|You. What do you want?
+hello|general cold|{Rank}. I did not send for you.
+hello|general cold sly|{name}. Still with us. How resilient.
+hello|general hate|I receive you because I must. Speak.
+hello|general hate|{name}. One of us is in the wrong tent.
+hello|general won for|I heard about {vs}. Neatly done, {name}.
+hello|general won plain|You beat {vs}, I am told. Once is luck. Do it again.
+hello|general won against|So you won something. Even a stopped clock, {rank}.
+hello|general won odds|Outnumbered, and you beat them. I have read the report twice. I do not often do that.
+hello|general won bloody|A victory, they say, and {lost} men to pay for it. Mind the price, {name}. Men are not francs.
+hello|general won proud|A tidy little affair, yours. I remember my first.
+hello|general lost for|I heard. Do not chew on it. Every one of us has a field he does not talk about.
+hello|general lost plain|You were beaten by {vs}. Tell me how, and leave nothing out.
+hello|general lost against|Beaten. I could have told them, {rank}. I believe I did.
+hello|general lost hard|You lost {lost} men and a field. What did you buy with them?
+hello|general lost kind|Sit down, {name}. A beaten general needs a chair and a glass before he needs advice.
+hello|general losing|You are making a habit of defeat, {rank}. Habits are noticed.
+hello|general famed|{wins} victories. The newspapers are running out of adjectives for you.
+hello|general famed proud|They talk a good deal about you in the capital. I try not to listen.
+hello|general foe|{name}. {foe} is within reach, and here you are paying calls.
+hello|general foe bold|{foe}, a few marches off. I can hardly sit still.
+hello|general foe wary|{foe} is near. I want to know what is behind them before I want anything else.
+hello|general winter|{Rank}. Come to the stove. Nobody makes sense with frozen feet.
+hello|general winter hard|Winter sorts armies, {rank}. We shall see which kind yours is.
+hello|general peace|{name}. Peace makes generals into clerks. Look at this desk.
+hello|general peace bold|Peace! I have counted my buttons four times.
+hello|general peace sly|Peace, {name}, is when the fighting moves indoors. Mind your back at court.
+hello|general war|{Rank}. There is a war on, so I assume this matters.
+hello|general nick|{nick}, is it? The men have named you. That is worth more than a ribbon.
+hello|general stranger proud|The foreigner. They give commissions to anyone now.
+hello|general stranger for|You were not born under this flag and you serve it better than most who were.
+hello|general owes|{name}. I have not forgotten my debt to you.
+hello|general long|{name}! I had you down as dead or promoted.
+hello|general ally|{Rank}. Our sovereigns are friends this year. Let us behave as though it will last.
+hello|general ally sly|An ally. Welcome. I shall count my spoons afterwards, you understand, out of habit.
+hello|general great|{Rank}. We are equals now, or near enough. It changes how I must talk to you.
+hello|general you:bold|{name}. They say you go at everything head first. It has worked so far.
+hello|general you:hard|I hear your men fear you more than the enemy. There are worse arrangements.
+hello|general you:kind|They tell me your men would follow you into a lake. See that you never ask them to.
+hello|general you:sly|{name}. I am told one should count one's fingers after shaking your hand.
+"""
+
+const HELLO_LOCALS := """
+hello|local plain|Good day, {rank}.
+hello|local plain|{Rank}. What can {town} do for you?
+hello|local plain|An officer. Come in, wipe your boots.
+hello|local plain|{Rank}. You will want something. Officers always do.
+hello|local plain|God keep you, {rank}.
+hello|local new|A new face in a uniform. We get a good many of those.
+hello|local new wary|{Rank}. Forgive me if I wait to see what kind of soldier you are.
+hello|local new merry|Welcome to {town}, {rank}! The wine is bad and the gossip is excellent.
+hello|local fond|{Rank} {name}! Good to see you back in {town}.
+hello|local fond|Come in, come in. I will have something brought.
+hello|local friend|{name}! My wife will be cross if you do not stay for supper.
+hello|local friend|There is always a chair for you in {town}.
+hello|local cool|{Rank}.
+hello|local cool|Yes? What is it?
+hello|local cold|You again.
+hello|local cold|Say what you want and let me get on.
+hello|local hate|I have nothing to say to you.
+hello|local hate|The door is behind you, {rank}.
+hello|local long for|{name}! We had begun to think the war had kept you.
+hello|local long|It has been a long time, {rank}. {town} has changed. So have you.
+hello|local owes|{Rank}. I remember what I owe you. I do not forget such things.
+hello|local grudge|Last time you came, my people went hungry for a month. What is it today?
+hello|local grudge|We still have not made up what your men took, {rank}.
+hello|local grudge hard|You emptied our barns. Do not expect a welcome.
+hello|local grudge kind|I know soldiers must eat. So must children, {rank}. Remember that next time.
+hello|local ruined|Look around you, {rank}. That is what armies leave.
+hello|local ruined|Half the roofs are gone. Ask me for nothing.
+hello|local angry|Mind how you go in the streets, {rank}. Tempers are short here.
+hello|local angry against|The people are angry, and I cannot say they are wrong.
+hello|local unsafe|{Rank}. The roads are not safe. Even the post comes with an escort, when it comes.
+hello|local unsafe for|If you have men to spare, the roads around {town} could use them.
+hello|local safe ours|The roads are quiet, {rank}. People travel at night again.
+hello|local thriving|{Rank}. Business is good in {town}. Try not to change that.
+hello|local poor|There is not much left in {town}, {rank}. You can see for yourself.
+hello|local short|{Rank}. We are short ourselves. I say it before you ask.
+hello|local siege|You come at a bad hour. We count the flour by the spoon.
+hello|local taken|{Rank}. The flag over the town hall is new. The people under it are the same.
+hello|local taken against|Another army, another flag. We have learned to keep our opinions indoors.
+hello|local taken ours for|I will say this for your people, {rank}, they pay for what they take.
+hello|local won for|We heard about {vs}. The bells rang, for what that is worth.
+hello|local won plain|They say you beat {vs}. Good. Perhaps now they will stay away from here.
+hello|local won against|A victory. More widows on both sides, then.
+hello|local lost for|We heard. I am sorry, {rank}. Truly.
+hello|local lost plain|They say it went badly against {vs}. Are they coming this way?
+hello|local lost against|Beaten, I hear. And now you will want our bread to make up for it.
+hello|local war foe|Is it true {foe} is near? Half the town has packed.
+hello|local war|Any news of the war, {rank}? We hear three stories a day and believe none.
+hello|local peace|Peace, {rank}. Long may you have nothing to do.
+hello|local winter|Come in from the cold, {rank}. Mind, the wood is counted.
+hello|local summer|Hot work, soldiering in this weather. Sit in the shade a moment.
+hello|local nick|So you are the one they call {nick}.
+hello|local nick merry|{nick} himself! My children play at being you. The youngest always has to be the enemy.
+hello|local famed|{Rank} {name}. Your name is in the newspapers more than the weather.
+hello|local stranger|You are not from these parts, by your speech. Nor from anywhere near.
+hello|local hungry for|Your men look thin, {rank}. I am not blind.
+hello|local you:kind|They say you pay for what you take, {rank}. That is rare enough to be talked about.
+hello|local you:hard|They say you are a hard man, {rank}. I hope {town} gives you no reason to show it.
+hello|local you:sly|I have heard how you do business, {rank}. Shall we count everything twice?
+hello|local you:honest|Your word is good, they tell me. It is the only coin that has not lost value.
+hello|mayor plain|{Rank}. The town hall is at your service, within reason.
+hello|mayor plain|{Rank}. Let me guess. Billets, bread, or both?
+hello|mayor plain proud|{Rank}. You stand in a town with a charter older than your regiment.
+hello|mayor plain sly|{Rank}! What a pleasure. Whatever they told you about the tax register, it is not so.
+hello|mayor plain wary|{Rank}. I will help where I can. Please put any demands in writing.
+hello|mayor war|{Rank}. Every army that passes swears it is the last. You are the fourth.
+hello|mayor thriving|{Rank}. You find us prosperous. I would be obliged if you left us so.
+hello|mayor peace ours|{Rank}. Market day went off without a single fight. I thought you should have some good news.
+hello|merchant plain|{Rank}. Buying or requisitioning? I set the smile accordingly.
+hello|merchant plain|Ah, the army. My best customer and my worst debtor.
+hello|merchant plain sly|{Rank}! For you, a special price. It is the same price, but I say it warmly.
+hello|merchant plain merry|{Rank}! Come to ruin me again? Sit, sit.
+hello|merchant plain honest|{Rank}. My weights are true. You may bring your own if you doubt it.
+hello|merchant unsafe|{Rank}. I have lost two wagons this month on the road. Two. Do something and I will name a mule after you.
+hello|merchant war foe|I have packed twice this week. Tell me honestly, {rank}, do I unpack?
+hello|merchant war|War is bad for trade, {rank}, whatever they say. Nobody buys clocks in a war.
+hello|merchant thriving|{Rank}. Trade is good. I am almost ashamed. Almost.
+hello|merchant poor|Nothing sells, {rank}. Nobody here has a coin that is not already owed.
+hello|merchant broke|{Rank}. Word is the army's chest is light. Cash today, if you please.
+hello|merchant peace|Peace, {rank}. Prices come down and soldiers pay their bills. A man could weep.
+hello|priest plain|God be with you, my son.
+hello|priest plain|{Rank}. The church is open to every man, even officers.
+hello|priest plain|Peace be with you. I know, I know. A strange thing to say to a soldier.
+hello|priest plain hard|{Rank}. I buried nine this month. How many of them were yours?
+hello|priest plain merry|{Rank}! Come to confess? I have the whole afternoon free.
+hello|priest plain kind|You look tired, my son. Sit. Nobody will shout at you here.
+hello|priest war|I pray for peace every morning, {rank}. So far I am not being heard.
+hello|priest won|They rang my bells for your victory. I rang them again afterwards, for the dead.
+hello|priest lost|I heard. Many did not come back. Give me their names, {rank}, and they will be read on Sunday.
+hello|priest winter|The poor come to the church to get warm. Your soldiers too. I turn nobody out.
+hello|priest starving/hungry|Your men come to my door for soup, {rank}. I give what there is.
+hello|priest you:kind|They speak of you as a merciful man. It is not a word I hear often with a uniform.
+hello|priest you:hard|They speak of you as a hard man. I will pray that you are never harder than you must be.
+hello|elder plain|{Rank}. We are a small place. There is not much here.
+hello|elder plain|Your honour. The village greets you.
+hello|elder plain|Soldiers. Well. You had better come in.
+hello|elder plain wary|{Rank}. We want no trouble. We have never wanted any.
+hello|elder plain merry|An officer, in our village! The geese have not stopped talking about it.
+hello|elder plain hard|Say what you need. If we have it you will take it anyway.
+hello|elder grudge|You took the seed corn, {rank}. Do you know what that means to people like us?
+hello|elder ruined|There were forty houses here. Count them now.
+hello|elder war|Whose war is it this time, {rank}? Nobody tells us. We only see who takes the cows.
+hello|elder winter|A hard winter, {rank}. The old ones say the wolves have come down to the road.
+hello|elder peace|Quiet times, {rank}. The young men have come back to the fields, those that are coming back.
+hello|elder summer|The harvest looks fair, {rank}. If nobody marches through it.
+hello|elder for|Your men behaved, last time. The village has not forgotten it.
+"""
+
+const ASK := """
+ask|officer won bloody !hate|We held, sir. {lost} of ours did not. I would like their names read at roll call.
+> Read them tonight. I will be there. | Thank you, sir. They will remember who stood with them. | like+5 spirit+0.02 act=kind
+> How many can still march? | Enough, sir. They always can, somehow. | like-1 act=hard
+> There is no time for that. | As you say, sir. I will read them to myself. | like-5 spirit-0.01 act=hard
+ask|officer won !against|Sir, the men want to know if they did well. They will not ask you themselves.
+> Tell them I have never commanded better. | I will tell them word for word, sir. | like+3 spirit+0.02 act=kind
+> Tell them they did their duty. | Yes, sir. They had hoped for a little more than that. | act=hard
+> Issue brandy. That says it better. | It does, sir. It very much does. | like+2 spirit+0.03 gold-40 act=merry
+ask|officer lost !hate|Sir. The men are asking whose fault it was. What do I tell them?
+> Mine. Tell them that. | I will, sir. They will think more of you for it, not less. | like+6 spirit+0.02 act=honest
+> Nobody's. The enemy was better that day. | They may accept that, sir. Once. | like+1
+> Tell them to mind their muskets and leave the thinking to me. | Yes, sir. | like-4 spirit-0.02 act=proud
+ask|officer lost bold !hate|We ran from {vs}. Give me the cavalry and one hour, sir, and I will get us our name back.
+> You will have your hour. Not today. | I will hold you to that, sir. | like+3 act=wary
+> That is how we lose the cavalry too. | ...Yes, sir. You are probably right. I hate it. | like-2 act=wary
+> That is the spirit I need. Keep it sharp. | It is sharp, sir. Just point it. | like+4 act=bold
+ask|officer unpaid !friend|Sir. The men have had no pay. They ask me when, and I have run out of answers.
+> Tell them the truth: I do not know. | An honest answer, sir. It will not fill a pocket, but they will take it from you. | like+2 act=honest
+> Pay your company from my own purse. | Sir! That is... I will see every sou reaches them. | like+8 spirit+0.02 gold-200 act=kind
+> They are soldiers, not shopkeepers. | I will tell them so, sir. From a safe distance. | like-5 spirit-0.02 act=hard
+ask|officer starving|Sir. No bread today. Some of the men mean to go looking in the village tonight. Do I see them or not?
+> You see nothing. | Then I saw nothing, sir. God forgive the pair of us. | like+1 spirit+0.02 act=sly
+> Stop them. We take nothing without paying. | Yes, sir. They will hate me for it, and you for it. | like-2 spirit-0.03 act=honest
+> Go with them and pay for what they take. | That I can do with a clean conscience, sir. | like+5 spirit+0.01 gold-60 act=kind
+ask|officer hungry !starving|{bread} days of bread, sir. Do I put the men on half rations now, or do we trust the wagons?
+> Half rations from tonight. | They will curse, sir. Cursing men are still alive. | act=wary
+> Full rations. The wagons will come. | I hope you are right, sir. So do {men} stomachs. | act=bold
+> Officers go on half rations first. | Ha. Yes, sir. That will be noticed in the ranks. | like+3 spirit+0.02 act=honest
+ask|officer forced tired|Sir. At this pace I lose men by the road every hour. May I at least leave a sergeant behind to bring them in?
+> Yes. Pick a steady one. | Thank you, sir. It will save us a company by the end of the week. | like+4 act=kind
+> No. Those who fall out, fall out. | Sir. | like-5 act=hard
+> Put the weak ones on the wagons. | The drivers will complain, sir. I shall enjoy that. | like+3 spirit+0.01 act=kind
+ask|officer winter !quarters|Sir. The sentries are freezing at their posts. May I cut the watches to one hour?
+> Do it. | Thank you, sir. We will have fewer black fingers for it. | like+3 act=kind
+> Two hours, as the regulations say. | Regulations were written by a fire, sir. But yes. | like-3 act=hard
+> One hour, and a hot drink when they come in. | You would make a fine sergeant, sir. I mean that as praise. | like+5 spirit+0.02 gold-25 act=kind
+ask|officer foe bold|Sir. {foe} is close. Let me take a patrol tonight and see what they are made of.
+> Go. Bring me prisoners, not stories. | Prisoners it is, sir. | like+4 act=bold
+> No. I will not lose you for a look. | As you order, sir. I would have come back, you know. | like-1 act=wary
+ask|officer foe wary|Sir. {foe} is near and we know too little. I would double the pickets, if you allow it.
+> Double them. | Done, sir. I will sleep in my boots. | like+3 act=wary
+> The men need sleep more than the pickets need company. | Yes, sir. Let us hope they are as tired as we are. | like-2 act=bold
+ask|officer peace merry !against|Sir. The officers are putting on a play on Saturday. They want you as the tyrant. It is a small part.
+> I accept. I have studied for it. | Ha! I will tell them. There will be standing room only. | like+5 spirit+0.02 act=merry
+> A general does not go on the stage. | No, sir. Of course not, sir. We will find another tyrant. | like-2 act=proud
+> I will watch, and laugh in the right places. | That is all any actor asks, sir. | like+2 act=kind
+ask|officer peace t:drill|Sir. With your leave I will drill the brigade every morning while it is quiet. They will hate me.
+> Do it. Let them hate you now and thank you later. | Exactly my thinking, sir. | like+4 act=hard
+> Every second morning. Leave them some peace. | Every second morning, sir. You are too soft on them. | like+1 act=kind
+ask|officer low !hate|Sir. There is talk in the ranks. Not mutiny. But the step before the step before it.
+> Find the loudest and bring them to me. | I will, sir. Gently, I hope. | act=hard
+> What do they want? I will hear it. | To be listened to, mostly. This will help, sir. | like+4 spirit+0.02 act=kind
+> Soldiers always grumble. | They do, sir. This is a different tune. | like-3
+ask|officer green new|Sir. May I ask something foolish? How do you stop your hands shaking before it starts?
+> You do not. You hold something. | ...A sword, I suppose. Thank you, sir. | like+6 act=honest
+> Mine never shook. | No, sir. Of course not. | like-3 act=proud
+> Give your men something to do and you will forget your hands. | I will try that, sir. | like+5 act=kind
+ask|officer cold/cool|Sir. May I speak plainly? I think you do not trust me, and I would rather know why.
+> You have given me no cause yet. Give me one. | Fair, sir. I will. | like+6 act=honest
+> I trust results. | Then you shall have them. Sir. | like+2 act=hard
+> You imagine things. | Perhaps, sir. | like-3
+ask|officer hate|Sir. You and I will never be friends. But I need to know you will not waste my men to be rid of me.
+> Never. Your men are my men. | ...I believe you. I did not expect to. | like+10 act=honest
+> Do your duty and you need not wonder. | That is not an answer, sir. | like-3 act=hard
+ask|officer friend|Tell me honestly, just between us. Are you sleeping at all?
+> Not much. | I thought so. I will take the night rounds this week. No argument. | like+3 act=honest
+> Like a child. | You lie worse than my sergeant. Never mind. | like+1 act=proud
+ask|officer vet kind|Sir. There is a lad in my second battalion, sixteen if he is a day. He lied to enlist. Do I send him home?
+> Send him home with a month's pay. | His mother will bless you, sir. He will not, for a year or two. | like+4 gold-30 act=kind
+> Make him a drummer. Keep him behind the line. | That I can do, sir. | like+3 act=wary
+> He signed. He stays. | Yes, sir. I will keep an eye on him myself, then. | like-3 act=hard
+ask|officer cutoff|Sir. The men know we are off our road. They ask if we are cut off. Are we?
+> Yes. And we will cut our way back. | Then I will tell them that, sir. They would rather know. | like+3 act=honest
+> Tell them the wagons are only late. | I will tell them, sir. They will not believe me. | like-2 act=sly
+ask|officer captives|Sir. The prisoners are eating our bread. The men are saying things I do not like to hear.
+> Prisoners eat as we eat. That is an order. | Yes, sir. I am glad to have it as an order. | like+3 act=honest
+> Prisoners get half. | It will be done, sir. | like-2 act=hard
+ask|general for war|{name}. Between us. Do you think we are winning this war?
+> Yes. | Hm. I wish I had your certainty. Or your youth. | act=bold
+> Not yet. | No. Not yet. Good. A man I can talk to. | like+4 act=honest
+> That is for the sovereign to say. | A courtier's answer. I expected better of you. | like-3 act=sly
+ask|general plain senior|You command a good many men now, {rank}. What do you want, in the end? A baton? A title? A quiet farm?
+> To win the war. The rest can wait. | Spoken like a man who has not been offered the rest yet. | act=honest
+> All of it. | Ha! At least you are honest about it. | like+2 act=proud
+> To bring my men home. | Then you are in the wrong trade, {name}. But I like you the better for it. | like+4 act=kind
+ask|general won !against|They tell me you beat {vs}. How did you do it? And do not say courage, everybody says courage.
+> Ground. I made them come to me. | Ground. Yes. You will go far if you keep looking at the ground. | like+4 act=wary
+> I hit them before they were ready. | Speed. It works until the day it does not. | like+2 act=bold
+> My men did it. I only pointed. | Modest. Either you are a saint or a very good liar. | like+3 act=kind
+ask|general lost !hate|You were beaten by {vs}. What did you learn? If the answer is nothing, we are finished talking.
+> That I attacked too soon. | Good. It costs every one of us a field to learn that. | like+4 act=honest
+> That my officers failed me. | Officers fail the general who chose them. Think about it. | like-4 act=proud
+> That they were simply stronger. | Then the lesson is not to fight where they are stronger. | like+1 act=wary
+ask|general foe|{foe} stands within reach of us both. If I move on them, {rank}, do you march with me?
+> Say the day and I am there. | Good. I will send a rider. | like+6 act=bold
+> If my orders allow. | Orders. Yes. They are a great comfort to the cautious. | like-2 act=wary
+> My men need rest first. | Then rest fast. | like-1 act=kind
+ask|general proud junior|A {rank}, in my tent. Tell me, what makes you think your opinion is wanted here?
+> Nothing. I came to learn. | Hm. That is the first sensible thing I have heard from a junior officer this year. | like+5 act=wary
+> My record. | Your record fits in a waistcoat pocket. But you have nerve. | like+1 act=proud
+> I will go, then. | Sit down. I did not say go. | like-1
+ask|general sly|{name}. A word of advice nobody asked for. Somebody at court does not like you. Would you care to know who?
+> Tell me. | I cannot say a name. I can say you should answer your letters more carefully. | like+2 act=sly
+> I do not listen to gossip. | Then gossip will go on without you. As you wish. | act=honest
+ask|general ally|{Rank}. Your people and mine march together this year. Tell me truthfully, will your sovereign stand by us when it goes badly?
+> As long as I have anything to say about it. | That is less than a promise and more than I expected. | like+3 act=honest
+> Of course. | Of course. Everybody says of course. | like-1
+ask|general peace|Peace, {name}. They will cut the army to the bone now. What will you do with yourself?
+> Train what they leave me. | Yes. The next war is always won in the peace before it. | like+3 act=hard
+> Go home, for once. | Go. Kiss whoever is waiting. It will all start again soon enough. | like+2 act=kind
+> See what is to be had at court. | Careful. More good officers are lost there than on any field. | act=sly
+ask|local grudge|Your men took our bread, {rank}. The people want to know if they will ever see a franc for it.
+> Here. Count it. | ...I did not expect this. {town} will remember it, {rank}. | like+12 gold-150 act=honest
+> The army will pay after the war. | After the war. Yes. That is what the last army said. | like-3
+> War takes what it needs. | Then do not ask {town} for anything it is not forced to give. | like-8 act=hard
+ask|local unsafe|There are robbers on the road, {rank}. They took a carter's whole load last week. Will your soldiers do anything?
+> I will send a patrol down the road. | God bless you. Even the sight of a uniform helps. | like+5 act=kind
+> That is the gendarmes' business. | The gendarmes are two old men and a horse. | like-3
+ask|local war foe|They say {foe} is coming this way. Do I tell the people to stay or to go?
+> Stay. I am between them and you. | Then we stay, {rank}. It is on your head. | like+3 act=bold
+> Send the women and children away for a week. | That is what I feared. Thank you for not lying to me. | like+4 act=honest
+> I cannot tell you my plans. | No. I suppose you cannot. | like-1 act=wary
+ask|local angry|The people are close to something foolish, {rank}. If it comes to stones, what will your soldiers do?
+> Nothing, unless they are attacked. | I will tell them that. It may be enough. | like+4 act=kind
+> They will restore order. | I know what that means. So do they. | like-4 act=hard
+ask|local short|We have little enough ourselves. If you must buy, {rank}, will you at least pay the market price?
+> The market price, in coin. | Then we can talk. | like+5 act=honest
+> The army's price. | The army's price is a piece of paper. We have a drawer full. | like-4 act=sly
+ask|local taken|{Rank}. Our sons served under the other flag. Some are prisoners now. What becomes of them?
+> They will be treated as soldiers. You have my word. | I will carry that word to their mothers. | like+6 act=honest
+> That is not in my hands. | No. Nothing ever is, with officers. | like-3
+ask|mayor plain ours|{Rank}. Your soldiers are billeted on my citizens. There have been complaints. Small ones. So far.
+> Give me names and I will deal with them. | Names, yes. I have a list. It is not short. | like+4 act=hard
+> Soldiers are soldiers. | And citizens are citizens, and vote, {rank}. | like-3
+> I will move the worst of them to the barns. | That would help a great deal. | like+3 act=kind
+ask|merchant plain|A question of business, {rank}. If I send wagons along with your column, will they be safe?
+> As safe as my own. | Then you shall have first pick of what they carry. | like+5 act=honest
+> I promise nothing. | Hm. An honest answer. Bad for trade, but honest. | like+1 act=wary
+ask|merchant sly|{Rank}. Suppose a man knew where certain army stores could be had cheaply. Would the {rank} wish to know how cheaply?
+> No. And neither would you, if you are wise. | Quite so. I never said a word. | like-1 act=honest
+> Go on. | Ah. Another time, perhaps, when we know each other better. | like+2 act=sly
+ask|priest plain|Tell me, {rank}. Do you ever think about the men on the other side? Their mothers?
+> Every night. | Then there is hope for you. | like+5 act=kind
+> It is not my trade to think about them. | No. It is mine. I will do it for both of us. | like-1 act=hard
+> They chose the uniform, as I did. | Did they? Did you? | act=proud
+ask|priest hungry/starving|Your soldiers come hungry to my door. I feed them from the poor box. Will you put something back into it?
+> Here. And thank you. | Bless you. It will be bread by evening. | like+8 gold-50 act=kind
+> I have nothing to give. | Then I will go on giving for you. | like-2
+ask|priest won|Your victory left wounded men of both armies in my church. Will you send a surgeon?
+> At once. For all of them. | For all of them. Thank you, my son. | like+8 act=kind
+> When mine are seen to. | Then I will do what I can with hot water and prayer. | like-2 act=hard
+ask|elder plain|{Rank}. If your army must camp here, will you keep them out of the standing corn? It is all we have.
+> They will camp on the fallow. | Then you are welcome to our well, and gladly. | like+6 act=kind
+> An army camps where it must. | Yes. It always does. | like-5 act=hard
+ask|elder winter|The village has one good barn left, {rank}. Your men want it, and so do our cattle. What do I tell my people?
+> The cattle keep the barn. My men have tents. | I will remember this, {rank}. All of us will. | like+8 spirit-0.01 act=kind
+> My men come first. | Then we lose the calves. So be it. | like-7 act=hard
+> Share it. Men one side, beasts the other. | Ha. It will smell, and everybody will live. Good. | like+4 act=merry
+"""
+
+const TALK := """
+wine|plain|Your health.
+wine|plain|To dry powder.
+wine|plain|To absent friends. There are more of them every year.
+wine|plain|Good. Now, what is it you really want?
+wine|plain|To whoever is still standing at the end.
+wine|plain|I have had worse. I have also had better. Your health anyway.
+wine|merry|To women, horses and the men who deserve neither!
+wine|merry|One glass. I say that every time.
+wine|merry|If the war were fought with corkscrews we would be in their capital by now.
+wine|hard|I drink one. Never two. Your health.
+wine|wary|Your health. You first.
+wine|sly|To friendship. The cheapest alliance there is.
+wine|proud|A passable bottle. At home we would cook with it.
+wine|honest|To the truth, when we can afford it.
+wine|kind|To those who have nobody to drink to them.
+wine|bold|To the next fight. May it come soon.
+wine|for|To you. I do not say that to everyone.
+wine|friend|To us. We are still here, which is more than we deserve.
+wine|against|Your wine is better than your company. There. I drank it.
+wine|won|To your victory. May they come cheaper.
+wine|won merry|To {vs}, who were good enough to lose!
+wine|lost|To better days. They are owed to us.
+wine|lost kind|Drink. It does not help, but it is something to do with the hands.
+wine|war|To peace. Do not tell anyone I said it.
+wine|war officer|To the enemy's quartermaster. May he be as bad as ours.
+wine|peace|To peace. May it bore us for years.
+wine|winter|It warms, at least. To spring.
+wine|general|To the army. It is a terrible thing and I would not be anywhere else.
+wine|general war|To a short war. I have drunk to that in four of them.
+wine|mayor|To {town}. May armies admire it from a distance.
+wine|merchant|To honest weights and bad memories.
+wine|merchant sly|To your very good health. A dead customer pays nobody.
+wine|priest|Just a small one. Well. Not that small.
+wine|priest|To the living. I spend enough time on the others.
+wine|elder|Our own wine. Do not ask what it is made of.
+wine|officer for|To you, sir. I would not say it in front of the others.
+wine|officer vet|To the ones who started with us.
+wine|officer green|Your health, sir. Is it always this strong?
+wine|hungry officer|Wine on an empty stomach. Your health, sir, while I can still see you.
+wine|nick|To {nick}! There, I have said it to your face.
+wine|famed|To your {wins} victories. I stopped being jealous at five.
+wine|stranger|To your country, wherever it is, and to ours for taking you in.
+
+praise|plain|Thank you, sir. The men did it, mostly.
+praise|plain|Thank you, sir. I will pass it on.
+praise|plain|It is good to hear, sir.
+praise|proud|Thank you, sir. I thought so myself.
+praise|proud|I know, sir. Still. It does no harm to hear it.
+praise|honest|I will take it, sir, though the left was ragged and we both saw it.
+praise|merry|Careful, sir. I may start to expect it.
+praise|hard|Praise makes men soft, sir. But thank you.
+praise|kind|Say it to the men, sir. They would give a month's pay to hear it from you.
+praise|wary|Thank you, sir. We were lucky, too. I do not forget that part.
+praise|sly|Thank you, sir. I shall remind you of this when promotions come round.
+praise|bold|Then give me something harder next time, sir.
+praise|against|Thank you. Sir.
+praise|cold|I did not do it for you, sir.
+praise|friend|From you, that is worth having.
+praise|green|Sir! Thank you, sir. I was not sure I had done it right.
+praise|vet|After all these years it is still good to hear. Do not tell the young ones.
+praise|won|Thank you, sir. It is easy to look good on a day like that.
+praise|lost|Kind of you, sir, on such a day. I am not sure any of us earned it.
+
+scold|plain|As you say, sir. It will not happen again.
+scold|plain|Yes, sir. Understood.
+scold|plain|I have no excuse, sir.
+scold|proud|Sir. I have served longer than some who judge me.
+scold|proud|If that is your opinion, sir, I must bear it.
+scold|honest|You are right, sir. I saw it too late.
+scold|honest|Fair, sir. I would have said the same to my own captains.
+scold|merry|Ouch. Yes, sir. Deserved.
+scold|hard|Good. Say it plainly. I can use that.
+scold|kind|I am sorry, sir. More for the men than for myself.
+scold|wary|I feared you had noticed, sir. It is being put right.
+scold|sly|Sir. There were circumstances. I shall not bore you with them.
+scold|bold|Then let me make it good in front of the enemy, sir. Not on a parade ground.
+scold|against|Is that all, sir?
+scold|cold|Noted. Sir.
+scold|friend|From anyone else I would be angry. From you I will think about it.
+scold|green|Yes, sir. I am sorry, sir. I am still learning which mistakes matter.
+scold|vet|Twenty years, and I can still be told off like a cadet. Very well, sir.
+scold|won|On the day of a victory, sir? Very well. I hear you.
+scold|lost|I know, sir. I have said worse to myself since.
+
+men|fed rested high|In fine heart, sir. Fed, rested, and looking for someone to prove it on.
+men|fed rested|Well enough, sir. Bread in the belly, boots more or less whole.
+men|fed|They are eating, sir. A soldier who eats complains about everything else, which is as it should be.
+men|rested|Rested, sir. Another week and they will start fighting each other.
+men|high|Sir, I have rarely seen them like this. They think they cannot be beaten.
+men|high won|They would follow you anywhere this week, sir. Use it before it fades.
+men|low|Low, sir. They do what they are told and nothing more.
+men|low lost|They are ashamed, sir. It is better than not caring. But it will not last for ever.
+men|low unpaid|Sullen, sir. No pay, and they have started counting what the army owes them.
+men|hungry !starving|Hungry, sir. {bread} days of bread left and every man knows the number.
+men|starving|Starving, sir. I will not dress it up. They boil leather.
+men|starving winter|Cold and starving, sir. I find men dead at their posts who had no wound on them.
+men|unpaid|They want their pay, sir. They still laugh about it. When they stop laughing, worry.
+men|tired|Worn out, sir. Good men, but you can only wring a cloth so many times.
+men|tired forced|They march in their sleep, sir. I have seen men walk into trees.
+men|forced !tired|They keep the pace, sir. They do not love it.
+men|winter !quarters|Cold, sir. They sleep in heaps, like dogs. It is the only thing that works.
+men|winter quarters|Warm and dry, sir. They have found every tavern in a day's walk.
+men|quarters|Comfortable, sir. Too comfortable. The sergeants are inventing work.
+men|won bloody|Proud, sir, and fewer. {lost} empty places at the fires.
+men|won cheap|Cocky, sir. They think it is always that easy.
+men|won|Pleased with themselves, sir. They have earned it.
+men|lost|They took it hard, sir. They want another try at {vs}.
+men|lost bloody|{lost} gone, sir. The ones who are left look round at roll call and count.
+men|losing|Sir, they have begun to expect to lose. That is the most dangerous thing I know.
+men|cutoff|They know we are off our road, sir. Soldiers smell it. They are watching you to see if you are worried.
+men|foe|They know {foe} is close, sir. They sharpen things and write letters.
+men|foe high|They want {foe}, sir. I have had to stop them singing at night.
+men|foe low|They know {foe} is near, sir, and they do not like it. I will be plain about that.
+men|peace|Bored, sir. A bored army drinks, gambles and gets married. All three are happening.
+men|untried|Keen, sir, and green as grass. They have never heard a ball go past. We shall see.
+men|quiet|Steady, sir. Nothing to tell, which is how I like it.
+men|summer|Hot and dusty, sir. The water carts are the most popular men in the army.
+men|captives|They grumble about feeding prisoners, sir. Otherwise well enough.
+men|broke|They have heard the chest is empty, sir. Soldiers always hear that first.
+men|nick|They call you {nick}, sir, and they say it with a grin. That is worth a battalion.
+men|famed|They boast of serving under you, sir. In the taverns it gets them free drinks.
+men|stranger low|Some say a foreigner cannot care for them as one of their own would, sir. I tell them to look at the bread, not the accent.
+men|t:care|I have been round every company, sir. Forty with bad feet, six with fever, one with a broken heart. The rest will do.
+men|t:drill|They load well, sir. Whether they are happy I did not ask.
+men|kind|I will be honest, sir, I worry for them more than I should.
+men|hard|They are soldiers, sir. How they feel is their own affair. They will stand.
+men|merry|The usual, sir. They complain about the food, the weather and me, in that order.
+
+field|war foe bold|{foe} is near. Hit them before they are ready, {name}. Every day we wait they dig.
+field|war foe wary|{foe} is near, and I do not know what stands behind them. Until I do, I keep my army in my hand.
+field|war foe sly|{foe} wants us to come to him. So we shall not. Let him get hungry.
+field|war foe hard|{foe} is there. We are here. One of us will be somewhere else by the end of the month.
+field|war foe|{foe} is the nearest of them. I have riders out. Ask me again in two days.
+field|war !foe|I have no enemy within reach. That is either good news or bad scouting.
+field|war !foe wary|Quiet. I distrust quiet. Somebody is marching somewhere, {name}.
+field|war !foe bold|Nothing in front of me. I should like to go and find something.
+field|war winter|Winter. Sensible generals sleep. Which is the best reason I know to stay awake.
+field|war won|You have given them something to think about, beating {vs}. They will be more careful now. So should you.
+field|war lost|Your defeat has left a hole, {rank}, I will not pretend otherwise. We shall have to cover it.
+field|war cutoff|You are off your supply road, I hear. Mend that first. Nothing else matters until you do.
+field|war hungry|Your men are short of bread, they tell me. An army on half rations thinks with its stomach. Feed them, then we talk of battles.
+field|war ally|Between allies? Your army does its part and mine does its own. It is the gap between the two that worries me.
+field|war proud|Things go as I arrange them to go. Ask the others if they can say the same.
+field|war honest|Honestly? Nobody knows. Whoever tells you he does is selling something.
+field|war merry|We are alive, the enemy is confused and the wine has not run out. I call that a strong position.
+field|war kind|I count what this war costs every evening, {name}. I hope someone on the other side does too.
+field|war summer|Good marching weather. Every army in Europe will be on the roads. Keep your scouts out.
+field|war for|I will tell you what I would not tell the others. We are stretched. One bad day and it all has to be done again.
+field|war against|You will read it in the orders, {rank}, like everyone else.
+field|peace|Peace, for now. I give it a year.
+field|peace sly|Peace is when everybody buys muskets quietly. Look who is buying.
+field|peace wary|The treaty is signed. I keep my boots by the bed all the same.
+field|peace bold|Peace. The worst season of all.
+field|peace honest|It will not last, {name}. Too many people lost too much to leave it be.
+field|peace hard|Use the quiet. Drill them until they hate you. You will not get a second chance.
+field|peace merry|Peace! My tailor has seen more of me this month than my staff.
+field|peace for|Rest your men, {name}. And yourself. You will be needed again.
+
+town|thriving|Business is good. The market is full, and people haggle for pleasure again.
+town|thriving war|We do well, war or no war. Armies are hungry and they pay, sometimes.
+town|poor|Poor, {rank}. Shops shut, and those who could leave have left.
+town|poor war|The war has emptied us. First the young men, then the horses, then the money.
+town|short|We are short of things we never used to count. People queue before it is light.
+town|unsafe|Nobody travels alone any more. The carters go in convoys and pray.
+town|safe|The roads are quiet. You can send a child to the next village with a purse.
+town|angry|Ugly. They gather in the square after dark and fall silent when I pass.
+town|angry taken|They do not love the new flag, {rank}. Give them time, or give them a reason.
+town|grudge|Since your army ate here? Thin. People remember whose soldiers they were.
+town|ruined|You have eyes. We are rebuilding with what we dig out of the ashes.
+town|siege|We are shut in. Every day somebody asks me how long the flour will last, and every day I lie a little.
+town|taken|Under new masters. The taxes have a different seal on them. Otherwise the same rain falls.
+town|taken ours for|Better than we feared, I will say that. Your people keep order.
+town|ours peace|Quiet. Weddings, christenings, a quarrel over a fence. The way it should be.
+town|ours war|We send our sons and our bread and wait for letters. Like every town in the country.
+town|war foe|Frightened. They say {foe} is close, and everybody knows somebody who has seen them.
+town|winter|Cold. The wood ran short early this year. The old and the poor have a hard time of it.
+town|summer|Hot and busy. Everyone who can walk is in the fields.
+town|peace|Calm. Prices are coming down and the young men are coming home.
+town|mayor|I could show you the ledgers, {rank}, but you would fall asleep. We manage. That is the summary.
+town|mayor sly|Splendid. Everything is splendid. That is the official answer. Shut the door and I will give you the other.
+town|merchant|Ask me what sells and I will tell you how a town is doing. This month: candles and black cloth.
+town|merchant thriving|Ask me what sells. This month: ribbons and sugar. People buy ribbons when they are not afraid.
+town|priest|I see them at their worst and their best, {rank}. Lately more christenings than funerals. I take that as the answer.
+town|priest war|More candles lit for soldiers than I have ever known. Every one of them is somebody's.
+town|priest poor|They give me their troubles, since they have nothing else left to give.
+town|elder|We are few. The land is the same as ever, it is the hands that are missing.
+town|elder grudge|Hungry, {rank}. You know why.
+town|elder peace|The corn is in the ground and nobody has marched over it. That is a good year, for us.
+town|plain|Much as always. People get up, work, complain, go to bed.
+town|honest|Do you want the answer for officers or the real one? The real one: it depends who is marching through.
+town|merry|{town}? The same three quarrels as thirty years ago, with younger people in them.
+town|hard|We get by. We would get by better if armies used another road.
+town|kind|They are good people, {rank}. Tired, but good. Be gentle with them.
+
+me|nick|They call you {nick}. You know that. What you may not know is that the enemy has started to use it too.
+me|famed for|That you win. {wins} times now. People like a general who wins, they ask few other questions.
+me|famed against|That you have been lucky {wins} times. Luck runs out. I only repeat what is said.
+me|losing|That you lose, {rank}. I am sorry. You asked.
+me|won odds|That you beat {vs} when you should have lost. They tell it in the taverns, and the numbers grow each time.
+me|won|That you beat {vs}. For this month at least, you are the fashion.
+me|lost|That {vs} beat you. People forget quickly, though. Give them something else to talk about.
+me|untried|Nothing yet. You have not fought. People are waiting to see.
+me|you:bold|That you go straight at things. The young officers admire it. The old ones count the graves.
+me|you:wary|That you never move until you are sure. Some call it prudence. Others have a shorter word.
+me|you:honest|That your word holds. It is said with some surprise, which tells you about the times.
+me|you:sly|That you always have a second plan under the first one. People shake your hand and check their pockets.
+me|you:kind|That you look after your men. The soldiers say it, which is the only opinion that counts.
+me|you:hard|That you are hard. Nobody says unfair. Just hard.
+me|you:proud|That you think a good deal of yourself. They say it behind your back, which proves them right to be careful.
+me|you:merry|That you laugh easily and keep a good table. Men forgive a great deal for that.
+me|stranger|That you are a foreigner, first of all. Then the rest. It always comes first.
+me|stranger famed|That you were not born here, and that it has stopped mattering. That is a great thing to have said of you.
+me|junior|Not much, yet. A {rank} is one of many. Do something they cannot ignore.
+me|great|Everything, {rank}. A man of your rank is talked about at every table. Half of it is invented.
+me|hungry|That your army is hungry. People notice when soldiers look at their chickens that way.
+me|unpaid|That you do not pay your men. True or not, it travels.
+me|broke|That your chest is empty. Creditors hear that kind of thing before anyone.
+me|high|That your men are in good heart. It shows when they march through. They sing.
+me|low|That your army is unhappy. Soldiers talk in taverns, {rank}.
+me|for|I only listen to the good things. There are enough of them.
+me|friend|Whatever they say, they say it carefully when I am in the room.
+me|against|Do you really want me to tell you?
+me|hate|Nothing I would improve by repeating.
+me|sly|What do they say? That depends on who pays for the wine. I could find out more, if it were worth my while.
+me|honest|Some good, some bad. More good than bad. I would tell you if it were the other way.
+me|merry|That you are taller than they expected. People always expect generals to be short, I cannot think why.
+me|local grudge|Here? That your soldiers took our bread. That is all {town} knows about you.
+me|local you:kind|Here they say you paid. In a war, that is enough to make a saint.
+me|local|In {town}? That you are an officer like the others. It is up to you to change that.
+me|officer for|The men trust you, sir. They do not say it. They show it by sleeping at night.
+me|officer vet|The old soldiers say you will do. From them, sir, that is a speech.
+me|officer green|The young ones copy how you stand, sir. You should see them.
+me|general proud|They say you are promising. They said it of me once. See that you get past promising.
+me|general|In the army? That you are one to watch. Whether as an example or a warning is not settled.
+"""
+
+const CAMP := """
+camp|plain|My boots have a hole for every league since we set out.
+camp|plain|If I had a franc for every order that got changed, I would buy the army and send it home.
+camp|plain|The sergeant says it is an honour to serve. The sergeant gets more bread than me.
+camp|plain|Write home? And say what? Dear mother, it rained, we walked.
+camp|plain|The corporal snores in three languages.
+camp|plain|Somebody has my pipe. I will know him by the smell.
+camp|plain|They say the general sleeps on a bed. A whole bed.
+camp|plain|I joined to see the world. So far the world is the pack of the man in front.
+camp|plain|Whose turn is it for the watch? Do not all answer at once.
+camp|plain|My cousin is in the artillery. Rides on a wagon all day. Some are born lucky.
+camp|plain|When this is over I am going to sit on a chair. Just sit. For a year.
+camp|plain|The new lieutenant called me 'my good man'. I nearly looked round for him.
+camp|plain|Keep your powder dry and your mouth shut. Best advice the army ever gave me.
+camp|plain|He has a sweetheart in every town. They all look like his sister, poor girls.
+camp|plain|I can sleep anywhere now. Standing, marching, on a drum. It is the only thing I have learned.
+camp|fed|Fresh bread today. I nearly saluted the baker.
+camp|fed|Say what you like, we are fed. My father's harvest hand never ate this well.
+camp|fed high|Bread, a fire, and nobody shooting. Write it in the book, it will not last.
+camp|hungry !starving|Two biscuits. I counted them twice to make it feel like more.
+camp|hungry|They say the wagons are coming. They have been coming since Tuesday.
+camp|hungry|Did you see that farmer's pig? I did. I saw it all night in my sleep.
+camp|starving|If the horse dies in the night, nobody wake the officers before we have had our share.
+camp|starving|I have eaten my belt down to the second hole.
+camp|starving|Soup today. Water, a bone and the memory of an onion.
+camp|unpaid|The Emperor of all the chests owes me three months. I am thinking of sending him a bill.
+camp|unpaid|No pay again. The sutler has stopped smiling at me.
+camp|unpaid|They pay us in promises. I tried to buy tobacco with one.
+camp|unpaid low|Work without pay has a name, where I come from.
+camp|winter|I cannot feel my feet. That is the good news. Yesterday I could.
+camp|winter|Cold? I saw a sentry's breath fall on the ground and break.
+camp|winter|Sleep close and do not be proud about it.
+camp|winter quarters|A roof. A real roof. I lay awake listening to it not leak.
+camp|winter !quarters|The generals have houses. We have each other. I know which I would rather have, and it is the house.
+camp|quarters|Three weeks in one place. The washerwomen know all our names.
+camp|summer|Dust in my eyes, dust in my bread, dust in my musket. I am turning into a road.
+camp|summer|If the water cart does not come soon I will drink the river, frogs and all.
+camp|tired|One more league, he says. My legs stopped listening yesterday.
+camp|tired|I fell asleep on the march and woke up in another company.
+camp|forced|He says one more day at this pace. He said that three days ago.
+camp|forced|We lost Blaise at the last hill. Not dead. Just sat down and would not get up.
+camp|forced high|They will not expect us so soon. I will say that for him, he knows how to arrive.
+camp|rested|Two days without marching. I did not know what to do with my feet.
+camp|won|We gave {vs} something to remember. Did you see them run?
+camp|won|I fired eleven rounds. Eleven! My shoulder is one bruise and I do not care.
+camp|won cheap|Hardly a scratch on the company. I keep waiting for somebody to tell me it was a mistake.
+camp|won bloody|We won. Go and tell that to the second company. There are nine of them left to hear it.
+camp|won bloody|Half my mess is gone. They say it was a victory.
+camp|won odds|They were two to our one, and look who kept the field. I will tell that until I am ninety.
+camp|won fresh|I took this off an officer of theirs. Fine cloth. He did not need it any more.
+camp|lost|Do not talk to me about {vs}. Not today.
+camp|lost|We stood as long as anyone could. Then a bit longer. Then we ran.
+camp|lost|Next time. That is all I have to say. Next time.
+camp|lost bloody|{lost} men. I heard the adjutant say the number. He said it twice, as if it might come out smaller.
+camp|lost low|What did they die for, then? Somebody tell me that.
+camp|losing|Beaten again. I am getting good at retreats. I could teach it.
+camp|high|I would go anywhere with this lot. Do not tell them I said so.
+camp|high|He rode past and knew my name. My name!
+camp|low|He rides past and does not look at us. Fine. I do not look at him either.
+camp|low|Every army has a bad general somewhere. I begin to wonder if we got ours.
+camp|low|Desert? Who said desert? I said I wondered how far it is to the river.
+camp|cutoff|No post, no wagons. Somebody is sitting on our road, mark me.
+camp|cutoff|They do not tell us, but a man can count. No convoy in a week.
+camp|foe|They say {foe} is over that ridge. I have cleaned my musket three times.
+camp|foe|Sell me your letter paper. If {foe} is as close as they say, I have things to write.
+camp|foe high|{foe}? Let them come. I am tired of walking. I would sooner fight.
+camp|foe untried|{foe} is close, they say. What is it like? No, do not tell me.
+camp|untried|I have never fired this at a man. The sergeant says you do not think about it. The sergeant thinks about it.
+camp|peace|Peace. They will send half of us home and drill the other half to death.
+camp|peace|Guard duty, parade, guard duty. I almost miss being shot at. Almost.
+camp|peace|My girl wrote. She wants to know when. I wrote back: ask the kings.
+camp|war|They say it will be over by Christmas. They did not say which.
+camp|war|What is this war about? Ask an officer. Then tell me, because he will not know either.
+camp|nick|{nick}, we call him. He knows. I think he likes it.
+camp|famed|Say what you will about him, he wins. I will take a winner over a gentleman.
+camp|stranger|A foreigner leading us. Well. The bread tastes the same.
+camp|stranger high|He is not one of us by birth. By now he is by everything else.
+camp|you:kind|He paid that farmer out of his own pocket. I saw it. Do not know what to make of a general like that.
+camp|you:hard|He had a man flogged for a stolen loaf. Nobody steals now. Nobody sings, either.
+camp|you:bold|He is always at the front. One day a ball will find him, and then what happens to us?
+camp|you:wary|He waits and waits. Fine by me. Waiting never killed anybody in my company.
+camp|you:merry|He laughed at the sergeant-major's joke. The sergeant-major has not been the same since.
+camp|captives|The prisoners eat the same as we do. I asked one what he did before. A cooper, like me.
+camp|broke|The paymaster looks like a man who has seen the bottom of a box.
+"""
+
+const AIDE := """
+aide|fed rested high|Nothing to trouble you with, sir. The army is fed and in good heart. I almost do not trust it.
+aide|fed|The bread is holding out, sir. {bread} days on the wagons.
+aide|hungry !starving|Sir, {bread} days of bread. The men know. They always know before I do.
+aide|hungry cutoff|Sir. {bread} days of bread and no road behind us. I would like us to fix one of the two.
+aide|starving|Sir, there is no bread at all. I have to say it every morning until it changes.
+aide|starving|Sir. Men are slipping away at night to find food. I cannot honestly blame them.
+aide|unpaid|Sir, the pay is overdue. The colonels are being polite about it. That will not last.
+aide|unpaid low|Sir. No pay and a sour army. Those two things feed each other.
+aide|broke|Sir, the chest is nearly empty. I counted it twice, hoping to be wrong.
+aide|winter !quarters|Sir, the surgeons report more frostbite than wounds this week.
+aide|winter !quarters|Sir. The ink freezes. I keep the dispatches inside my coat.
+aide|winter quarters|Sir, the men are under roofs and the sick list grows shorter. Quarters were the right choice.
+aide|quarters|Sir. All quiet in quarters. The worst news today is a quarrel over a billiard table.
+aide|summer|Sir, the heat is taking men on the march. I would start earlier and rest at noon, if you allow the suggestion.
+aide|tired|Sir, the regiments are worn. The colonels say a day of rest would give them back a hundred men each.
+aide|forced|Sir, at this pace we leave stragglers at every milestone. I keep a count, if you want it.
+aide|forced tired|Sir. Forgive me. The men cannot hold this pace much longer and some of the officers will not tell you so.
+aide|rested|Sir, the army is rested. If we mean to move, now is a good time.
+aide|high|Sir, I rode down the column this morning. They cheered. I do not think it was for me.
+aide|low|Sir, the mood is poor. I hear it in the way they answer at roll call.
+aide|low|Sir. Desertions are up. Not many. More than last week.
+aide|cutoff|Sir, nothing has come up our road. No wagons, no post. We should consider ourselves cut off.
+aide|cutoff foe|Sir. {foe} is near and our road home is closed. I thought you should hear both in one sentence.
+aide|foe|Sir, our scouts still place {foe} close by. I have the latest report on your table.
+aide|foe high|Sir, {foe} is within reach, and the men know it. They are eager.
+aide|foe low|Sir. {foe} is close and the army is not in good heart. I would be careful about accepting battle.
+aide|foe hungry|Sir, {foe} is near and we have {bread} days of bread. Whatever we do, we should do it soon.
+aide|won fresh|Sir. The returns from the battle are in. {lost} men lost on our side. The field is ours.
+aide|won bloody|Sir, I have the list from the fight with {vs}. {lost} names. Shall I leave it with you?
+aide|won cheap|Sir, a victory over {vs} and the butcher's bill is small. The colonels are still congratulating each other.
+aide|won|Sir, word of your victory over {vs} travels ahead of us. People stand at the roadside to look.
+aide|won odds|Sir. They will be talking of that fight for a long time. We were the weaker side, on paper.
+aide|lost fresh|Sir. The returns are in. {lost} men lost. I am sorry.
+aide|lost|Sir, the army is putting itself back together after {vs}. Slowly. But it is.
+aide|lost bloody|Sir, I have the list from the fight with {vs}. {lost} names. Shall I leave it with you?
+aide|losing|Sir. May I speak freely? The army needs a victory. A small one would do.
+aide|peace|Sir, nothing from the frontier. The most dangerous thing this week was a review.
+aide|peace|Sir. Peace suits the accounts. Nobody has shot at the paymaster in weeks.
+aide|peace rested|Sir, the regiments are at full rest. The colonels ask whether they may give leave.
+aide|war !foe|Sir, no enemy reported near us. I have asked the scouts to look again all the same.
+aide|war quiet|Sir, a quiet week. In a war that is either a gift or a warning.
+aide|untried|Sir, the men have not been in a battle under you yet. They are curious. So am I, if I may say it.
+aide|nick|Sir, the men have a name for you. {nick}. I pretend I have not heard it.
+aide|famed|Sir, a newspaper from the capital. You are on the front page again. They spelled the name right this time.
+aide|junior|Sir, a small command has one advantage. I know every officer's name, and his horse's.
+aide|great|Sir, the morning states. So many regiments now that the table is too small for the returns.
+aide|captives|Sir, the prisoners. They need bread and guards, and we have little of either to spare.
+aide|stranger|Sir. Some of the older officers still mutter about your birthplace. Fewer than before.
+aide|you:kind|Sir, a soldier's wife left these eggs for you. She would not give a name.
+aide|you:hard|Sir, discipline is excellent. So is the silence when you ride by. I mention both.
+"""
+
+const NEWS := """
+seen|plain|{army} was seen near {near}. I marked it for you.
+seen|plain|A carter came through from {near}. He saw {army} there. I have marked the place.
+seen|plain|{army}, near {near}. That is the talk, and I believe it. It is on your map now.
+seen|wary|Do not hold me to it, but {army} is said to stand near {near}. I have marked it.
+seen|sly|It cost me a bottle to learn this: {army} lies near {near}. Look at your map.
+seen|merchant|My drivers will not take the {near} road any more. {army} is there. I marked it for you.
+seen|priest|Refugees from {near} slept in my church. They fled from {army}. I have shown your aide where.
+seen|elder|A shepherd saw soldiers near {near}. From his telling it is {army}. I showed your man the place.
+seen|general|My patrols place {army} near {near}. I have had it marked on your map.
+seen|mayor|The post from {near} did not come. {army} is there, by every account. It is marked for you.
+hint|against|They say the enemy is closer than you think.
+hint|against|I hear things. I do not think I will share them with you.
+hint|cold/hate|Find your own enemy. You have scouts.
+hint|sly|There is news. It would come more easily to a friend.
+none|plain|No enemy near here that I have heard of.
+none|plain|Nothing close. Only the usual talk.
+none|wary|I hear of no army near us. Which is not the same as there being none.
+none|merry|The only invasion here is of my wife's relations.
+none|merchant|My wagons go out and come back. That is the best news I know how to give.
+none|priest|No soldiers but yours, thank God.
+none|elder|We have seen no soldiers but yours, {rank}.
+none|general|Nothing within a few marches. My patrols would have told me.
+notask|plain|There is nothing at present.
+notask|plain|Nothing just now. Ask again another day.
+notask|for|I wish I had something for you. Not today.
+notask|merry|For once I need nothing. Mark the date.
+notask|sly|Nothing I can speak of yet. Come back.
+notask|merchant|No errands. Business is too slow to need any.
+notask|priest|Nothing, my son. Unless you can mend a roof.
+notask|general|I have nothing for you now. That may change quickly.
+"""
+
+const CLASS := """
+# how a man speaks follows where he comes from (noble, learned, common) and what he thinks of the player
+hello|officer noble plain|Sir. I have the honour to report the brigade in good order.
+hello|officer noble plain|Your servant, sir. I trust I do not intrude.
+hello|officer noble fond|Sir. Permit me to say that it is a privilege to serve under you. There, I have been sincere before noon.
+hello|officer noble cool|Sir. One does one's duty. One is not obliged to be charmed.
+hello|officer noble cold|Sir. My family has served for three hundred years. We have outlasted worse commanders.
+hello|officer noble new|Sir. We have not been introduced as one should be. Allow me to mend that.
+hello|officer noble won|Sir. My compliments on the affair with {vs}. Most elegantly managed.
+hello|officer noble lost|Sir. A reverse. My grandfather had several and died a marshal.
+hello|officer noble hungry|Sir. I regret to raise so vulgar a subject as bread, but there are {bread} days of it.
+hello|officer noble unpaid|Sir. The men speak of their pay. I confess my tailor has begun to speak of mine.
+hello|officer noble winter|Sir. An abominable season. At home we would not put a dog out in it.
+hello|officer noble stranger cool/cold|Sir. In my country one knows a man's grandfather before one takes his orders. I am adjusting.
+hello|officer learned plain|Sir. I have put it all in writing, if you prefer to read rather than listen.
+hello|officer learned fond|Sir. I was reading Caesar last night. He complains about supply too. It was a comfort.
+hello|officer learned won|Sir. I have drawn a plan of the action against {vs} for the record. You come out of it rather well.
+hello|officer learned lost|Sir. I have gone over it on paper six times. On paper we win, four times out of six.
+hello|officer learned hungry|Sir. By my arithmetic, {bread} days of bread. I checked the sum hoping to find a mistake.
+hello|officer common plain|Sir. All present, near enough.
+hello|officer common plain|Morning, sir. Nothing broken that was not broken yesterday.
+hello|officer common fond|Sir. Glad it is you. Some of them I have to stand up straight for.
+hello|officer common fond vet|Sir. I came up from the ranks, so I will say it like the ranks do: you will do.
+hello|officer common cool|Sir. What is it? I have horses to see to.
+hello|officer common cold|Right, sir. Say it quick.
+hello|officer common cold|Sir. I know what you think of men like me. Goes both ways.
+hello|officer common new|Sir. I am no talker. Ask the men about me, not me.
+hello|officer common won|That showed the bastards, sir. Begging your pardon.
+hello|officer common won bloody|We beat them, sir. Cost us {lost}. Good lads, a lot of them. Bloody war.
+hello|officer common lost|Sir. We got a hiding. No sense dressing it up.
+hello|officer common lost against|Well, sir. That was a damned mess, and I will say so to your face.
+hello|officer common hungry|Sir. {bread} days of bread. After that the men eat what they find, and God help whoever owns it.
+hello|officer common starving|Sir. Nothing to eat. Not a damned crust. I will not pretty it up.
+hello|officer common unpaid|Sir. No pay. The men are swearing about it, and they are not wrong.
+hello|officer common unpaid against|No pay again. Sir. Where I come from a master who does not pay is called a thief.
+hello|officer common winter|Sir. Cold as a landlord's heart out there.
+hello|officer common forced|Sir. We are marching the legs off them. They will do it. They will curse you every step.
+hello|officer common foe|Sir. {foe} is close. About time. I hate the waiting worse than the fighting.
+hello|officer common peace|Sir. Peace. I do not know what to do with my hands.
+hello|officer common stranger fond/friend|Sir. The lads do not care where you were born. Nor do I. You feed them and you win.
+hello|officer history|{first}. Shut the door. I am too old to call you sir in private.
+hello|officer history|{first}. Sit. How long is it now, you and I?
+hello|officer history won|{first}. I saw you today and thought of the first time. You still bite your lip before you give the order.
+hello|officer history lost|{first}. Do not look like that. I have seen you come back from worse.
+hello|officer history nick|They call you {nick} now. I knew you when they called you nothing at all.
+hello|officer history ruler|{first}. No, I will not call you Sire. Not in here. Out there, as much as you like.
+hello|officer history great|{first}. All these regiments. I remember when you were glad of a dry tent.
+hello|officer history hungry|{first}. {bread} days of bread. I am telling you as a friend before I tell you as an officer.
+hello|officer history unpaid|{first}. I can wait for my pay. The men cannot. You know that.
+hello|officer ruler for|Sire. The army is yours. It was before the crown, if I may say so.
+hello|officer ruler plain|Sire. At Your Majesty's orders.
+hello|officer ruler against|Sire. I serve the crown. I make no remark on the head under it.
+hello|officer ruler common fond|Sire. Still feels odd in the mouth. I will get used to it.
+hello|officer ruler noble|Sire. My house has bowed to many sovereigns. Seldom to one it watched being made.
+hello|general noble plain|{Rank}. You find me at my correspondence. Pray sit.
+hello|general noble new|{Rank}. I do not believe I know your family.
+hello|general noble cool|{Rank}. You will forgive me if I do not rise.
+hello|general noble fond|My dear {name}. Come in. One sees so few civilised people on campaign.
+hello|general noble won|My compliments on {vs}, {name}. One hears it was done with some style.
+hello|general noble stranger|A foreign gentleman in our service. How very modern.
+hello|general common plain|{Rank}. Sit on the chest, the chair is broken.
+hello|general common new|{Rank}. I started as a private. So do not try fine words on me.
+hello|general common fond|{name}! Come in, you old devil.
+hello|general common cold|You. Hm. Wipe your feet and be quick.
+hello|general common won|You thrashed {vs}. Good. I like a man who hits.
+hello|general common lost|{vs} beat you. It happens. It happened to me at the start, and look at me now, still ugly, still here.
+hello|general history|{first}. By God. Sit down and tell me everything.
+hello|general history|{first}. To everyone else you are a {rank}. Not to me. Never to me.
+hello|general history ruler|{first}. They tell me I am supposed to kneel. I knew you when you could not pay for your supper.
+hello|general history nick|{nick}! Ha. Does it still annoy you when I use it?
+hello|general history won|{first}. I read about {vs}. I told the whole table: I know him, I knew he had it in him.
+hello|general history lost|{first}. I heard. I came to say nothing useful and pour you something.
+hello|general ruler plain|Sire. The army awaits Your Majesty's pleasure.
+hello|general ruler for|Sire. I followed the general. I will follow the sovereign.
+hello|general ruler against|Sire. I kneel to the crown. You will not mind if I remember who wore it before.
+hello|general ruler proud|Sire. It was a near thing which of us would sit there. Enjoy it.
+hello|general ruler sly|Sire. How well it suits you. Everyone says so, to your face.
+hello|local ruler|Your Majesty! Here, in {town}? We had no warning. Nothing is swept.
+hello|local ruler for|Long live Your Majesty. {town} will remember this day.
+hello|local ruler against|Your Majesty. We bow. It is the custom, whoever wears the crown.
+hello|local ruler merry|Your Majesty! My wife will never believe me. Might I have it in writing?
+hello|local learned plain|{Rank}. I keep a few books. It is a pleasure to see someone who might have read one.
+hello|local common plain|Day to you, soldier. Officer. Whatever you are.
+hello|local common cold|Another damned uniform.
+hello|local common cold grudge|You have a nerve, coming back here.
+hello|local common hate|Get out. I have nothing for thieves in braid.
+hello|local common fond|Well, look who it is. Come in, come in.
+hello|local history|{first}! Sit down. You are not a {rank} in this house.
+hello|local history nick|They call you {nick} in the newspapers. Here you are still {first}.
+
+camp|untried|Who is he, anyway? Some {rank} I never heard of. We will see what he is made of when the balls fly.
+camp|untried|New general. They are all the same until the first shot. Then you find out.
+camp|untried low|Another bloody officer who has never smelled powder with us. Wonderful.
+camp|low|Damn him, and damn his orders, and damn this road.
+camp|low|The bastard eats hot meat every night. I have seen the smoke from his kitchen.
+camp|low unpaid|Not a sou in two months, and the swine wants us to cheer when he rides by.
+camp|low hungry|He can go to hell. On an empty stomach I would not follow the Pope.
+camp|low lost|He got us beaten and he rides past like a bishop. Son of a bitch.
+camp|low forced|March, march, march. Let him carry the damned pack one day.
+camp|low stranger|A foreigner, and a bad one. They could not find a fool of our own?
+camp|high|The Old Man knows what he is about. I would not say it to his face, he would get ideas.
+camp|high|Our general. I say it like that now. Our general.
+camp|high won|Did you hear them cheer him? I was loudest. I am not ashamed.
+camp|high nick|{nick}! {nick}! They shouted it down the whole line when he rode past.
+camp|high famed|My grandchildren will hear I served under {name}. Whether they want to or not.
+camp|high fed|He sees we eat. I have had generals who could not tell you the price of bread.
+camp|nick untried|{nick}? Who gave him that? We did not.
+camp|nick low|{nick}, they call him. I have another name for him. You could not print it.
+camp|ruler high|Long live the {crown}! I shouted it till I had no voice.
+camp|ruler high|Our own general, on a throne. Say what you like, he was one of us first.
+camp|ruler|The {crown}, they say now. Last year I saw him eat soup out of a helmet.
+camp|ruler low|{crown} or no {crown}, my boots still leak.
+camp|ruler low unpaid|Long live the {crown}, and may he live to pay us.
+camp|ruler won|Long live the {crown}! Three times, the whole army, you could have heard it in {here}.
+camp|ruler nick|He is the {crown} now. In this regiment he is still {nick}.
+
+aide|ruler|Sire, the petitions. I have sorted them into urgent, hopeless and flattering.
+aide|ruler high|Sire, the regiments asked leave to cheer you on parade. I told them they need not ask.
+aide|ruler low|Sire. A crown does not pay or feed them. They are saying so, and not quietly.
+aide|nick high|Sir, they shouted {nick} along the whole column today. I thought you should know it was meant well.
+
+wine|noble|A tolerable vintage. Your health, and your family's.
+wine|noble for|To your house. May it be remembered as long as mine.
+wine|common|Down it goes. Your health.
+wine|common for|Here is to you. You are all right, for an officer.
+wine|common against|I will drink your wine. Does not mean I like you.
+wine|history|{first}. To the ones we started with. Most of them better men than us.
+wine|history|To us, {first}. Do you remember when we could not afford this?
+wine|ruler|To Your Majesty. Long may you reign, and longer may you win.
+wine|ruler history|To the {crown}. And to {first}, who I hope is still in there somewhere.
+
+praise|noble|You are too good, sir. One merely did what one's name required.
+praise|common|Thank you, sir. Means a lot, from someone who was there.
+praise|common against|Keep it, sir. Words are cheap. See that the lads get their bread.
+praise|history|From you, {first}, I will take it. You never said it unless you meant it.
+scold|noble|Sir. I shall overlook the tone and attend to the substance.
+scold|common|Fair enough, sir. I made a pig's ear of it.
+scold|common against|Yes, sir. Easy to say from the back, sir.
+scold|history|{first}. Not in front of the others. In here, say what you like.
+
+me|common for|What do they say? That you are a right one. That is as good as it gets from the ranks.
+me|common against|That you are a bastard. You asked.
+me|noble|One hears you discussed in the better houses. Not always kindly, but discussed. That is the main thing.
+me|noble stranger|That you are a remarkable man, for one without a country. It is meant as praise. Largely.
+me|history|Who cares what they say? I know what you are. I knew it before any of them.
+me|ruler|That you wear the crown. After that, people are careful what they say, even to me.
+me|ruler for|Long live the {crown}. They say it in the streets, and most of them mean it.
+me|ruler against|That crowns taken by soldiers are lost to soldiers. I only repeat it.
+me|nick history|They call you {nick}. I tell them I knew {first} before there was any {nick}.
+
+men|common|Honestly, sir? Cursing and marching. While they curse, they are fine. It is when they go quiet.
+men|common low|They are calling you names, sir. Ones I would not repeat to a lady.
+men|common high|They think the world of you, sir. Do not let it go to your head, it is soldiers' love. Lasts till the bread runs out.
+men|noble|The men, sir? One does not enquire too closely. They stand, they fire, they grumble.
+men|ruler high|They shout for the {crown} at every halt, Sire. You made them, and they know it.
+men|ruler low|Sire, they cheered louder when you were only their general.
+men|history|You want it straight, {first}? They are tired, and they still believe in you. Do not waste it.
+
+ask|officer common cool/cold|Sir. The lads do not know you, and they say rough things about men they do not know. Do you want me to shut them up?
+> Let them talk. I will earn better. | That is the right answer, sir. I will tell them you said so. | like+5 act=honest
+> Shut them up. | Yes, sir. They will only say it quieter. | like-2 act=hard
+> What do they say, exactly? | You do not want the words, sir. The tune is: who is he, and what has he ever done. | like+1
+ask|officer history|{first}. Tell me something. All this, the rank, the regiments. Is it what you wanted, back then?
+> More than I wanted. Less than I thought it would be. | Ha. That is the truest thing you have said in a year. | like+4 act=honest
+> I want more. | I know you do. That is what frightens me about you. | like+1 act=proud
+> I wanted to get my men home. I still do. | Then you have not changed. Good. | like+5 act=kind
+ask|officer nick for|Sir. The men call you {nick}. Some of the staff think it wants stopping. Do I stop it?
+> Leave it. They gave it, it is theirs. | Good. A name from the ranks is worth more than a ribbon, sir. | like+3 spirit+0.02 act=kind
+> Stop it. I am their general, not their comrade. | Yes, sir. They will go on using it where you cannot hear. | like-3 spirit-0.01 act=proud
+ask|general history|{first}. They all bow and scrape to you now. Who tells you when you are wrong?
+> You do. Keep doing it. | Then I will. Starting with that hat. | like+6 act=honest
+> I am not often wrong. | There. That is exactly what I mean. | like-2 act=proud
+ask|officer ruler !hate|Sire. The old regiments ask whether they may keep calling you by the name they gave you. Among themselves.
+> Among themselves, and to my face. | They will love you for that, Sire. | like+5 spirit+0.03 act=kind
+> The crown has its forms. Let them learn. | As Your Majesty commands. | like-3 spirit-0.02 act=proud
+"""
+
+const EVERYDAY := """
+# things anybody of that kind may say on an ordinary day, so that a man one sees often does not run dry
+hello|officer plain|Sir. The morning states are done. Nobody has deserted, died or married since yesterday.
+hello|officer plain|Sir. I was about to come and find you.
+hello|officer plain|Sir. A quiet night. I distrust those.
+hello|officer plain|Sir. Horses shod, muskets counted, complaints heard. In that order.
+hello|officer plain|Sir. If it is about the returns, they will be late. They are always late.
+hello|officer plain|Sir. My sergeant-major sends his respects, which is new.
+hello|officer plain|Sir. I have a list. It is not urgent. It is merely long.
+hello|officer plain|Sir. You find me doing arithmetic. Men, boots, cartridges. It never comes out even.
+hello|officer plain|Sir. Walk with me, if you will. I think better on my feet.
+hello|officer plain|Sir. There is coffee. I will not swear to what is in it.
+hello|officer plain|Sir. The band is practising. I apologise on their behalf.
+hello|officer plain|Sir. One of my captains has written a drill manual. I am to give you a copy. You need not read it.
+hello|officer plain|Sir. I inspected packs this morning. You would not believe what a soldier thinks he needs.
+hello|officer plain|Sir. A word when you have a moment. Nothing on fire.
+hello|officer plain|Sir. I was watching the recruits. It passes the time and frightens me.
+hello|officer plain vet|Sir. Another day. I have had some thousands of them in this coat.
+hello|officer plain vet|Sir. My knees told me it would rain, and they outrank the barometer.
+hello|officer plain green|Sir. I am still learning everybody's name. Yours I have.
+hello|officer plain junior|Sir. A small command. We all know one another's faults, which saves time.
+hello|officer plain great|Sir. So many regiments now that I need a clerk just to remember who commands what.
+hello|officer plain war|Sir. My men ask where we march next. I tell them forward. It usually is.
+hello|officer plain war|Sir. I have had the flints changed. It is a small thing until the day it is not.
+hello|officer plain war|Sir. The men have started writing their names inside their coats. They do that in a war.
+hello|officer plain peace|Sir. I have leave papers for a dozen men, if you will sign. Harvest at home.
+hello|officer plain peace|Sir. Nothing to fight, so they fight each other. Two in the guardhouse this morning.
+hello|officer plain summer|Sir. Dust to the knees. I have the men marching with wet cloths over their mouths.
+hello|officer plain untried|Sir. The men have not fought under you yet. Neither have I. We are all curious.
+hello|officer plain quiet|Sir. No fighting for a while now. The men are mending everything they own.
+hello|officer plain bold|Sir. I had a dream we attacked. I woke up disappointed.
+hello|officer plain wary|Sir. I walked the ground around the camp at dawn. There is a hollow to the east I do not like.
+hello|officer plain honest|Sir. I have nothing to flatter you with today, so I will just say good morning.
+hello|officer plain sly|Sir. You would be surprised what a colonel will say to my servant.
+hello|officer plain kind|Sir. I have been writing letters for men who cannot write. It takes the whole evening and I do not mind.
+hello|officer plain hard|Sir. I turned the brigade out at four. They are awake now.
+hello|officer plain proud|Sir. I notice the other brigades have copied my order of march. I take it as a compliment.
+hello|officer plain merry|Sir. My cook has deserted to the cavalry. I call it treason.
+hello|officer plain t:march|Sir. I timed the brigade over a league this morning. We can do better, and we will.
+hello|officer plain t:guns|Sir. I have been sorting shot by weight. You would be ashamed of what the foundries send.
+hello|officer plain t:teach|Sir. I hold a school for the corporals in the evenings. Two of them can now read an order without moving their lips.
+hello|officer fond|Sir. I am glad it is you. I have a question only you will answer straight.
+hello|officer fond|Sir. Come in out of it. I was hoping you would pass.
+hello|officer fond|Sir. The men saw you coming and stood a little straighter. So did I.
+hello|officer cool|Sir. If this concerns my brigade, I have it in hand.
+hello|officer cool|Sir. I was busy. I suppose I still am.
+hello|general plain|{Rank}. You find me between two dispatches. Use the gap.
+hello|general plain|{name}. Mind the dog, he dislikes staff officers.
+hello|general plain|{Rank}. I was about to ride my lines. Walk with me or wait, as you like.
+hello|general plain|{name}. My chief of staff says I have no time for you. He is usually right. Sit anyway.
+hello|general plain|{Rank}. You will take a glass of something. Everybody does, in this tent.
+hello|general plain|{name}. How are your horses? One learns everything about a general from his horses.
+hello|general plain|{Rank}. Forgive the state of things. An army is a large animal and it sheds.
+hello|general plain senior|{Rank}. Good. Somebody who commands enough men to understand my troubles.
+hello|general plain junior|{Rank}. Yes, yes. Come in. Try not to knock anything over.
+hello|general plain untried|{Rank}. I do not know yet what you are worth in a fight. I look forward to finding out.
+hello|general plain quiet|{name}. Nothing happens, and it is happening to all of us.
+hello|general plain kind|{name}. Sit. You look as though nobody has asked how you are for a month. How are you?
+hello|general fond|{name}. I was just saying we do not see enough of you.
+hello|general cool|{Rank}. I can give you five minutes and half my attention.
+hello|local plain|{Rank}. You find us as we always are. Busy and behind.
+hello|local plain|Good day to you. Mind the step, everyone trips on it.
+hello|local plain|{Rank}. If it is about billets, I know nothing. If it is about anything else, I may know a little.
+hello|local plain|Ah. {Rank}. I wondered when you would look in.
+hello|local plain|{Rank}. The weather, at least, is nobody's fault.
+hello|local plain|Come in, {rank}. You will have to take us as you find us.
+hello|local plain|{Rank}. Your soldiers have been behaving, as far as anyone has told me.
+hello|local plain|{Rank}. People here have decided you are not the worst who has come through.
+hello|local plain honest|{Rank}. I will be plain with you, and you will be plain with me, and we shall both save time.
+hello|local plain kind|{Rank}. You look worn. Sit a moment. The war will still be there.
+hello|local plain proud|{Rank}. You are in {town}. We were a town before your army had a name.
+hello|local plain bold|{Rank}. If I were twenty years younger I would be marching with you.
+hello|local plain untried|{Rank}. We do not know you yet. Towns wait and see. It is what we are good at.
+hello|local plain quiet|{Rank}. No battles lately, they say. Long may you be idle.
+hello|local fond|{Rank}. Now the day improves.
+hello|local fond|{Rank} {name}. I was telling my neighbour about you. Only the good parts.
+hello|local cool|{Rank}. I am busy. Be brief.
+hello|mayor plain|{Rank}. The council sat for three hours this morning and decided to meet again.
+hello|mayor plain|{Rank}. I have a town to run and a well that has gone bad. You are the easier problem.
+hello|mayor plain|{Rank}. I keep a book of every army that has passed through. You are on page nine.
+hello|mayor plain|{Rank}. Whatever you need, there is a form for it. I did not invent the forms.
+hello|merchant plain|{Rank}. Look around. Touch nothing you do not mean to pay for.
+hello|merchant plain|{Rank}. I was doing my accounts. Any interruption is welcome.
+hello|merchant plain|{Rank}! A customer in boots. My day is made, provisionally.
+hello|merchant plain|{Rank}. I sell to anyone. It is not a crime, it is a trade.
+hello|priest plain|Come in, my son. The door is never locked. The poor box is.
+hello|priest plain|{Rank}. You are welcome here. Leave the sword by the door, if you would.
+hello|priest plain|My son. I was pruning the roses. They do not care who wins.
+hello|priest plain|{Rank}. I christened a child this morning. They named him after a general. Not you, I am afraid.
+hello|elder plain|{Rank}. We have water and shade. Take both.
+hello|elder plain|Your honour. The headman before me met soldiers here too. And the one before him.
+hello|elder plain|{Rank}. Our dogs bark at uniforms. Pay them no mind.
+hello|elder plain|{Rank}. Sit on the bench. Everything in this village is decided on that bench.
+
+camp|peace|Three parades this week. I have polished buttons I did not know I had.
+camp|war|They say we march tomorrow. They said it yesterday as well.
+camp|war|My brother is with another corps. I look for his number on every column we pass.
+camp|quiet|No fighting for weeks. I have mended the same shirt four times out of boredom.
+camp|plain|The drummer is twelve and swears better than the sergeant.
+camp|plain|I dreamed of my mother's soup. Woke up chewing my sleeve.
+camp|plain|Lend me your needle. I will give it back. I gave the last one back, mostly.
+camp|plain|The chaplain asked if I had sins to confess. I asked how long he had.
+camp|plain|Somebody taught the regimental dog to salute. Nobody will admit it.
+camp|plain|I have marched so far my shadow has blisters.
+camp|plain|The lieutenant reads poetry. To his horse. I have heard him.
+camp|plain|If they put us in column one more time I will forget how to walk sideways.
+camp|plain|You know you are an old soldier when you sleep through the drums.
+camp|plain|A year ago I was a baker. Now look. My bread was better than this.
+camp|plain|The surgeon says it is nothing. The surgeon says everything is nothing.
+
+aide|quiet|Sir, nothing to report but the usual: two lame horses, one lost drum, and a complaint about the soup.
+aide|peace|Sir, the mayor of {here} invites you to dinner. I have said you are occupied, unless you would rather be fed.
+aide|war|Sir, the dispatches. Nothing that cannot wait until you have eaten.
+aide|war rested|Sir, the army is ready to move whenever you say the word.
+aide|untried|Sir, the colonels are drilling hard. They want to look well the first time you see them fight.
+aide|senior|Sir, three colonels wish to see you about precedence on the march. I have told them to agree among themselves. They will not.
+"""
+
+const ALL := [EVERYDAY, CLASS, HELLO_OFFICERS, HELLO_GENERALS, HELLO_LOCALS, ASK, TALK, CAMP, AIDE, NEWS]

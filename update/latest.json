@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"4d11a5ee1a61e3dd242c74532af99d0d50be045540e629d904a61d1ceb025452",
-			12968
+			"5832375631c0ed13b87248ff5bd063b40dbbac3a37882197f8bf458e7c47e308",
+			13266
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,12 +245,12 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"49fefcc638162bac95421d9bff4decb9f56cfadbc3f23c350b29b6d81d9413b0",
-			4520
+			"1d8e914197cc98b99101a49adca209e304dce306d2c488199ebd2362b10415d6",
+			4572
 		],
 		"abreast.gd": [
-			"6169c5526f7efe264fab302401d895f154b710051a8396128753f452c934121b",
-			18002
+			"ba787cff0fa2159f7441107614af5392e543e65398e5d6bdf83f12ea8b289775",
+			20046
 		],
 		"abreast.gd.uid": [
 			"570e0c63324f301a52dd765c0ec140a6ed7420327cfd6a0ede5b8112092aa5f6",
@@ -297,16 +297,16 @@
 			20
 		],
 		"battalion.gd": [
-			"7476c14c82ebce38f15887ce0ad474180ad4df2c2893f6053de1c76063f6caf4",
-			168201
+			"783e72272d3c99dd8ba3038371a03bab229aae90b1d27f7d28764e9d86386240",
+			169761
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
 			20
 		],
 		"battle.gd": [
-			"1591e3b4780dcedb8c4309c6ab0d236215f08d5fd66b8adf59a19d098f13a4d0",
-			120052
+			"682d417e7e53ac962f9f7f7c35fab9deda9930fc169fecd64f603ec2a223f897",
+			120600
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -329,8 +329,8 @@
 			20
 		],
 		"campaign.gd": [
-			"a777913f370c10ca772acb7c031eed5f4c6445548a12ebbc503e5cad4f17595f",
-			228719
+			"165b9c4c905e370b2c8436f20c3c8f72b70f5893ca35ba5bef986df67abf3298",
+			233296
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -409,16 +409,16 @@
 			20
 		],
 		"data.gd": [
-			"2b6e97c26b5794b3096a827a005d36eb8d1c261d05e97af4912a15573a7bf729",
-			34972
+			"8aaa107d298c31c9e645e15e9bf82fff5cc3e5ddc19edcf18a241b8cc39a7ea4",
+			35532
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
 			20
 		],
 		"diary.gd": [
-			"eeb587599c92239629e7f38fd122f7c6f03a3671b811b8a28d1a0afcb48546af",
-			7418
+			"8eebfb20ae53181bee7a5ff1aa6fd3975192bc77de48ba77f3a497f51a2a214f",
+			8141
 		],
 		"diary.gd.uid": [
 			"7b534c6283533aa89ecf3ab88c6dc0866db0a5ae1f11a5978ecce0dccd89ed51",
@@ -545,8 +545,8 @@
 			19
 		],
 		"general.gd": [
-			"04e5778770b12ff81652b12d9aa81540cf85be9372fe9b84dcb381c56fdb966b",
-			72621
+			"09cb826c02cecfec135bcae2ced721b9f5eb97ed6befbe8967dcbaaf8cd398da",
+			72922
 		],
 		"general.gd.uid": [
 			"78eafe854c84af755a868370c047450e8095f233de333c5e13e90f74f8dcebe7",
@@ -733,7 +733,7 @@
 			19
 		],
 		"main.gd": [
-			"753a732f716070d395c9e910fdc18b50ffde18f311fd69654b6d50c0e185da1f",
+			"d3ee846106af091c0663d916e1d4bb273f30815ba081f8429ffd7b621d743f5a",
 			178840
 		],
 		"main.gd.uid": [
@@ -869,8 +869,8 @@
 			20
 		],
 		"people.gd": [
-			"f1eb6fc77f2d07530f6a43e6a0921e22b34c8de25bfdd8b5d2b6135b427c696a",
-			26110
+			"3e2c6421153a54441143c9468a5957471637ce785da3937e524a7dddfbfe046c",
+			27657
 		],
 		"people.gd.uid": [
 			"08ac05ca33458062a8570028e3e5ca905bb494193ecb24fe12fd141b50043060",
@@ -985,8 +985,8 @@
 			20
 		],
 		"rules.gd": [
-			"2b1b6a58f187969f96b04d5b537089a0fe0eb31e18598e55edeb1623778c9d72",
-			92514
+			"2391dc0f0af691aab49b961fa9a7a8eb6ada8f73977fad15dfdbf452c5aeb04e",
+			99165
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1492,6 +1492,14 @@
 			"883f96d9f54154ddba114acd63e199a5ca905f638ed5698910356647fcc2e13c",
 			20
 		],
+		"voice.gd": [
+			"9ed6719b6f6fd5629cdbbffb67491df8cacf04d287f1fa5b8a11f0e6116b32f5",
+			15364
+		],
+		"voice.gd.uid": [
+			"c4734a3e29766fcad3d8f7ff9595b1a1745863c11062e98aa4bd2e4a9f05ad80",
+			20
+		],
 		"wake.gdshader": [
 			"0b9e0cc65e293e1e26dce8cb443d87f1c0ebce48387ff760315fed6bbdfecc51",
 			1818
@@ -1524,9 +1532,17 @@
 			"49e3bd2869be4451d3bc2df96048fb7453adbab8ad55038db12dbdc5b9a03eb8",
 			20
 		],
+		"words.gd": [
+			"ab082b58f29a72a1443d3a73a8561c231ac6dc539834292a07b16572998ec770",
+			97935
+		],
+		"words.gd.uid": [
+			"5cc0718c5edfa102956818ad8c46c37622b105fac8954c6213ffd1c139067ed4",
+			21
+		],
 		"work.gd": [
-			"3acc97c868592d76e7fc494027901e3437a8eba47f676a0e5945b3652189284b",
-			16748
+			"02aa8cd30f66e33322a3b29584fab3fc4bfc31f75af4f4766d5dc230fef81e96",
+			16760
 		],
 		"work.gd.uid": [
 			"f7b0ca5a8010fe2f3a4ddb0ab6ad1e172c3d2f0a3ede45a5ad6bdc395d16fbe3",
@@ -1546,6 +1562,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Repairs from a full round of tests\nEverything in the game was tested in one go. Four things were wrong and are repaired.\n\n# A cut-off army goes hungry now\nWith the enemy on your road the bread light stayed green for ever, because the quartermaster's foragers kept the wagons topped up. Now they go out only when bread is low, and find less the longer you stay in one district. Standing still with the road cut: yellow after about three weeks, red after about four.\n\n# The Army screen\nThe buttons at the bottom stood in a column on top of the third division. They are a row again, and long hints no longer run off the edge of the screen.\n\n# Small things\nThe title of a town and of the Army screen no longer hides half under the top bar. The Career page shows your pay as the Money page does: your own pay, what the state pays for your army, and what you pay yourself.\n\n# Your own pay is smaller\nThe part of your pay that is yours to spend is about half of what it was, because a general who took jobs ended up with far more money than he could use. This is a trial and easy to put back.",
-	"version": "0.078"
+	"notes": "# Huge battles hold together better\nThree battles of 25,000 men were measured to see where regiments end up standing inside each other, and the worst causes are repaired.\n\n# Lines keep their own ground\nA line on the march used to halt and fire the moment it came in range, even when it was inside another regiment just then, and then stood there. Now it steps clear first. Two idle regiments that stand in each other sort themselves out: the later one steps aside. Not the regiments you hold in your own hand.\n\n# Columns follow, they do not ride into each other\nA regiment behind a slower one keeps that pace. Of two columns that cross, one goes first. Formed infantry and cavalry go further round a friend before they pass through him.\n\n# A great battle is fought out\nComputer armies no longer give up the field in a lull when they have hardly fought. Before, a battle of 20,000 men could end after ten minutes with both armies at four fifths.\n\n# Faster in the thick of it\nThe rules of a great battle take about a fifth less time.\n\n# Jobs pay less\nWhat jobs pay is about a third of what it was. This is a trial and easy to put back.\n\n# People talk like people\nOver 1,200 new lines. What a mayor, a merchant, a priest or one of your officers says depends on who he is, what he thinks of you, and what is true that day: a victory, a bloody one, hunger, late pay, winter. Sometimes he asks you something and you choose your answer; he remembers it. No line comes back within a season.",
+	"version": "0.079"
 }

@@ -1,0 +1,324 @@
+class_name Voice
+extends RefCounted
+# v0.079+: what people say, chosen by who speaks, how he feels about the player, and what is true in the campaign just now. Only static.
+# The lines themselves are in words.gd (class Words). A line is only said when every one of its tags holds, so nobody speaks of a victory that
+# did not happen. What was heard is remembered in me.heard (line -> day), so a line does not come back for a long time.
+# Later systems (hidden traits, persuading a ruler) only need to add tags in tags(): the lines can then ask for them.
+
+const AGAIN := 90.0                 # days before a line may be heard again
+const KEEP := 900                   # how many heard lines are remembered
+
+static var book := {}               # slot -> [{need: [...], t: text, a: [replies]}]
+
+static func read() -> void: # the tables are written as plain text: slot|tags|words, and below an opener its answers: > reply | his answer | effects
+	if not book.is_empty(): return
+	var last := {}
+	for part in Words.ALL:
+		for raw in String(part).split("\n"):
+			var s := raw.strip_edges()
+			if s == "" or s.begins_with("#"): continue
+			if s.begins_with(">"):
+				var q := s.substr(1).split("|")
+				if last.is_empty() or q.size() < 2: continue
+				last.a.append([q[0].strip_edges(), q[1].strip_edges(), q[2].strip_edges() if q.size() > 2 else ""])
+				continue
+			var q := s.split("|")
+			if q.size() < 3: continue
+			last = {"need": Array(q[1].strip_edges().split(" ", false)), "t": "|".join(q.slice(2)).strip_edges(), "a": []}
+			var slot := q[0].strip_edges()
+			if not book.has(slot): book[slot] = []
+			book[slot].append(last)
+
+# ---------- what is true just now ----------
+
+static func tags(r: Realm, x: Dictionary) -> Dictionary: # every tag that holds, for this speaker (may be empty: nobody in particular) and this day
+	var m: Dictionary = r.me
+	var t := {}
+	# the speaker
+	if not x.is_empty():
+		var role: String = x.get("role", "officer")
+		t[role] = true
+		if role in ["mayor", "merchant", "priest", "elder"]: t["local"] = true
+		for k in x.get("life", {}).get("temper", x.get("t", []) if x.get("t") is Array else []): t[k] = true
+		var k := People.like(x)
+		t["hate" if k < -55 else "cold" if k < -22 else "cool" if k < -5 else "even" if k < 12 else "fond" if k < 40 else "friend"] = true
+		if k >= -5: t["plain"] = true # everyday lines: anyone who has nothing against him may say them
+		if k >= 70: t["devoted"] = true
+		if k < -5: t["against"] = true
+		if k >= 12: t["for"] = true
+		if x.get("owes", 0) > 0: t["owes"] = true
+		var seen: float = x.get("met_on", -1.0)
+		if seen < 0.0: t["new"] = true
+		elif r.day - x.get("last_talk", seen) > 60.0: t["long"] = true
+		if role == "officer":
+			if x.has("t") and x.t is String: t["t:" + x.t] = true
+			if x.get("fights", 0) >= 5: t["vet"] = true
+			if x.get("fights", 0) == 0: t["green"] = true
+			if x.get("hurt", -1.0) > 0.0: t["scarred"] = true
+		t[rank_of(x)] = true
+		if history(r, x): t["history"] = true
+		if x.has("o") and x.o != m.o: t["ally"] = true
+		if x.has("o"): t["of:" + String(x.o).to_lower()] = true
+		if x.get("key", "").begins_with("t:"): town_tags(r, int(x.key.get_slice(":", 1)), t)
+	# the player and his army
+	t["in:" + String(m.o).to_lower()] = true
+	var f: Dictionary = m.get("fight", {})
+	if not f.is_empty() and r.day - f.day < 20.0:
+		t["won" if f.won else "lost"] = true
+		if f.part > 0.10: t["bloody"] = true
+		elif f.part < 0.03: t["cheap"] = true
+		if f.get("hard", 1.0) > 1.3 and f.won: t["odds"] = true
+		if r.day - f.day < 4.0: t["fresh"] = true
+	elif m.get("wins", 0) + m.get("losses", 0) == 0: t["untried"] = true
+	else: t["quiet"] = true
+	if m.get("did", {}).get("lost", 0.0) >= 2: t["losing"] = true
+	if m.get("wins", 0) >= 8: t["famed"] = true
+	var food: float = m.get("food", 15.0)
+	if food <= 0.0: t["starving"] = true
+	if food < 3.0: t["hungry"] = true
+	elif food > 12.0: t["fed"] = true
+	if m.get("unpaid", 0) > 0: t["unpaid"] = true
+	if m.get("gold", 0.0) < 300.0: t["broke"] = true
+	if r.winter(): t["winter"] = true
+	var mo := int(r.date().month)
+	if mo in [6, 7, 8]: t["summer"] = true
+	if mo in [3, 4, 10, 11]: t["mud"] = true
+	if r.at_war(m.o) and r.campaigning(m.o): t["war"] = true
+	else: t["peace"] = true
+	var w: float = m.get("weary", 0.0)
+	if w > 0.5: t["tired"] = true
+	elif w < 0.15: t["rested"] = true
+	if m.get("haste", 1) == 2: t["forced"] = true
+	if m.has("quarters"): t["quarters"] = true
+	if not Ration.linked(r): t["cutoff"] = true
+	var sp: float = m.get("spirit", Crown.REST)
+	if sp > Crown.REST + 0.12: t["high"] = true
+	if sp < Crown.REST - 0.12: t["low"] = true
+	if m.get("nick", "") != "": t["nick"] = true
+	var rk := r.rank()
+	t["junior" if rk <= 1 else "senior"] = true
+	if rk >= 3: t["great"] = true
+	if ruler(r): t["ruler"] = true
+	if not foe(r).is_empty(): t["foe"] = true
+	if Life.PLACE.has(m.get("life", {}).get("born", "")) and Life.PLACE[m.life.born][5] != m.o: t["stranger"] = true
+	if m.get("taken", 0) > 0: t["captives"] = true
+	var act: String = top_act(r)
+	if act != "": t["you:" + act] = true
+	return t
+
+static func town_tags(r: Realm, i: int, t: Dictionary) -> void:
+	if i < 0 or i >= r.towns.size(): return
+	var w: Dictionary = r.towns[i]
+	if w.get("grudge", 0.0) > 0.15: t["grudge"] = true
+	if w.get("scar", 0.0) > 0.3: t["ruined"] = true
+	if w.get("calm", 0.7) < 0.4: t["angry"] = true
+	if w.get("safe", 0.8) < 0.45: t["unsafe"] = true
+	elif w.get("safe", 0.8) > 0.85: t["safe"] = true
+	if w.get("rich", 0.6) > 0.75: t["thriving"] = true
+	if w.get("rich", 0.6) < 0.35: t["poor"] = true
+	if not w.get("lack", []).is_empty(): t["short"] = true
+	if w.get("siege", 0.0) > 0.5: t["siege"] = true
+	if w.o != r.map.towns[i].o: t["taken"] = true
+	if w.o == r.me.o: t["ours"] = true
+
+static func foe(r: Realm) -> Dictionary: # the nearest enemy army he knows to be close
+	var best := {}
+	for p in r.parties:
+		if p.kind == "army" and r.hostile(p.o, r.me.o) and p.p.distance_to(r.me.p) < 140.0 and r.me.get("news", {}).has(p.id) and (best.is_empty() or p.p.distance_to(r.me.p) < best.p.distance_to(r.me.p)): best = p
+	return best
+
+static func top_act(r: Realm) -> String: # what he has shown himself to be, by what he did
+	var a: Dictionary = r.me.get("acts", {})
+	var best := ""
+	for k in a: if a[k] >= 3.0 and (best == "" or a[k] > a[best]): best = k
+	return best
+
+static func ruler(r: Realm) -> bool: return r.me.get("court", {}).get("ruler", false)
+
+static func rank_of(x: Dictionary) -> String: # where he comes from decides how he talks: noble, learned or common
+	var l: Dictionary = x.get("life", {})
+	var role: String = x.get("role", "")
+	if l.get("family", "") in ["noble", "sword"]: return "noble"
+	if role in ["mayor", "priest"] or l.get("family", "") in ["trade", "church"] or l.get("trade", "") in ["law", "teach", "cadet", "clerk"]: return "learned"
+	return "common"
+
+static func history(r: Realm, x: Dictionary) -> bool: # an old friend: years together, or the same fields on the same side before the game began
+	if People.like(x) < 40.0: return false
+	if r.day - x.get("met_on", r.day) > 300.0: return true
+	var mine: Dictionary = r.me.get("life", {})
+	for n in mine.get("fought", []):
+		if n in x.get("life", {}).get("fought", []):
+			var f: Array = Life.battle(n)
+			if (Life.side(mine, f) in f[2]) == (Life.side(x.life, f) in f[2]): return true
+	return false
+
+static func first(r: Realm) -> String: return String(r.me.n).get_slice(" ", 0)
+
+static func sire(r: Realm) -> String: return {"FR": "Sire", "TR": "my Padishah"}.get(r.me.o, "Your Majesty")
+
+static func crown(r: Realm) -> String: return {"FR": "Emperor", "AT": "Emperor", "RU": "Tsar", "TR": "Sultan"}.get(r.me.o, "King")
+
+static func address(r: Realm, x: Dictionary) -> String: # what this man calls the player to his face. Old friends keep the first name, even for a king
+	if history(r, x): return r.me.nick if r.me.get("nick", "") != "" and hash(x.get("n", "")) % 3 == 0 else first(r)
+	if ruler(r): return sire(r)
+	return ""
+
+static func fits(need: Array, t: Dictionary) -> bool:
+	for n in need:
+		var s: String = n
+		if s.begins_with("!"):
+			if t.has(s.substr(1)): return false
+		elif s.contains("/"):
+			var any := false
+			for o in s.split("/"): if t.has(o): any = true
+			if not any: return false
+		elif not t.has(s): return false
+	return true
+
+# ---------- choosing ----------
+
+static func heard(r: Realm) -> Dictionary:
+	if not r.me.has("heard"): r.me.heard = {}
+	return r.me.heard
+
+static func pick(r: Realm, slot: String, x := {}, t := {}, only_new := false) -> Dictionary: # the entry to say now, or {} when nothing fits
+	read()
+	if t.is_empty(): t = tags(r, x)
+	var h := heard(r)
+	var can := []
+	var stale := []
+	for e in book.get(slot, []):
+		if not fits(e.need, t): continue
+		var on: float = h.get(hash(e.t), -999.0)
+		if r.day - on >= AGAIN: can.append(e)
+		else: stale.append([on, e])
+	if can.is_empty():
+		if stale.is_empty() or only_new: return {}
+		stale.sort_custom(func(p, q): return p[0] < q[0]) # everything was said: the one longest ago
+		return stale[0][1]
+	var sum := 0.0
+	var wts := []
+	for e in can:
+		var wt: float = 1.0 + 1.6 * e.need.size() # a line that fits the moment closely is likelier than one that always fits
+		wts.append(wt)
+		sum += wt
+	var at := randf() * sum
+	for i in can.size():
+		at -= wts[i]
+		if at <= 0.0: return can[i]
+	return can[-1]
+
+static func mark(r: Realm, e: Dictionary) -> void:
+	var h := heard(r)
+	h[hash(e.t)] = r.day
+	if h.size() > KEEP:
+		var old := h.keys()
+		old.sort_custom(func(p, q): return h[p] < h[q])
+		for k in old.slice(0, KEEP / 4): h.erase(k)
+
+static func fill(r: Realm, s: String, x := {}) -> String: # names and numbers, all of them real
+	var m: Dictionary = r.me
+	var f: Dictionary = m.get("fight", {})
+	var e := foe(r)
+	var me_name: String = String(m.n).get_slice(" ", String(m.n).get_slice_count(" ") - 1)
+	var put := {"rank": String(Realm.RANKS[m.o][r.rank()]).to_lower(), "Rank": Realm.RANKS[m.o][r.rank()], "name": me_name, "nick": m.get("nick", ""),
+		"foe": e.get("n", "the enemy"), "here": r.map.towns[r.nearest_town(m.p)].n, "town": x.get("where", r.map.towns[r.nearest_town(m.p)].n),
+		"lost": str(int(f.get("lost", 0))), "vs": f.get("foe", "the enemy"), "bread": str(maxi(0, int(m.get("food", 0.0)))), "men": str(r.men(m.units)),
+		"wins": str(int(m.get("wins", 0))), "him": x.get("n", ""), "year": str(int(r.date().year))}
+	put["first"] = first(r)
+	put["crown"] = crown(r)
+	var to := address(r, x) if not x.is_empty() else ""
+	if to != "": # the forms of address in the line give way to what he really calls him
+		for k in ["rank", "Rank", "name"]: put[k] = to
+		if s.contains("{Rank} {name}"): s = s.replace("{Rank} {name}", to)
+		var rx := RegEx.new()
+		rx.compile("\\b[Ss]ir\\b")
+		s = rx.sub(s, to, true)
+	elif ruler(r): put["name"] = sire(r)
+	for k in put: s = s.replace("{" + k + "}", str(put[k]))
+	return s
+
+static func line(r: Realm, slot: String, x := {}, t := {}) -> String: # one line of that kind, "" when nothing fits
+	var e := pick(r, slot, x, t)
+	if e.is_empty(): return ""
+	mark(r, e)
+	return fill(r, e.t, x)
+
+# ---------- talks ----------
+
+static func hello(r: Realm, x: Dictionary) -> Dictionary: # what he says as the player comes in: {t, tone, a: [[reply, ...]]}. The same for the whole day
+	var d := int(r.day)
+	if x.get("hello", {}).get("d", -1) == d: return x.hello
+	var t := tags(r, x)
+	var e := {}
+	if r.day - x.get("asked", -99.0) > 8.0 and randf() < 0.45: e = pick(r, "ask", x, t, true) # he has something on his mind and wants an answer
+	if e.is_empty(): e = pick(r, "hello", x, t)
+	if e.is_empty(): return {}
+	mark(r, e)
+	if not e.a.is_empty(): x.asked = r.day
+	x.hello = {"d": d, "t": fill(r, e.t, x), "tone": 1 if t.has("for") else -1 if t.has("against") else 0, "a": e.a.map(func(q): return [fill(r, q[0], x), q[1], q[2]]), "open": not e.a.is_empty()}
+	if not x.has("met_on"): x.met_on = r.day
+	x.last_talk = r.day
+	return x.hello
+
+static func replies(x: Dictionary) -> Array: # what the player can answer, while he has not answered yet
+	var h: Dictionary = x.get("hello", {})
+	return h.a if h.get("open", false) else []
+
+static func answer(r: Realm, x: Dictionary, i: int) -> String: # the player answers him, and he answers back
+	var h: Dictionary = x.get("hello", {})
+	if not h.get("open", false) or i < 0 or i >= h.a.size(): return ""
+	h.open = false
+	effects(r, x, h.a[i][2])
+	return fill(r, h.a[i][1], x)
+
+static func effects(r: Realm, x: Dictionary, s: String) -> void: # like+4 act=kind spirit+0.02 gold-50 xp+1
+	for q in s.split(" ", false):
+		if q.begins_with("act="): People.act(r, q.substr(4))
+		elif q.begins_with("like"): People.warm(r, x, float(q.substr(4)))
+		elif q.begins_with("spirit"): Crown.cheer(r.me, float(q.substr(6)))
+		elif q.begins_with("gold"):
+			r.me.gold = maxf(0.0, r.me.gold + float(q.substr(4)))
+			if float(q.substr(4)) <= -50.0: People.count(r, "paid")
+		elif q.begins_with("xp"): x.xp = x.get("xp", 0.0) + float(q.substr(2))
+
+static func costs(s: String) -> float: # what a reply costs in francs
+	for q in s.split(" ", false): if q.begins_with("gold-"): return float(q.substr(5))
+	return 0.0
+
+static func asks(r: Realm, x: Dictionary) -> Array: # more the player can ask: [id, words, note, off]
+	var l := []
+	if x.get("role", "") == "lady": return l
+	if not x.has("role"): l.append(["v:men", "How are the men?", "", false])
+	elif x.role == "general": l.append(["v:field", "How do you judge things?", "", false])
+	else: l.append(["v:town", "How are things in %s?" % x.get("where", "the town"), "", false])
+	l.append(["v:me", "What do people say of me?", "", false])
+	return l
+
+static func told(r: Realm, x: Dictionary, what: String) -> String: # his answer to one of those
+	var s := line(r, what.substr(2), x)
+	return s if s != "" else "There is not much to say."
+
+# ---------- the camp, day by day ----------
+
+static func daily(r: Realm) -> void: # now and then something is overheard in the ranks, or the aide remarks on how things stand
+	var m: Dictionary = r.me
+	if m.is_empty() or m.get("units", []).is_empty() or Adc.talk(r) == 0 or m.get("sail", false): return
+	if r.day < m.get("voice_next", 0.0): return
+	m.voice_next = r.day + randf_range(3.0, 6.0) * (1.0 if Adc.talk(r) == 2 else 1.6)
+	var t := tags(r, {})
+	if randf() < 0.5:
+		var s := line(r, "aide", {}, t)
+		if s != "": r.say("%s: \"%s\"" % [Adc.name_of(r), s])
+	else:
+		var s := line(r, "camp", {}, t)
+		if s != "": r.say("%s: \"%s\"" % [["Overheard at a fire", "A voice in the column", "Two sergeants, not quietly", "Somebody in the ranks", "Heard outside your tent"][randi() % 5] if not t.has("forced") else "A voice in the column", s])
+
+static func after(r: Realm, note: Dictionary, foe_: Dictionary, hard: float) -> void: # a fight of his: kept, so that people can speak of it truly
+	var lost := 0
+	var had := 0
+	for q in note.get("lines", []):
+		if q.size() > 4 and q[1] is int:
+			lost += int(q[1])
+			had += int(q[1]) + int(q[4])
+	r.me.fight = {"day": r.day, "won": note.get("won", false), "lost": lost, "part": float(lost) / maxf(1.0, had), "foe": foe_.get("n", "the enemy"), "hard": hard}
