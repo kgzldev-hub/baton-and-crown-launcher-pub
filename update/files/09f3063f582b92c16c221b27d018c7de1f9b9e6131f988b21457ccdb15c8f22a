@@ -1,0 +1,926 @@
+class_name Planner
+# v0.074: the order of battle as a tree, and the recruiting screen. Both fill the whole screen, in the colours of his nation.
+# Nothing here knows rules of its own: it shows what Realm holds and calls Realm and Draft to change it.
+
+static var sel := {}               # what he picked: {"c": corps}, {"b": brigade} or {"u": regiment}
+static var ask := ""               # a list of choices shown on the left: move, chief, job
+static var show_ := "all"          # which regiments stand out
+static var sort_ := "n"            # how they are sorted inside a brigade
+static var find_ := ""
+static var brush := ""             # the kind of regiment he is placing on the recruiting screen
+static var pane: ScrollContainer   # the columns, so that they stay where he scrolled to
+static var marks := []
+
+const KINDS := [["line", "Line infantry", Color(0.16, 0.30, 0.62)], ["light", "Light infantry", Color(0.17, 0.42, 0.27)], ["elite", "Grenadiers, Guard", Color(0.56, 0.12, 0.12)], ["lcav", "Light cavalry", Color(0.38, 0.52, 0.76)],
+	["drag", "Dragoons", Color(0.20, 0.37, 0.68)], ["heavy", "Heavy cavalry", Color(0.41, 0.46, 0.56)], ["foot", "Foot battery", Color(0.23, 0.17, 0.11)], ["horse", "Horse battery", Color(0.33, 0.23, 0.13)]]
+const SHOW := [["all", "Everything"], ["inf", "Infantry"], ["cav", "Cavalry"], ["art", "Artillery"], ["elite", "Guard, elite"], ["thin", "Under strength"]]
+const SORT := [["n", "As ordered"], ["size", "Size"], ["xp", "Experience"]]
+const JOBS := ["Left wing", "Centre", "Right wing", "Reserve"]
+const INKP := Color(0.20, 0.14, 0.06)      # ink on the paper in the middle
+const REDP := Color(0.56, 0.10, 0.08)
+const DIMP := Color(0.42, 0.34, 0.22)
+
+static func kind(k: String) -> String:
+	var d: Dictionary = Data.T[k]
+	if d.k == "art": return "horse" if d.has("horse") else "foot"
+	if d.k == "cav": return "heavy" if d.look == "cui" else "drag" if d.look == "drag" else "lcav"
+	return "elite" if d.look == "gren" else "light" if d.get("light", false) or d.get("small", false) else "line"
+
+static func colour(k: String) -> Color:
+	var n := kind(k)
+	for q in KINDS: if q[0] == n: return q[2]
+	return KINDS[0][2]
+
+static func shown(u: Dictionary) -> bool: # does this regiment stand out under what he ticked and typed?
+	var d: Dictionary = Data.T[u.k]
+	if find_ != "" and not find_.to_lower() in String(u.n).to_lower(): return false
+	match show_:
+		"inf": return d.k == "inf"
+		"cav": return d.k == "cav"
+		"art": return d.k == "art"
+		"elite": return kind(u.k) in ["elite", "heavy"]
+		"thin": return Camp.full(u) < 0.8
+	return true
+
+static func sorted(units: Array) -> Array:
+	var l := units.duplicate()
+	var rank_ := func(u): return {"inf": 0, "cav": 1, "art": 2}.get(Data.T[u.k].k, 0)
+	if sort_ == "size": l.sort_custom(func(a, b): return a.men > b.men)
+	elif sort_ == "xp": l.sort_custom(func(a, b): return a.xp > b.xp)
+	else:
+		var at := {}
+		for i in l.size(): at[l[i].n] = i
+		l.sort_custom(func(a, b): return rank_.call(a) * 1000 + at[a.n] < rank_.call(b) * 1000 + at[b.n])
+	return l
+
+static func surname(n: String) -> String: return n.get_slice(" ", n.get_slice_count(" ") - 1)
+
+static func army_name(r: Realm) -> String:
+	return "%s's %s" % [surname(r.me.n), ["regiment", "brigade", "division", "corps", "army"][clampi(r.rank(), 0, 4)]]
+
+static func group_word(r: Realm, many := false) -> String: return ("corps" if r.rank() >= 4 else "divisions" if many else "division")
+
+static func guns(r: Realm) -> int:
+	return r.me.units.reduce(func(n, u): return n + (int(u.get("guns", Data.T[u.k].get("guns", 0))) if Data.T[u.k].k == "art" else 0), 0)
+
+static func warnings(r: Realm) -> Array:
+	var l := []
+	for k in r.me.corps.size():
+		var own := r.corps_units(k)
+		if own.is_empty(): continue
+		var n := r.corps_name(k)
+		if not r.fit_to_lead(r.me.corps[k].chief): l.append("%s has no general" % n)
+		var foot: bool = own.any(func(u): return Data.T[u.k].k == "inf")
+		if foot and not own.any(func(u): return Data.T[u.k].k == "cav"): l.append("%s has no cavalry" % n)
+		if foot and not own.any(func(u): return Data.T[u.k].k == "art"): l.append("%s has no guns" % n)
+	var lone: int = range(r.me.brig.size()).filter(func(b): return not r.of(b).is_empty() and not r.fit_to_lead(r.me.brig[b].chief)).size()
+	if lone > 0: l.append("%d brigade%s without a brigadier" % [lone, "" if lone == 1 else "s"])
+	var thin: int = r.me.units.filter(func(u): return Camp.full(u) < 0.6).size()
+	if thin > 0: l.append("%d regiment%s under six tenths of %s strength" % [thin, "" if thin == 1 else "s", "its" if thin == 1 else "their"])
+	if r.me.corps.is_empty() and r.may_corps() and r.me.units.size() > 8: l.append("So many regiments want generals between you and them")
+	if not r.me.units.any(func(u): return Data.T[u.k].k == "art") and r.me.units.size() > 3: l.append("The army has no guns")
+	return l.slice(0, 8)
+
+# ---------- the pieces ----------
+
+class Mark extends Paper.Card: # one regiment as its sign, in the colour of its arm. The bar under it is its strength
+	var col := Color.WHITE
+	var sign_ := ""
+	var full := 1.0
+	var on := false
+	var dim := false
+	func _init(x: Dictionary, b: int, sel_: bool) -> void:
+		u = x
+		brigade = b
+		on = sel_
+		sign_ = Paper.sign_key(x.k)
+		full = Camp.full(x)
+		col = Planner.colour(x.k)
+		dim = not Planner.shown(x)
+		custom_minimum_size = Vector2(38, 31)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		tooltip_text = "%s\n%s, %d of %d men" % [x.n, Data.T[x.k].n, x.men, Data.T[x.k].men]
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size - Vector2(0, 4))
+		var hover: bool = Rect2(Vector2.ZERO, size).has_point(get_local_mouse_position())
+		var a := 0.28 if dim else 1.0
+		draw_rect(r, Color(col.lightened(0.16 if hover else 0.0), a))
+		var t := Gilt.part(sign_, "u_sign")
+		if t:
+			var z := minf(21.0 / t.region.size.y, 30.0 / t.region.size.x)
+			draw_texture_rect_region(t.atlas, Rect2(r.get_center() - t.region.size * z * 0.5, t.region.size * z), t.region, Color(1, 1, 1, a))
+		else: Paper.glyph(self, "Men", r.get_center(), 8.0, Color(1, 1, 1, a))
+		draw_rect(r, Color(0.05, 0.05, 0.08, a), false, 1.0)
+		draw_rect(Rect2(0, size.y - 4, size.x, 4), Color(0.05, 0.05, 0.05, 0.75 * a))
+		draw_rect(Rect2(0, size.y - 4, size.x * clampf(full, 0.0, 1.0), 4), Color(Color(0.36, 0.72, 0.30) if full >= 0.8 else Color(0.93, 0.66, 0.16) if full >= 0.6 else Color(0.85, 0.25, 0.18), a))
+		if on: draw_rect(Rect2(Vector2.ZERO, size).grow(1.5), Color(0.93, 0.78, 0.25), false, 3.0)
+
+class Head extends Paper.Card: # the name of a brigade: regiments can be dropped on it, and it can be dragged to another general
+	var pressed_: Callable
+	func _init(b: int) -> void:
+		brigade = b
+		add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT and pressed_.is_valid(): pressed_.call()
+	func _get_drag_data(_p: Vector2):
+		var l: Label = Paper.text("The whole brigade", 16, Paper.LIGHT)
+		var b := PanelContainer.new()
+		b.add_theme_stylebox_override("panel", Paper.box(Paper.PICK, Paper.GOLD, 1))
+		b.add_child(l)
+		set_drag_preview(b)
+		return {"brigade": brigade}
+
+class Top extends PanelContainer: # the head of a column: a general. A brigade can be dropped on him
+	var corps := -1
+	var pressed_: Callable
+	var taken: Callable
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT and pressed_.is_valid(): pressed_.call()
+	func _can_drop_data(_p: Vector2, data) -> bool: return data is Dictionary and data.has("brigade") and taken.is_valid()
+	func _drop_data(_p: Vector2, data) -> void: taken.call(data.brigade, corps)
+
+class Twigs extends Control: # the lines from the commander down to his generals
+	var from: Control
+	var to := []
+	var col := Color.BLACK
+	func _init() -> void:
+		custom_minimum_size.y = 16
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _process(_d: float) -> void: queue_redraw()
+	func _draw() -> void:
+		if to.is_empty() or not is_instance_valid(from): return
+		var me_ := get_global_rect()
+		var xs := []
+		for q in to: if is_instance_valid(q): xs.append(clampf(q.get_global_rect().get_center().x - me_.position.x, 0.0, size.x))
+		if xs.is_empty(): return
+		var mid: float = clampf(from.get_global_rect().get_center().x - me_.position.x, 0.0, size.x)
+		draw_line(Vector2(mid, -6), Vector2(mid, 6), col, 2.0)
+		draw_line(Vector2(minf(xs.min(), mid), 6), Vector2(maxf(xs.max(), mid), 6), col, 2.0)
+		for x in xs: if x > 0.5 and x < size.x - 0.5: draw_line(Vector2(x, 6), Vector2(x, size.y + 2), col, 2.0)
+
+class Box extends Button: # a tick box with its word
+	var on := false
+	var ink := Color.WHITE
+	func _init(t: String, yes: bool, c: Color, f: Callable) -> void:
+		text = t
+		on = yes
+		ink = c
+		flat = true
+		focus_mode = Control.FOCUS_NONE
+		alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var s := StyleBoxEmpty.new()
+		s.content_margin_left = 26
+		for k in ["normal", "hover", "pressed", "focus"]: add_theme_stylebox_override(k, s)
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]: add_theme_color_override(k, c)
+		add_theme_font_size_override("font_size", 16)
+		pressed.connect(f)
+	func _draw() -> void:
+		var r := Rect2(3, size.y * 0.5 - 8, 16, 16)
+		draw_rect(r, Color(ink, 0.10))
+		draw_rect(r, ink, false, 1.5)
+		if on: draw_polyline(PackedVector2Array([r.position + Vector2(3, 8), r.position + Vector2(7, 12), r.position + Vector2(13, 3)]), ink, 2.2)
+
+class Want extends Button: # an empty place in a brigade: a regiment he wants, or a plus
+	var pic: Texture2D
+	var plus := true
+	var pale := false # on a light sheet
+	var note := ""
+	func _init(t: Texture2D, w: float, h: float, say: String) -> void:
+		pic = t
+		plus = t == null
+		note = say
+		custom_minimum_size = Vector2(w, h)
+		flat = true
+		focus_mode = Control.FOCUS_NONE
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		for k in ["normal", "hover", "pressed", "focus"]: add_theme_stylebox_override(k, StyleBoxEmpty.new())
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size).grow(-1.5)
+		var gold := Color(0.93, 0.78, 0.30) if is_hovered() else Color(0.80, 0.64, 0.24)
+		if pale: gold = Color(0.62, 0.10, 0.08) if is_hovered() else Color(0.50, 0.32, 0.04)
+		draw_rect(r, Color(0.02, 0.03, 0.06, 0.80) if not pale else Color(0.80, 0.75, 0.62, 0.9))
+		if pic:
+			var s := pic.get_size()
+			var z := minf(r.size.x / s.x, r.size.y / s.y)
+			draw_texture_rect(pic, Rect2(r.get_center() - s * z * 0.5, s * z), false, Color(1, 1, 1, 0.42))
+		for k in 4: # a dashed frame
+			var a: Vector2 = [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)][k]
+			var b: Vector2 = [Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position][k]
+			draw_dashed_line(a, b, gold, 2.0, 7.0)
+		if plus:
+			var c := r.get_center()
+			draw_line(c - Vector2(13, 0), c + Vector2(13, 0), gold, 4.0)
+			draw_line(c - Vector2(0, 13), c + Vector2(0, 13), gold, 4.0)
+		if note != "": draw_string(Paper.serif(), Vector2(0, r.end.y - 7), note, HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, Color(1.0, 0.90, 0.60))
+
+static func frame(c: Campaign, what: String, s: Dictionary, title: String) -> Control: # the whole screen: a bar in his colours, the band below it, and the room under that
+	var root: Control = c.scene(what)
+	c.ui.move_child(root, -1)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	var back := ColorRect.new()
+	back.color = Color(0.030, 0.040, 0.070) if not Paper.light(s) else Color(0.150, 0.130, 0.100)
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(back)
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", Paper.box(s.bar, Color.TRANSPARENT, 0, 18, 6))
+	root.add_child(bar)
+	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	bar.offset_bottom = 68
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	bar.add_child(h)
+	var flag := Gilt.colours(c.realm.nation(c.realm.me.o), 0)
+	if flag:
+		var f := TextureRect.new()
+		f.texture = flag
+		f.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		f.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		f.custom_minimum_size = Vector2(46, 46)
+		f.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(f)
+	var t := Paper.one(Paper.title(title, 30, s.title))
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(t)
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 22
+	h.add_child(gap)
+	for q in [["planner", "Order of battle", "B"], ["recruit", "Recruiting", "T"], ["staff", "Officers", "O"]]:
+		var b := Paper.plain(q[1], func(): if what != q[0]: c.toggle(q[0]), s, what == q[0], false, "[%s]" % q[2])
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(b)
+	var wide := Control.new()
+	wide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(wide)
+	var land := Paper.one(Paper.text(Realm.LAND[c.realm.me.o][0], 19, Paper.faint(s)))
+	land.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(land)
+	var done := Paper.plain("Done", c.close, s, false, false, "[Esc]")
+	done.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(done)
+	var band := Paper.Stripe.new(s)
+	root.add_child(band)
+	band.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	band.offset_top = 68
+	band.offset_bottom = 74
+	var body := Control.new()
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(body)
+	body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	body.offset_top = 88
+	body.offset_left = 14
+	body.offset_right = -14
+	body.offset_bottom = -14
+	return body
+
+static func side(body: Control, s: Dictionary, left: bool, w: float) -> VBoxContainer: # a panel at one edge
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Paper.skin_box(s))
+	body.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE if left else Control.PRESET_RIGHT_WIDE)
+	if left: p.offset_right = w
+	else: p.offset_left = -w
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(sc)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 6)
+	sc.add_child(v)
+	return v
+
+static func heading(v: Control, t: String, s: Dictionary) -> void:
+	var l := Paper.one(Paper.text(t, 16, s.title, false))
+	l.add_theme_font_override("font", Paper.spaced())
+	v.add_child(l)
+	var line := ColorRect.new()
+	line.color = Color(s.title, 0.8)
+	line.custom_minimum_size.y = 2
+	v.add_child(line)
+
+static func pick(c: Campaign, what: Dictionary) -> void:
+	sel = what
+	ask = ""
+	again(c)
+
+static func again(c: Campaign) -> void:
+	if c.panel_what == "recruit": recruit(c)
+	else: open(c)
+
+static func tidy(r: Realm) -> void: # what he picked may be gone
+	if sel.has("c") and (sel.c >= r.me.corps.size() or sel.c < -1): sel = {}
+	if sel.has("b") and sel.b >= r.me.brig.size(): sel = {}
+	if sel.has("u") and not r.me.units.any(func(u): return is_same(u, sel.u)): sel = {}
+
+# ---------- the order of battle ----------
+
+static func open(c: Campaign) -> void:
+	var r := c.realm
+	tidy(r)
+	var keep := pane.scroll_horizontal if is_instance_valid(pane) else 0
+	var s := Paper.skin(r.me.o)
+	var body := frame(c, "planner", s, "Order of battle")
+	marks = []
+	commander(c, s, side(body, s, true, 384.0))
+	tools(c, s, side(body, s, false, 318.0))
+	var sheet := Paper.Letter.new(18)
+	body.add_child(sheet)
+	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sheet.offset_left = 396
+	sheet.offset_right = -330
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	sheet.add_child(v)
+	var name_ := Paper.one(Paper.text(army_name(r), 31, INKP, false))
+	name_.add_theme_font_override("font", Paper.spaced())
+	v.add_child(name_)
+	var cols: int = r.me.corps.size() if not r.me.corps.is_empty() else r.me.brig.size()
+	v.add_child(Paper.text("%s. %d %s, %d of the %d regiments and batteries your rank allows, %s men.%s" % [r.date_text(), cols, (group_word(r, cols != 1) if not r.me.corps.is_empty() else "brigade" if cols == 1 else "brigades"), r.me.units.size(), r.room(), c.wrote(r.men(r.me.units)), " No limit on %s: the page scrolls sideways." % group_word(r, true) if r.may_corps() else ""], 15, REDP, false))
+	var mid := CenterContainer.new()
+	v.add_child(mid)
+	var me_ := Paper.Round.new(c.bust(r.me.n), 58)
+	me_.ring = REDP
+	mid.add_child(me_)
+	var chief: Dictionary = r.me.get("posts", {}).get("chief", {})
+	v.add_child(Paper.one(Paper.text(r.me.n + ("" if chief.is_empty() else ", with %s as chief of staff" % surname(chief.n)), 16, INKP, false)))
+	var twigs := Twigs.new()
+	twigs.from = me_
+	twigs.col = Color(0.36, 0.22, 0.10)
+	v.add_child(twigs)
+	pane = ScrollContainer.new()
+	pane.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(pane)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	pane.add_child(row)
+	if r.me.corps.is_empty():
+		for b in r.me.brig.size(): twigs.to.append(column(c, row, -1, [b], true))
+	else:
+		if not r.brigs_of(-1).is_empty(): twigs.to.append(column(c, row, -1, r.brigs_of(-1), false))
+		for k in r.me.corps.size(): twigs.to.append(column(c, row, k, r.brigs_of(k), false))
+	pane.set_deferred("scroll_horizontal", keep)
+	var foot := HFlowContainer.new()
+	foot.add_theme_constant_override("h_separation", 8)
+	foot.add_theme_constant_override("v_separation", 6)
+	v.add_child(foot)
+	var word := "corps" if r.rank() >= 4 else "division"
+	var some: bool = sel.has("c") and sel.c >= 0 or sel.has("b")
+	foot.add_child(Paper.button("+ New " + word, func(): act(c, func():
+		var k := r.new_corps()
+		if k >= 0: sel = {"c": k}), not r.may_corps(), "Several brigades under one general, who leads them in battle by your orders. From %s up" % Realm.RANKS[r.me.o][2]))
+	foot.add_child(Paper.button("+ New brigade", func(): act(c, func():
+		var b := r.new_brigade()
+		if sel.has("c") and sel.c >= 0: r.put_in(b, sel.c)
+		sel = {"b": b}), r.me.brig.size() >= Realm.BRIGADES, "%d brigades at most" % Realm.BRIGADES))
+	foot.add_child(Paper.button("Move", func(): ask = "" if ask == "move" else "move"; open(c), sel.is_empty() or sel.has("c") and sel.c < 0, "Pick a regiment, a brigade or a general first. You can also drag a regiment to another brigade, and a brigade's name to another general"))
+	foot.add_child(Paper.button("Change commander", func(): ask = "" if ask == "chief" else "chief"; open(c), not some, "Pick a general or a brigade first"))
+	foot.add_child(Paper.button("Set job in battle", func(): ask = "" if ask == "job" else "job"; open(c), not some, "Pick a general or a brigade first"))
+	foot.add_child(Paper.button("Dissolve", func(): act(c, func(): dissolve(r)), not some, "Pick a general or a brigade first. Its regiments and officers stay with you"))
+	foot.add_child(Paper.button("Sort by itself", func(): act(c, func():
+		r.sort_corps()
+		sel = {}), not r.may_corps() or r.me.brig.size() < 2, "Two or three brigades of foot to a general, the cavalry by itself as a reserve"))
+
+static func act(c: Campaign, f: Callable) -> void:
+	f.call()
+	ask = ""
+	again(c)
+	c.refresh()
+
+static func dissolve(r: Realm) -> void:
+	if sel.has("c") and sel.c >= 0: r.end_corps(sel.c)
+	elif sel.has("b"):
+		if not r.break_up(sel.b): r.say("The other brigades have no room for its regiments.")
+	sel = {}
+
+static func column(c: Campaign, row: Control, k: int, brigs: Array, lone: bool) -> Control: # one general and what he leads. lone: no corps yet, every brigade is a column
+	var r := c.realm
+	var on: bool = (sel.has("c") and sel.c == k and not lone) or (lone and sel.has("b") and sel.b == brigs[0])
+	var col := PanelContainer.new()
+	col.add_theme_stylebox_override("panel", Paper.box(Color(1.0, 0.975, 0.89) if on else Color(0, 0, 0, 0), REDP if on else Color(0, 0, 0, 0), 3, 5, 5))
+	col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(col)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = 124
+	v.add_theme_constant_override("separation", 2)
+	col.add_child(v)
+	var o: Dictionary = r.me.brig[brigs[0]].chief if lone else r.me.corps[k].chief if k >= 0 else {}
+	var own: Array = r.of(brigs[0]) if lone else r.corps_units(k) if k >= 0 else r.me.units.filter(func(u): return u.get("b", -1) in brigs)
+	var top := Top.new()
+	top.corps = k
+	top.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	top.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	top.pressed_ = func(): pick(c, {"b": brigs[0]} if lone else {"c": k})
+	if not lone: top.taken = func(b, to): act(c, func(): r.put_in(b, to))
+	v.add_child(top)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 0)
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(tv)
+	var face := CenterContainer.new()
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv.add_child(face)
+	var pic := Paper.Round.new(c.bust(o.n) if not o.is_empty() else (c.bust(r.me.n) if k < 0 and not lone else null), 60)
+	pic.ring = Color(0.50, 0.36, 0.14)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.add_child(pic)
+	var fit_: bool = r.fit_to_lead(o)
+	var who := "Your own hand" if k < 0 and not lone else surname(o.n) if not o.is_empty() else "Nobody"
+	for q in [[who, 17, INKP if fit_ or (k < 0 and not lone) else REDP], [r.me.brig[brigs[0]].n if lone else r.corps_name(k) if k >= 0 else "No general between", 13, REDP], ["%s men" % c.wrote(r.men(own)), 13, INKP]]:
+		var l := Paper.one(Paper.text(q[0], q[1], q[2], false))
+		l.clip_text = true
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.add_child(l)
+	for b in brigs:
+		var line := ColorRect.new()
+		line.color = Color(0.36, 0.22, 0.10, 0.55)
+		line.custom_minimum_size.y = 1
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(line)
+		var bo: Dictionary = r.me.brig[b].chief
+		var hd := Head.new(b)
+		hd.pressed_ = func(): pick(c, {"b": b})
+		hd.moved = func(u, to, before): act(c, func(): r.move_to(u, to, before))
+		hd.tooltip_text = "%s%s, %s. Drop a regiment here, or drag this name to another general" % [r.me.brig[b].n, "" if bo.is_empty() else " under " + bo.n, JOBS[Realm.POST.find(r.me.brig[b].post)].to_lower()]
+		var picked_: bool = sel.has("b") and sel.b == b
+		if not lone:
+			var l := Paper.one(Paper.text(surname(bo.n) if not bo.is_empty() else r.me.brig[b].n, 14, REDP if picked_ else INKP if not bo.is_empty() else DIMP))
+			l.clip_text = true
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			hd.add_child(l)
+		else: hd.custom_minimum_size.y = 6
+		v.add_child(hd)
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 4)
+		flow.add_theme_constant_override("v_separation", 4)
+		v.add_child(flow)
+		for u in sorted(r.of(b)):
+			var m := Mark.new(u, b, sel.has("u") and is_same(sel.u, u))
+			m.chosen = func(x): pick(c, {"u": x})
+			m.moved = func(x, to, before): act(c, func(): r.move_to(x, to, before))
+			flow.add_child(m)
+			marks.append(m)
+		if r.of(b).is_empty():
+			var e := Paper.one(Paper.text("empty", 13, DIMP))
+			e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			flow.add_child(e)
+	if brigs.is_empty(): v.add_child(Paper.text("No brigades yet. Drag one here.", 13, DIMP))
+	return top
+
+static func commander(c: Campaign, s: Dictionary, v: VBoxContainer) -> void: # the left side: himself, and what he picked
+	var r := c.realm
+	var m: Dictionary = r.me
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	v.add_child(h)
+	var pic := Paper.Round.new(c.bust(m.n), 112)
+	pic.ring = s.title
+	h.add_child(pic)
+	var z := VBoxContainer.new()
+	z.add_theme_constant_override("separation", 1)
+	z.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(z)
+	z.add_child(Paper.text(m.n, 23, s.title))
+	z.add_child(Paper.text(Realm.RANKS[m.o][r.rank()], 15, Paper.faint(s)))
+	for q in [["Men", c.wrote(r.men(m.units))], ["Sick, hurt", c.wrote(c.wounded())], ["Guns", str(guns(r))]]: Paper.row(z, q, [96, 100], 16, s.ink)
+	for k in Staff.SKILL:
+		var line := HBoxContainer.new()
+		v.add_child(line)
+		var l := Paper.one(Paper.text(Staff.SKILL[k][0], 17, s.ink))
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.tooltip_text = Staff.SKILL[k][1]
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		line.add_child(l)
+		line.add_child(Paper.Stars.new(clampi(roundi(Staff.own(r, k) / 20.0), 0, 5), s.title))
+		var rule := ColorRect.new()
+		rule.color = Color(s.ink, 0.16)
+		rule.custom_minimum_size.y = 1
+		v.add_child(rule)
+	if m.get("life", {}).size() > 0:
+		var st := Paper.text(Life.story(m.life), 14, Paper.faint(s))
+		v.add_child(st)
+	var bar := ColorRect.new()
+	bar.color = s.title
+	bar.custom_minimum_size.y = 2
+	v.add_child(bar)
+	picked(c, s, v)
+
+static func picked(c: Campaign, s: Dictionary, v: VBoxContainer) -> void: # what he picked, and the choices for it
+	var r := c.realm
+	if sel.is_empty():
+		v.add_child(Paper.text("Click a general, a brigade's name or a regiment. Drag a regiment to another brigade, or a brigade's name onto another general.", 15, Paper.faint(s)))
+		return
+	if sel.has("c"):
+		var k: int = sel.c
+		var own: Array = r.corps_units(k) if k >= 0 else r.me.units.filter(func(u): return r.me.brig[u.b].get("c", -1) < 0)
+		var o: Dictionary = r.me.corps[k].chief if k >= 0 else {}
+		v.add_child(Paper.text("SELECTED: %s%s" % [r.corps_name(k) if k >= 0 else "under your own hand", "" if o.is_empty() else ", " + surname(o.n)], 17, s.title))
+		v.add_child(Paper.text("%d regiments and batteries, %s men" % [own.size(), c.wrote(r.men(own))], 16, s.ink))
+		if k >= 0:
+			v.add_child(Paper.text("Job in battle: %s" % JOBS[Realm.POST.find(r.me.corps[k].post)].to_lower(), 16, s.ink))
+			v.add_child(Paper.text("No general: its senior colonel leads." if o.is_empty() else "He is %s." % Fate.absent(r, o) if not r.fit_to_lead(o) else "General %s. %s: %s." % [o.n, Realm.TRAIT[o.t][0], Realm.TRAIT[o.t][1]], 15, Paper.faint(s)))
+	elif sel.has("b"):
+		var b: int = sel.b
+		var q: Dictionary = r.me.brig[b]
+		var own := r.of(b)
+		v.add_child(Paper.text("SELECTED: %s" % q.n, 17, s.title))
+		v.add_child(Paper.text("%d of %d regiments, %s men" % [own.size(), Realm.FULL, c.wrote(r.men(own))], 16, s.ink))
+		v.add_child(Paper.text("Job in battle: %s, %s" % [JOBS[Realm.POST.find(q.post)].to_lower(), "two lines" if q.deep else "one line"], 16, s.ink))
+		v.add_child(Paper.text("No brigadier: the colonels lead." if q.chief.is_empty() else "He is %s." % Fate.absent(r, q.chief) if not r.fit_to_lead(q.chief) else "General %s. %s: %s." % [q.chief.n, Realm.TRAIT[q.chief.t][0], Realm.TRAIT[q.chief.t][1]], 15, Paper.faint(s)))
+	else:
+		var u: Dictionary = sel.u
+		var l := Realm.level(u)
+		v.add_child(Paper.text("SELECTED: %s" % u.n, 17, s.title))
+		v.add_child(Paper.text("%s, %d of %d men" % [Data.T[u.k].n, u.men, Data.T[u.k].men], 16, s.ink))
+		v.add_child(Paper.text("%s. In the %s%s." % [Realm.LEVEL[l], r.me.brig[u.b].n, "" if r.me.brig[u.b].get("c", -1) < 0 else ", " + r.corps_name(r.me.brig[u.b].c)], 15, Paper.faint(s)))
+		if ask == "": v.add_child(Paper.plain("Look at it", func():
+			c.picked = u
+			c.close()
+			c.toggle("army"), s, false, false, "The regiment itself: its men, its story, its name"))
+	if ask == "": return
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 4)
+	v.add_child(list)
+	var add := func(t: String, f: Callable, off := false, on := false):
+		var b := Paper.plain(t, func(): act(c, f), s, on, off)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		list.add_child(b)
+	match ask:
+		"move":
+			if sel.has("u"):
+				list.add_child(Paper.text("Move it to:", 15, s.title))
+				var u: Dictionary = sel.u
+				for b in r.me.brig.size(): if b != u.b: add.call("%s%s" % [r.me.brig[b].n, "" if r.me.brig[b].get("c", -1) < 0 else ", " + r.corps_name(r.me.brig[b].c)], func(): r.move_to(u, b), r.of(b).size() >= Realm.FULL)
+			elif sel.has("b"):
+				list.add_child(Paper.text("Put the brigade under:", 15, s.title))
+				var b: int = sel.b
+				for k in r.me.corps.size(): if k != r.me.brig[b].get("c", -1): add.call("%s%s" % [r.corps_name(k), "" if r.me.corps[k].chief.is_empty() else ", " + surname(r.me.corps[k].chief.n)], func(): r.put_in(b, k))
+				if r.me.brig[b].get("c", -1) >= 0: add.call("Your own hand", func(): r.put_in(b, -1))
+				if r.me.corps.is_empty(): list.add_child(Paper.text("There is no %s yet." % group_word(r), 15, Paper.faint(s)))
+			else:
+				list.add_child(Paper.text("Its place in the order:", 15, s.title))
+				var k: int = sel.c
+				add.call("One to the left", func():
+					r.swap_corps(k, k - 1)
+					sel = {"c": k - 1}, k <= 0)
+				add.call("One to the right", func():
+					r.swap_corps(k, k + 1)
+					sel = {"c": k + 1}, k >= r.me.corps.size() - 1)
+		"chief":
+			list.add_child(Paper.text("Who leads it:", 15, s.title))
+			var now_: Dictionary = r.me.corps[sel.c].chief if sel.has("c") else r.me.brig[sel.b].chief
+			var give := func(o: Dictionary):
+				if sel.has("c"): r.appoint_corps(sel.c, o)
+				else: r.appoint(sel.b, o)
+			add.call("Nobody", func(): give.call({}), false, now_.is_empty())
+			for o in r.officers():
+				var post := ""
+				for k in r.me.corps.size(): if is_same(r.me.corps[k].chief, o): post = r.corps_name(k)
+				for b in r.me.brig.size(): if is_same(r.me.brig[b].chief, o): post = r.me.brig[b].n
+				add.call("%s, %s%s%s" % [o.n, Realm.TRAIT[o.t][0].to_lower(), "" if post == "" else " (now " + post + ")", "" if r.fit_to_lead(o) else " (away)"], func(): give.call(o), false, is_same(o, now_))
+			if r.officers().is_empty(): list.add_child(Paper.text("You have no officers. They are hired in the inns of larger towns.", 15, Paper.faint(s)))
+		"job":
+			list.add_child(Paper.text("Where it stands when the battle opens:", 15, s.title))
+			var post_: String = r.me.corps[sel.c].post if sel.has("c") else r.me.brig[sel.b].post
+			var bound: bool = sel.has("b") and r.me.brig[sel.b].get("c", -1) >= 0
+			for i in Realm.POST.size():
+				add.call(JOBS[i], func():
+					if sel.has("c"): r.corps_post(sel.c, Realm.POST[i])
+					else:
+						r.me.brig[sel.b].post = Realm.POST[i]
+						r.led(), bound, Realm.POST[i] == post_)
+			if bound: list.add_child(Paper.text("It stands where its general stands.", 14, Paper.faint(s)))
+			if sel.has("b"):
+				var b: int = sel.b
+				add.call("In one line" if r.me.brig[b].deep else "In two lines", func(): r.me.brig[b].deep = not r.me.brig[b].deep)
+				if Rooms.open_to(r, "van"): list.add_child(Paper.plain("Send it ahead, or leave it behind", func(): c.toggle("van"), s, false, false, "A brigade that marches on its own, before the army or behind it"))
+
+static func tools(c: Campaign, s: Dictionary, v: VBoxContainer) -> void: # the right side
+	var r := c.realm
+	heading(v, "SHOW", s)
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 2)
+	v.add_child(g)
+	for q in SHOW: g.add_child(Box.new(q[1], show_ == q[0], s.ink, func():
+		show_ = q[0]
+		open(c)))
+	heading(v, "SORT BY", s)
+	var g2 := GridContainer.new()
+	g2.columns = 2
+	v.add_child(g2)
+	for q in SORT: g2.add_child(Box.new(q[1], sort_ == q[0], s.ink, func():
+		sort_ = q[0]
+		open(c)))
+	var e := LineEdit.new()
+	e.placeholder_text = "Find by name..."
+	e.text = find_
+	e.add_theme_font_size_override("font_size", 16)
+	e.text_changed.connect(func(t):
+		find_ = t
+		for m in marks: if is_instance_valid(m):
+			m.dim = not shown(m.u)
+			m.queue_redraw())
+	v.add_child(e)
+	heading(v, "SIGNS", s)
+	for q in KINDS:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		v.add_child(h)
+		var k: String = {"line": "line_infantry", "light": "light_infantry", "elite": "grenades", "lcav": "light_cavalry", "drag": "missile_cavalry", "heavy": "cavalry", "foot": "artillery", "horse": "horse_artillery"}[q[0]]
+		var pic := Control.new()
+		pic.custom_minimum_size = Vector2(36, 26)
+		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		pic.draw.connect(func():
+			pic.draw_rect(Rect2(Vector2.ZERO, pic.size), q[2])
+			var t := Gilt.part(k, "u_sign")
+			if t:
+				var z := minf(20.0 / t.region.size.y, 28.0 / t.region.size.x)
+				pic.draw_texture_rect_region(t.atlas, Rect2(pic.size * 0.5 - t.region.size * z * 0.5, t.region.size * z), t.region)
+			pic.draw_rect(Rect2(Vector2.ZERO, pic.size), Color(s.ink, 0.5), false, 1.0))
+		h.add_child(pic)
+		h.add_child(Paper.one(Paper.text(q[1], 16, s.ink)))
+	v.add_child(Paper.text("The bar under a sign is its strength.", 14, Paper.faint(s)))
+	heading(v, "WARNINGS", s)
+	var w := warnings(r)
+	for t in w: v.add_child(Paper.text("●  " + t, 15, Color(0.95, 0.62, 0.22) if not Paper.light(s) else REDP))
+	if w.is_empty(): v.add_child(Paper.text("Nothing is missing.", 15, Paper.faint(s)))
+	heading(v, "ORDERS YOU KEPT", s)
+	var kept: Array = r.me.get("oob", [])
+	for i in kept.size():
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 4)
+		v.add_child(h)
+		var b := Paper.plain(kept[i].n, func(): act(c, func():
+			r.say(r.use_order(i))
+			sel = {}), s, false, false, "Put the army back into this order")
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		h.add_child(b)
+		h.add_child(Paper.plain("×", func(): act(c, func(): r.me.oob.remove_at(i)), s, false, false, "Forget it"))
+	var n := LineEdit.new()
+	n.placeholder_text = "Keep this one: a name, then Enter"
+	n.add_theme_font_size_override("font_size", 15)
+	n.text_submitted.connect(func(t):
+		if t.strip_edges() != "": act(c, func(): r.keep_order(t.strip_edges())))
+	v.add_child(n)
+
+# ---------- the recruiting screen ----------
+
+static func counts(r: Realm) -> Array: # [infantry, cavalry, batteries]
+	var l := [0, 0, 0]
+	for u in r.me.units: l[{"inf": 0, "cav": 1, "art": 2}.get(Data.T[u.k].k, 0)] += 1
+	return l
+
+static func price_of(r: Realm, k: String) -> int: return int(r.price({"k": k}) * 1.1)
+
+static func wanted_cost(r: Realm) -> int: return r.me.get("wish", []).reduce(func(n, w): return n + price_of(r, w.k), 0)
+
+static func room_left(r: Realm) -> int: # places his rank still allows, what is wished and ordered counted
+	return r.room() - r.me.units.size() - Van.away(r).size() - r.me.get("levies", []).filter(func(q): return q.what == "new").size() - Draft.on_road(r).filter(func(p): return p.what == "new").size() - r.me.get("wish", []).size()
+
+static func order_all(r: Realm) -> String:
+	var done := 0
+	var why := ""
+	for w in r.me.get("wish", []).duplicate():
+		var before: int = r.me.get("levies", []).size()
+		var t := Draft.raise(r, w.k)
+		if r.me.get("levies", []).size() > before:
+			r.me.levies[-1].u.to = w.b
+			r.me.wish.erase(w)
+			done += 1
+		else: why = t
+	var t := "Nothing was ordered." if done == 0 else "%d regiment%s ordered. They march to you when they are ready." % [done, "" if done == 1 else "s"]
+	if why != "": t += " Not all of them: " + why
+	r.say(t)
+	return t
+
+static func suggest(r: Realm) -> int: # what a sound army would still want: horse and guns for every corps, then line infantry while there is room
+	var can: Array = Draft.kinds(r).filter(func(q): return q[4] == "" or q[4] == "you cannot afford it")
+	var by := func(arm: String) -> String:
+		var l: Array = can.filter(func(q): return Data.T[q[0]].k == arm and not Data.T[q[0]].has("lob"))
+		l.sort_custom(func(a, b): return a[3] < b[3])
+		return "" if l.is_empty() else l[0][0]
+	var foot: String = by.call("inf")
+	var line: String = r.role(r.me.o)[0]
+	if can.any(func(q): return q[0] == line): foot = line
+	var n := 0
+	var place := func(k: String, brigs: Array) -> bool:
+		if k == "" or room_left(r) <= 0: return false
+		for b in brigs:
+			if r.of(b).size() + r.wishes(b).size() + r.coming(b).size() < Realm.FULL:
+				r.wish(k, b)
+				return true
+		return false
+	var groups: Array = range(r.me.corps.size()).map(func(k): return r.brigs_of(k)) if not r.me.corps.is_empty() else [range(r.me.brig.size())]
+	for brigs in groups:
+		var have := []
+		for b in brigs: have += r.of(b).map(func(u): return u.k) + r.wishes(b).map(func(w): return w.k) + r.coming(b).map(func(q): return q[0].k)
+		if not have.any(func(k): return Data.T[k].k == "inf"): continue
+		if not have.any(func(k): return Data.T[k].k == "cav") and place.call(by.call("cav"), brigs): n += 1
+		if not have.any(func(k): return Data.T[k].k == "art") and place.call(by.call("art"), brigs): n += 1
+	while room_left(r) > 0 and n < 40:
+		var put := false
+		for brigs in groups:
+			if place.call(foot, brigs):
+				put = true
+				n += 1
+				break
+		if not put: break
+	return n
+
+static func recruit(c: Campaign) -> void:
+	var r := c.realm
+	tidy(r)
+	var keep := pane.scroll_horizontal if is_instance_valid(pane) else 0
+	var s := Paper.skin(r.me.o)
+	var body := frame(c, "recruit", s, "Recruiting")
+	var kinds_ := Draft.kinds(r)
+	kinds_.sort_custom(func(a, b): return Realm.COST[a[0]][0] < Realm.COST[b[0]][0])
+	if not kinds_.any(func(q): return q[0] == brush): brush = "" if kinds_.is_empty() else kinds_[0][0]
+	# the left side: how full the army is, and the order
+	var v := side(body, s, true, 330.0)
+	heading(v, "YOUR ARMY", s)
+	var n := counts(r)
+	for q in [["Infantry", n[0]], ["Cavalry", n[1]], ["Batteries", n[2]]]: Paper.row(v, [q[0], str(q[1])], [150, 100], 17, s.ink)
+	var way: int = r.me.get("levies", []).filter(func(q): return q.what == "new").size() + Draft.on_road(r).filter(func(p): return p.what == "new").size()
+	var wish_: int = r.me.get("wish", []).size()
+	v.add_child(Paper.text("Filled: %d of the %d your rank allows" % [r.me.units.size(), r.room()], 16, s.ink))
+	v.add_child(Paper.bar(float(r.me.units.size()) / maxf(1.0, r.room()), Color(0.40, 0.72, 0.32), 11))
+	if way > 0: v.add_child(Paper.text("%d on the way to you" % way, 15, Paper.faint(s)))
+	var cost := wanted_cost(r)
+	var ob := Paper.cream("Order all %d wanted" % wish_ if wish_ > 0 else "Nothing wanted yet", func(): act(c, func(): order_all(r)), wish_ == 0, "Click a plus in a brigade to want a regiment there", "%s fr." % c.wrote(cost) if wish_ > 0 else "")
+	v.add_child(ob)
+	v.add_child(Paper.text("You have %s francs.%s" % [c.wrote(int(r.me.gold)), "" if cost <= r.me.gold or wish_ == 0 else " That is not enough for all of them: the first ones are ordered."], 14, Paper.RED if cost > r.me.gold and wish_ > 0 else Paper.faint(s)))
+	v.add_child(Paper.plain("Suggest what is missing", func(): act(c, func():
+		var k := suggest(r)
+		r.say("Nothing more fits your rank or your towns." if k == 0 else "%d regiment%s put down as wanted. Nothing is ordered yet." % [k, "" if k == 1 else "s"])), s, false, room_left(r) <= 0 or kinds_.is_empty(), "Horse and guns for every %s that has none, then line infantry while your rank allows" % group_word(r)))
+	if wish_ > 0: v.add_child(Paper.plain("Want nothing after all", func(): act(c, func(): r.me.wish = []), s))
+	var thin: Array = r.me.units.filter(func(u): return Draft.gap(u) > 0)
+	heading(v, "THIN RANKS", s)
+	v.add_child(Paper.text("Nobody is short of men." if thin.is_empty() else "%d regiment%s short of %s men." % [thin.size(), "" if thin.size() == 1 else "s", c.wrote(thin.reduce(func(k, u): return k + Draft.gap(u), 0))], 15, s.ink))
+	v.add_child(Paper.plain("Order recruits for them", func(): Camp.recruits(c), s, false, thin.is_empty(), "Pick the regiments, see the price and the days"))
+	var w := warnings(r)
+	if not w.is_empty():
+		heading(v, "WARNINGS", s)
+		for t in w: v.add_child(Paper.text("●  " + t, 15, Color(0.95, 0.62, 0.22) if not Paper.light(s) else REDP))
+	# below: what the towns can raise
+	var shelf := PanelContainer.new()
+	shelf.add_theme_stylebox_override("panel", Paper.skin_box(s, 14, 8))
+	body.add_child(shelf)
+	shelf.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	shelf.offset_left = 342
+	shelf.offset_top = -236
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 4)
+	shelf.add_child(sv)
+	var sh := HBoxContainer.new()
+	sh.add_theme_constant_override("separation", 14)
+	sv.add_child(sh)
+	sh.add_child(Paper.one(Paper.text("What your towns can raise", 20, s.title)))
+	var hint := Paper.one(Paper.text("Pick one here, then click a plus above. Nothing is paid before you order." if not kinds_.is_empty() else "No town of your country can raise anybody now.", 14, Paper.faint(s)))
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sh.add_child(hint)
+	var ssc := ScrollContainer.new()
+	ssc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ssc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sv.add_child(ssc)
+	var sr := HBoxContainer.new()
+	sr.add_theme_constant_override("separation", 6)
+	ssc.add_child(sr)
+	for q in kinds_:
+		var on: bool = q[0] == brush
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(118, 172)
+		b.add_theme_stylebox_override("normal", Paper.box(Color(s.title, 0.22) if on else Color(0, 0, 0, 0.18), s.title if on else Color(s.ink, 0.25), 2 if on else 1, 4, 4))
+		b.add_theme_stylebox_override("hover", Paper.box(Color(s.title, 0.30), s.title, 2, 4, 4))
+		b.add_theme_stylebox_override("pressed", Paper.box(Color(s.title, 0.36), s.title, 2, 4, 4))
+		b.tooltip_text = "%s, %d men. %s" % [Data.T[q[0]].n, Data.T[q[0]].men, (q[4].left(1).to_upper() + q[4].substr(1) + ".") if q[4] != "" else "Raised at %s, %d km away, ready in about %d days." % [r.map.towns[q[1]].n, int(r.town_pos(q[1]).distance_to(r.me.p)), q[2]]]
+		b.pressed.connect(func():
+			brush = q[0]
+			recruit(c))
+		var bv := VBoxContainer.new()
+		bv.add_theme_constant_override("separation", 0)
+		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bv.set_anchors_preset(Control.PRESET_FULL_RECT)
+		b.add_child(bv)
+		var p := c.portrait(q[0], 70.0, 84.0)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		bv.add_child(p)
+		for t in [[Data.T[q[0]].n, 14, s.ink], ["%s fr." % c.wrote(q[3]), 15, s.title], ["%s, %d days" % [r.map.towns[q[1]].n, q[2]] if q[4] == "" or q[4] == "you cannot afford it" else "not now", 12, Paper.faint(s) if q[4] == "" else Paper.RED]]:
+			var l := Paper.one(Paper.text(t[0], t[1], t[2], false))
+			l.clip_text = true
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			bv.add_child(l)
+		sr.add_child(b)
+	# the middle: every general with his brigades, and the empty places
+	pane = ScrollContainer.new()
+	pane.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	body.add_child(pane)
+	pane.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pane.offset_left = 342
+	pane.offset_bottom = -246
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	pane.add_child(row)
+	if r.me.corps.is_empty(): card(c, s, row, -1, range(r.me.brig.size()))
+	else:
+		if not r.brigs_of(-1).is_empty(): card(c, s, row, -1, r.brigs_of(-1))
+		for k in r.me.corps.size(): card(c, s, row, k, r.brigs_of(k))
+	pane.set_deferred("scroll_horizontal", keep)
+
+static func short(k: String) -> String: # a word that fits under a small picture
+	var t: String = Data.T[k].n
+	for q in [["infantry", "inf."], ["Infantry", "inf."], ["battery", "bty"], ["artillery", "art."], ["Grenadiers", "Gren."], ["grenadiers", "gren."], ["Cuirassiers", "Cuir."], ["Dragoons", "Drag."], ["pounder", "pdr"], ["howitzers", "how."], ["howitzer", "how."], ["Hungarian ", "Hung. "], ["hussars", "hus."], ["Horse ", "H. "], ["Cavalry ", "Cav. "], ["riflemen", "rifles"], ["National Guard", "Nat. Guard"], ["Chasseurs", "Chass."], ["Voltigeurs", "Voltig."]]: t = t.replace(q[0], q[1])
+	return t
+
+static func card(c: Campaign, s: Dictionary, row: Control, k: int, brigs: Array) -> void: # one general with the pictures of his regiments
+	var r := c.realm
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Paper.skin_box(s, 12, 10))
+	p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(p)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = 6 * 74 + 5 * 4
+	v.add_theme_constant_override("separation", 4)
+	p.add_child(v)
+	var o: Dictionary = r.me.corps[k].chief if k >= 0 else {}
+	var own: Array = r.corps_units(k) if k >= 0 else r.me.units.filter(func(u): return u.get("b", -1) in brigs)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	v.add_child(h)
+	var pic := Paper.Round.new(c.bust(o.n) if not o.is_empty() else c.bust(r.me.n) if k < 0 else null, 64)
+	pic.ring = s.title
+	h.add_child(pic)
+	var z := VBoxContainer.new()
+	z.add_theme_constant_override("separation", 0)
+	h.add_child(z)
+	z.add_child(Paper.one(Paper.text(r.corps_name(k) if k >= 0 else "Your own hand" if not r.me.corps.is_empty() else army_name(r).left(1).to_upper() + army_name(r).substr(1), 24, s.title)))
+	z.add_child(Paper.one(Paper.text(("General " + surname(o.n) if not o.is_empty() else "No general") if k >= 0 else r.me.n, 16, s.ink)))
+	var places: int = brigs.size() * Realm.FULL
+	z.add_child(Paper.one(Paper.text("%s%d of %d places filled, %s men" % [JOBS[Realm.POST.find(r.me.corps[k].post)] + "  ·  " if k >= 0 else "", own.size(), places, c.wrote(r.men(own))], 14, Paper.faint(s))))
+	for b in brigs:
+		var q: Dictionary = r.me.brig[b]
+		v.add_child(Paper.one(Paper.text("%s%s" % [q.n, "" if q.chief.is_empty() else ", " + surname(q.chief.n)], 15, s.ink)))
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 4)
+		flow.add_theme_constant_override("v_separation", 4)
+		v.add_child(flow)
+		for u in sorted(r.of(b)):
+			var thin: bool = Camp.full(u) < 0.6
+			flow.add_child(tile(c, s, c.portrait(u.k, 70.0, 84.0), short(u.k), s.ink, Color(0.93, 0.66, 0.16) if thin else Color(s.title, 0.55), "%s\n%s, %d of %d men" % [u.n, Data.T[u.k].n, u.men, Data.T[u.k].men]))
+		for x in r.coming(b):
+			var t := Want.new(Gilt.card(x[0].k), 70.0, 92.0, "%d days" % x[1])
+			t.pale = Paper.light(s)
+			t.disabled = true
+			t.tooltip_text = "%s is ordered and will join this brigade in about %d days." % [x[0].n, x[1]]
+			flow.add_child(tile(c, s, t, short(x[0].k), Paper.faint(s), Color(0, 0, 0, 0), t.tooltip_text))
+		for w in r.wishes(b):
+			var t := Want.new(Gilt.card(w.k), 70.0, 92.0, "")
+			t.pale = Paper.light(s)
+			t.tooltip_text = "Wanted, not ordered yet: %s, %s francs. Click to take it away." % [Data.T[w.k].n, c.wrote(price_of(r, w.k))]
+			t.pressed.connect(func(): act(c, func(): r.me.wish.erase(w)))
+			flow.add_child(tile(c, s, t, short(w.k), Color(0.93, 0.78, 0.30) if not Paper.light(s) else Color(0.55, 0.36, 0.02), Color(0, 0, 0, 0), t.tooltip_text))
+		if r.of(b).size() + r.wishes(b).size() + r.coming(b).size() < Realm.FULL and room_left(r) > 0 and brush != "":
+			var t := Want.new(null, 70.0, 92.0, "")
+			t.pale = Paper.light(s)
+			t.tooltip_text = "Want a regiment of %s here" % Data.T[brush].n.to_lower()
+			t.pressed.connect(func(): act(c, func(): r.wish(brush, b)))
+			flow.add_child(tile(c, s, t, short(brush), Color(0.80, 0.64, 0.24) if not Paper.light(s) else Color(0.55, 0.36, 0.02), Color(0, 0, 0, 0), t.tooltip_text))
+	if brigs.is_empty(): v.add_child(Paper.text("No brigades yet. Make one in the order of battle.", 15, Paper.faint(s)))
+	var own_k: Array = own.map(func(u): return Data.T[u.k].k)
+	if k >= 0 and "inf" in own_k and not "cav" in own_k:
+		var warn := PanelContainer.new()
+		warn.add_theme_stylebox_override("panel", Paper.box(Color(0.42, 0.09, 0.07, 0.95), Color(0.85, 0.30, 0.22), 1, 10, 3))
+		warn.add_child(Paper.one(Paper.text("%s has no cavalry" % r.corps_name(k), 15, Color(1.0, 0.92, 0.86))))
+		v.add_child(warn)
+
+static func tile(_c: Campaign, _s: Dictionary, pic: Control, word: String, ink: Color, edge: Color, tip: String) -> Control: # a picture with a word under it
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.custom_minimum_size.x = 74
+	var fr := PanelContainer.new()
+	fr.add_theme_stylebox_override("panel", Paper.box(Color(0.02, 0.03, 0.06, 0.55) if edge.a > 0.0 else Color(0, 0, 0, 0), edge, 1 if edge.a > 0.0 else 0, 1, 1))
+	fr.tooltip_text = tip
+	pic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if not pic is Button: pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fr.add_child(pic)
+	v.add_child(fr)
+	var l := Paper.one(Paper.text(word, 13, ink, false))
+	l.clip_text = true
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(l)
+	return v

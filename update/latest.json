@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"daadce0d7008b1e12fdfc0a1833644d57f55f2dece922205c0402d2cadac7737",
-			12072
+			"534fa99514e0b296457431fef0cc2a07bf15c94bb589b598deb5189134afd803",
+			12225
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"1cb2055a4b972a245fdc1154fd3ed3a93fbc0aee81e5d67a7f84267d5f3f531e",
-			4363
+			"f263cc7639bfdac16b94e534b1f468e84b00f9b5e786f303fb792780cf21b17d",
+			4391
 		],
 		"abreast.gd": [
 			"6169c5526f7efe264fab302401d895f154b710051a8396128753f452c934121b",
@@ -321,8 +321,8 @@
 			20
 		],
 		"campaign.gd": [
-			"71acfb92e5bbfabcb9f91f38d6bcd4e4223b79e2ef99124cb4448ea6780c2bc3",
-			206857
+			"fbbc0949e352d63f5eeeec78e84e3b7a667adafd3062c5175b1b73d080c010c0",
+			221740
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -425,8 +425,8 @@
 			20
 		],
 		"drafts.gd": [
-			"1716e5a13070656d455cbd4ec9c4b7fa7484cbf6af463b7413685206a7ef54c1",
-			9594
+			"15a4e1e2529c5abc3998d746f6737f934d26331cbb992b790bdf73225c8fc549",
+			9612
 		],
 		"drafts.gd.uid": [
 			"b589620fe794b36c8b1bb89a1bc4eeed69fd353dd3c4401962cb68970b57c151",
@@ -625,8 +625,8 @@
 			19
 		],
 		"hud.gd": [
-			"d74fe251bf1c07dfe6650a09ffff6f432c91b10c90a6fd32d171eb72ec592bf1",
-			78046
+			"9e34fb80ef9870e3033e2f21bc5608787b3483f0f25440b99f26ea248447996d",
+			78071
 		],
 		"hud.gd.uid": [
 			"98158fb98f5356f4933d4c3602420cbc90c6a142b77d19bddca8590f080e36f5",
@@ -709,8 +709,8 @@
 			19
 		],
 		"main.gd": [
-			"7751f08635a51cf6d3cd4fdbc34c01cc3304be374e4562b080850f6c455a05ff",
-			178359
+			"bcdb186f907f3be64c7e10e5da6233f52c0d3b6809bd58bfbe1753edd6a59348",
+			178688
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -829,8 +829,8 @@
 			20
 		],
 		"paper.gd": [
-			"c5d15a035197ad664a25cfbc8d8d3e9d61f373e02b1be8f5ceedc7109a7b5392",
-			33610
+			"d737668fcd3267e917b37ee13896971e44cb1ad9b740b24375b9ba1a31f21ba2",
+			39667
 		],
 		"paper.gd.uid": [
 			"a5ec54adbd0a942fd10e961529fa548e8964804422fd07890f10f22537b8b458",
@@ -859,6 +859,14 @@
 		"placing.gd.uid": [
 			"282cf62af3455693a6ec6b05a981e6bbb2a99c883417b791943b12d52ea195a0",
 			20
+		],
+		"planner.gd": [
+			"09f3063f582b92c16c221b27d018c7de1f9b9e6131f988b21457ccdb15c8f22a",
+			48612
+		],
+		"planner.gd.uid": [
+			"fa62dafad63980504bac96b5d195eff224a1ffb2f3fc43974e4325f4e7fd2a3b",
+			19
 		],
 		"presence.gd": [
 			"6b39090713a7ce4b901ad383ac4f4abda17d719c76251314a3bf2872683d2a33",
@@ -889,8 +897,8 @@
 			20
 		],
 		"realm.gd": [
-			"8576cab208c6f19e6a4f876dadbf4965f814226966f2de0128f01a612bfd24f2",
-			111729
+			"7dff2addcbbea2c221881b28464082107559fee554c40582fc476e905a246311",
+			116052
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -929,8 +937,8 @@
 			20
 		],
 		"rooms.gd": [
-			"5118193f043239fd21ffce0ed4768625529784759fa4944844d37d073c6c9afc",
-			29642
+			"beafca508760fb7a9102f92515e341a2eaafedd29c5603c4af89d51205a02d50",
+			29428
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
@@ -1485,8 +1493,8 @@
 			20
 		],
 		"works.gd": [
-			"2eeffa246af105cbd583af625498bae8c0c8a5057af10bbad8f3c28a20f56d93",
-			27598
+			"600468c5b47562440a8aa175021c5f883fa7cf5a06ff6b9e46aabdc62d70b255",
+			28107
 		],
 		"works.gd.uid": [
 			"c5e901d4da52be576b03044c3b07d24d332a0a20196e3ea06a448d2fecbc3ad3",
@@ -1498,6 +1506,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Probe, pin or go in\nWhen you send a corps round a flank (Attack left, Attack right) you can now say how: Probe sends one battalion of light troops and some horse to look, report what stands there and come back. Pin sends about a third to hold the enemy there with fire. Go in sends nearly half, and they attack. Three new buttons on the corps bar, keys Ctrl 1, 2 and 3. Leave them alone and the general chooses by his temper: a bold one goes in, a steady one pins, a careful one probes first. He tells you which.\n\n# Feints\nA new order, Feint (Shift 1): the corps marches up as if to attack, halts out of musket range and shows itself, then goes back. Its general tells you whether the enemy moved men against it. The enemy can do the same to you, and nobody will tell you which of his attacks is real.\n\n# Stakes, gabions and a sign for cover\nTwo new field works to dig on the map before a battle. Stakes stand a few steps in front of your line and bring charging horses down. Gabions are a wall of earth-filled baskets that stops about half the musket balls. A regiment in cover shows a small green sign on its card, and its card tells you how much the cover is worth. Both can be tried on the test range.\n\n# 12-pounders cost more\nThe 12-pounder is now the dearest battery of every nation. There is no limit on how many you may have.\n\n# A crash is gone\nThe game could close by itself in a battle when a drummer beat the long roll after an order. The recording from NTW had a fault that the engine could not take. Found with the button check and cured.\n\n# Smaller things\nLimber on a firing battery works on the first click. If the crew has run from its guns, the message says so. The test range page shows all its setups.\nOn the test range the target sometimes stood far off to one side of where it should; it now stands where the test puts it.",
-	"version": "0.073"
+	"notes": "# A new campaign screen\nOne thin bar along the top in your nation's colours: who you are, your money, your men, your bread as one light (green fed, yellow low, red hungry), the spirit of the army, your marching pace, the weather, the date and the clock. Ten round buttons along the bottom, each with its key: Reports N, Army R, Supplies I, World M, Recruit T, Planner B, Diplomacy U, Officers O, Career K, Camp H. Armies near you stand on the map as flags with their general's face, his name and their strength: blue for yours and your friends, red for enemies, and \"about 5,000?\" when you only have reports of them.\n\n# The army planner\nPress B. Your whole army as a tree on one sheet: you on top, your generals below, their brigades and every regiment as a sign. Click or drag to move regiments and brigades, change commanders, say what each corps does in battle. There is no limit on the number of corps any more. You can keep an order of battle under a name and go back to it later.\n\n# The recruiting screen\nPress T. Every corps with pictures of its regiments. Pick a kind of regiment at the bottom and click a plus where you want one; nothing is paid until you press \"Order all\". Or let the screen suggest what is missing. New regiments join the brigade they were ordered for. Thin ranks are filled from the same screen.\n\n# Camp, and a clock that stops by itself\nPress H. Rest until morning, until the men are fresh, until something is reported, or to pay day. Dig in, send foragers, set up an outpost. You choose when the clock stops by itself: an enemy army close by, bread running low, an urgent report.\n\n# Smaller things\nStakes now look like what they are: stout pointed stakes planted at an angle towards the enemy.\nIn battle the keys 6 to 0 pick the sixth to tenth corps.",
+	"version": "0.074"
 }
