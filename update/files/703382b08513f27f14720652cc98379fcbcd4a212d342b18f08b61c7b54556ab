@@ -1,0 +1,3680 @@
+class_name Battalion
+extends Node3D
+# One regiment on the field: battalion, cavalry regiment or battery.
+# It thinks as a block, but every man has his own place, health and fate.
+# Local axes: +z is the front, the front rank stands on z = 0.
+
+var game: Battle
+var key := ""
+var d: Dictionary
+var side := 0                 # 0 = player
+var title := ""
+var officer := ""
+var num := 0
+
+# men
+var n0 := 0
+var men := 0
+var hp := PackedFloat32Array()
+var seeds := PackedFloat32Array()
+var mf := PackedInt32Array()     # file each man stands in, -1 = gone
+var mr := PackedInt32Array()     # rank
+var sx := PackedFloat32Array()   # his place
+var sz := PackedFloat32Array()
+var sy := PackedFloat32Array()
+var px := PackedFloat32Array()   # where he really is on the field
+var pz := PackedFloat32Array()
+var vx := PackedFloat32Array()   # how he is moving
+var vz := PackedFloat32Array()
+var fy := PackedFloat32Array()   # which way he faces
+var ph := PackedFloat32Array()   # how far through his stride
+var ac := PackedInt32Array()     # what he is doing: 0 marching, 1 aiming, 2 loading, 3 striking, 4 knocked down, 5 charging, 6 on guard, 7 hit and staggering
+var at := PackedFloat32Array()   # since when
+var foe := PackedInt32Array()    # the man he is fighting: unit << 12 | man, -1 = nobody
+var fx := PackedFloat32Array()   # and where that man is
+var fz := PackedFloat32Array()
+var nx := PackedFloat32Array()   # when he can strike, or fire, again
+var mo := PackedFloat32Array()   # what is left of a rider's rush, 0-1
+var buf := PackedFloat32Array()  # what the graphics card is told
+var lag := 0.0                   # how far behind their places the men are, on average
+var beat := 0.0                  # the step they march to
+var turn_rate := 0.0
+var was_yaw := 0.0
+var wait_dt := 0.0
+var kx := PackedFloat32Array()   # how hard the bodies around him are shoving him
+var kz := PackedFloat32Array()
+var jam := PackedFloat32Array()  # how many friends are in his way
+var give := PackedFloat32Array() # until when he gives ground, for a little over a second before it
+var queue_ := PackedFloat32Array()  # how fast the friend in front of him lets him go
+var slip := PackedFloat32Array() # which way round that friend there is room
+var behind := PackedFloat32Array() # 1: a comrade waits behind him to take his place
+var rest := PackedFloat32Array() # until when he has fallen back out of the front to draw breath
+var bout := PackedFloat32Array() # how many blows he has dealt since he came to the front
+var about := PackedFloat32Array() # riders at a square: from when he rides along its side
+var balk := PackedFloat32Array()  # above 0: so many metres before the bayonets his horse refuses. Below 0: it has, and until then he stays away from them
+var kt := PackedFloat32Array()   # since when he kneels, -1 = standing
+var ln := PackedFloat32Array()   # how he leans: forward as he starts, back as he pulls up
+var sway := 0.0                  # runs only while they march: a halted man does not drift about
+var slack_was := 0.0
+var slack := 0.0                 # 0 dressed ranks, 1 the loose crowd a regiment is on the move
+var gape := PackedFloat32Array() # until when he looks at the gap in front of him before he steps up
+var tight := false               # pressed against another unit
+var q0 := 0
+var bx0 := 0.0                   # the ground the men really cover
+var bx1 := 0.0
+var bz0 := 0.0
+var bz1 := 0.0
+var spread := 0.0                # a charge opens out: 0 dressed ranks, 1 a loose pack
+var ring: Battalion = null       # the square these riders are circling
+var ring_end := 0.0
+var ring_since := 0.0
+var shun := -99.0                 # until then they ride round that square on their way out, not through it
+var ring_at := Vector2.ZERO      # its middle, its front and half its side, for the threads
+var ring_yaw := 0.0
+var ring_half := 0.0
+var heading := 0.0               # the way the unit as a whole is moving; its front may still look elsewhere
+var flip := 1.0                  # -1: the first gun of the battery stands on the right
+var touch := {}                  # enemy regiments our men have reached, and when
+var alert := false               # muskets up before them, ready to fire
+var alert_at := 0.0
+var fun_x := 0.0                 # a charge narrows down to the width of what it rides at
+var fun_z := 0.0
+var fun_k := 1.0
+var sa := PackedInt32Array()     # what every man is seen doing, what he did before, and since when
+var pa := PackedInt32Array()
+var ct := PackedFloat32Array()
+var kn := PackedFloat32Array()   # which way he was knocked: 1 back, 2 forward, 3 and 4 aside
+var ripple := false              # six platoons, one after the other
+var platoon := 0
+var platoon_at := 0.0
+var foe_near := false
+var masked := false              # friends stand in front of its muskets
+var shot_kind := ""              # guns: "" as the officer sees fit, "round", "can"
+var barrages := 3
+var barrage_end := -1.0
+var careless := false            # this officer will let his guns fire past his own men
+var via: Array = []              # places to pass on the way, round friends who stand there (abreast.gd)
+var in_way: Battalion = null     # the friend who stands in his path just now
+var held_at := -99.0             # since when he has been waiting behind friends
+var free_at := -99.0             # when his path was last clear
+var turned_at := -99.0           # when he last chose a way round
+var apart := false               # he stands still until the other one is out of his ranks
+var tries := 0                   # how often he already went round somebody on the way to this place
+var tried_for := Vector2.INF
+var slip_until := -99.0          # he has waited long enough and squeezes through
+var order_no := 0                # which order of the player this was: those who march together do not make way for each other
+var dress_at := -99.0            # when the last melee ended
+var shade: Array = []            # friends near the line of fire
+var shut_at := -1.0              # since when most of his muskets have had friends before them, -1: they are free
+
+func dressing() -> bool: # out of a melee: first the ranks, then everything else
+	return game.now < dress_at + Data.LINE.dress and state == "ready" and order == "none" and fighting.is_empty() and (lag > 0.9 or busy_forming())
+var ran := -99.0
+var gx := PackedFloat32Array()   # guns and their teams of horses
+var gz := PackedFloat32Array()
+var gy := PackedFloat32Array()
+var tx := PackedFloat32Array()
+var tz := PackedFloat32Array()
+var ty := PackedFloat32Array()
+var tv := PackedFloat32Array()
+var tp := PackedFloat32Array()
+var by_hand := false             # the crew is pushing the guns, no horses
+var pushing := false             # some gun is being shoved or turned right now
+var towed := false               # some gun hangs on its horses
+# every gun for itself
+var g_tow := PackedInt32Array()      # 1: on its horses
+var g_hitch := PackedFloat32Array()  # when it was last hitched up or let down
+var g_set := PackedFloat32Array()    # when it came to rest
+var g_push := PackedInt32Array()     # its crew is shoving it right now
+var g_lay := PackedFloat32Array()    # which way it wants to point, INF: with the battery
+var g_foe := []                      # whom it fires at
+var g_look := PackedFloat32Array()   # when it looks for a target again
+var g_dead := PackedInt32Array()     # 1: spiked by the enemy, 2: smashed by a ball
+var g_spike := PackedFloat32Array()  # how long the enemy has been at work on it
+var g_team := PackedInt32Array()     # its four horses: 1 alive
+# what the other side sees of them, see fog.gd
+var seen := true
+var seen_at := -99.0
+var seen_spot := Vector2.ZERO
+var watcher: Battalion = null        # who saw them last
+var all_box := Rect2()               # the ground guns and horses cover
+var left := false                    # the crew has run and left its guns standing
+var left_at := -99.0
+var gun_d := {}                       # what they are like with their guns
+var safe := false                    # the crew lies between the bayonets of a square
+var gun_line := Vector2.ZERO         # where the guns stand meanwhile
+var gun_yaw := 0.0
+var risk_at := -99.0                 # when an enemy was last near them
+var brave_until := -99.0             # they have made up their minds to stay
+var evened := 0.0
+var at_guns := -99.0                 # when this regiment was last busy with guns it has taken
+var grid := PackedInt32Array()   # man at [file * ranks + rank]
+var cnt := PackedInt32Array()    # men left in each file
+var files := 1
+var ranks := 3
+var form := "line"               # line, column, square, loose, mob, guns
+var width := 60.0                # frontage wanted, metres
+var hx := 30.0                   # half frontage
+var z0 := -3.0                   # back and front of the ground it covers
+var z1 := 0.0
+var formed_at := 0.0             # when the last man reaches his place
+var mid := Vector2.ZERO          # the middle of where the men really are
+var far_off := 0.0               # how far the last men still have to walk
+var laid_out := 0                # men when last arranged
+
+# orders
+var order := "none"              # none, move, attack
+var target: Battalion = null
+var aiming_at: Battalion = null  # whom its muskets are firing at
+var goal := Vector2.ZERO
+var goal_yaw := 0.0
+var goal_width := 0.0
+var goal_form := ""
+var charge := false
+var running := false
+var by_volley := false
+var hold_fire := false
+var dummy := false               # a practice target: stands still and takes it
+var initiative := true           # its officer may form square and turn to face danger by himself
+var after := []                  # queued orders
+
+# state
+var state := "ready"             # ready, rout, gone
+var speed := 0.0
+var fighting: Array = []
+var fight_since := 0.0
+var hit_done := {}               # who we have already crashed into on this charge
+var away_until := -1.0           # breaking off: backs turned until then
+var told_at := -99.0             # when the player or general last gave an order
+var drive := 0.0                 # metres of momentum left inside the enemy
+var flung := 0                   # how many of them this charge has hurled over their own ranks
+var woken := -99.0                # when the last order came: each man needs a moment to take it in
+var recoil := 0.0                # falling back from a square
+var mor := 9.0
+var why := []
+var tired := 0.0
+var loaded := 1.0
+var volleys := 0
+var aim := 0.0
+var aiming := 0.0
+var shots_due := 0.0
+var ammo := 0
+var pouch := 0                       # and how many a full pouch or limber holds
+var kills := 0
+var taken := 0                   # prisoners it took
+var captured := 0                # men it lost as prisoners
+var lost_log: Array = []         # [time, men]
+var last := {"small": -99.0, "gun": -99.0, "flank": -99.0, "rear": -99.0, "crash": -99.0, "panic": -99.0, "cav": -99.0, "cheer": -99.0, "inspired": -999.0, "steadied": -999.0}
+var routs := 0
+var rout_at := 0.0
+var fled := 0
+var gun_load := PackedFloat32Array()
+var gun_shots := PackedInt32Array() # rounds left for each gun
+var rounds_fired := 0
+var gun_kick := PackedFloat32Array()
+var gun_busy := PackedFloat32Array() # when its crew last did something about loading it
+var gun_rate := PackedFloat32Array() # and how much of the loading a second brings
+var gun_rec := PackedFloat32Array()  # how far it has jumped back
+var wheels := PackedFloat32Array()   # how far its two wheels have turned
+var lift := PackedFloat32Array()     # how high the trail hangs
+var was_at := PackedFloat32Array()   # where it stood a moment ago: x, z, facing
+var st := Vector3.ZERO               # where a gunner belongs just now, and what he does there
+var st_do := 0
+var settled := 0.0
+var double := false              # men run to their places
+var square_seen := -99.0
+var picked := false              # selected: every man stands on a blue mark
+var melee := false               # cold steel only
+var always_run := false
+var unsettled := false           # men are still walking to new places, so the block is not yet where its frame is
+var body_yaw := 0.0
+var own_idea := false            # the officer formed this square himself
+var caught := -99.0               # when cavalry burst into a half-formed square
+var think_t := 0.0
+var ai_t := 0.0
+var home := Vector2.ZERO
+var role := ""
+
+# drawing
+var men_mm: Array[MultiMesh] = [] # close by, middle distance, far off
+var gun_mm: MultiMesh
+var team_mm: MultiMesh
+var men_mi: Array[MultiMeshInstance3D] = []
+var mat: ShaderMaterial
+var gun_mat: ShaderMaterial
+var flag: MeshInstance3D
+var band := []                       # the men with flag, drums and fife: their own figures
+var band_at := -1.0
+var shown := {}
+
+var brigade := -1                    # which of the player's brigades it belongs to
+var door := -1                       # which opening of a town wall it uses, -1: its ladders
+var lads := PackedFloat32Array()     # where its ladders stand
+var posts := {}                      # men who serve a cannon on the wall: man -> [x, z, front]
+var gun_aim := {}                    # guns: the cannon on the wall they want to silence
+var wall_aim := INF                  # guns: the spot of the wall they batter
+var ally := false                   # fights on the player's side under its own general
+var corps := -1                      # which of his corps
+var slot := Vector2.ZERO            # its place in that corps
+var led := false                    # its brigadier gives the orders
+var roster := {}                    # the campaign's record of this regiment, if there is one
+
+func setup(g, k: String, s: int, pos: Vector2, yaw: float) -> void:
+	game = g
+	key = k
+	d = Data.T[k] if roster.is_empty() else Realm.numbers(roster) # a regiment from the campaign brings its own experience
+	tired = maxf(0.0, roster.get("worn", 0.0) - 0.2) / 0.8 * Data.VERY_TIRED # and the march in its legs
+	side = s
+	men = d.men if not roster.is_empty() or not Nations.fills(d) else roundi(d.men * g.full[s])
+	n0 = men
+	laid_out = men
+	mor = resolve() + 9.0 # they arrive in good heart; the first seconds on the field settle the rest
+	ammo = d.get("ammo", 0)
+	pouch = Data.T[key].get("ammo", 0)
+	position = Vector3(pos.x, 0, pos.y)
+	rotation.y = yaw
+	goal = pos
+	goal_yaw = yaw
+	home = pos
+	for a in [hp, seeds, sx, sz, sy, px, pz, vx, vz, fy, ph, at, fx, fz, nx, mo, kx, kz, jam, queue_, slip, behind, rest, bout, about, give, kt, ln]:
+		a.resize(n0)
+	mf.resize(n0)
+	mr.resize(n0)
+	ac.resize(n0)
+	foe.resize(n0)
+	foe.fill(-1)
+	buf.resize(n0 * 16)
+	kt.fill(-1.0)
+	gape.resize(n0)
+	gape.fill(-1.0)
+	careless = randf() > 0.85 + 0.15 * d.disc # few of them ("never through them", his word on oblique fire, 31 Dec 2026)
+	for a in [sa, pa, ct, kn]: a.resize(n0)
+	ct.fill(-99.0)
+	heading = yaw
+	was_yaw = yaw
+	for i in n0:
+		hp[i] = randf_range(0.8, 1.2) + d.def * 0.035
+		seeds[i] = floorf(randf() * 4095.0) / 4096.0
+	if d.k == "art":
+		for a in [gx, gz, gy, tx, tz, ty, tv, tp, g_tow, g_hitch, g_set, g_push, g_lay, g_look, g_dead, g_spike]: a.resize(d.guns)
+		g_team.resize(d.guns * 4)
+		g_team.fill(1)
+		g_foe.resize(d.guns)
+	form = default_form()
+	if d.k == "art":
+		gun_shots.resize(d.guns)
+		gun_shots.fill(ammo)
+		gun_load.resize(d.guns)
+		gun_kick.resize(d.guns)
+		for a in [gun_busy, gun_rate, gun_rec, lift]: a.resize(d.guns)
+		gun_busy.fill(-99.0)
+		gun_rate.fill(1.0 / d.load)
+		wheels.resize(d.guns * 2)
+		was_at.resize(d.guns * 3)
+		for i in d.guns:
+			gun_load[i] = randf_range(0.7, 1.0)
+			gun_kick[i] = -99.0
+	width = natural_width(form)
+	make_view()
+	arrange(form, width, yaw, true)
+
+func default_form() -> String:
+	if d.get("light", false): return "loose"
+	return {"inf": "two", "cav": "block", "art": "guns"}[d.k]
+
+func by_form(k: String, base: float) -> float: # what the formation adds, or multiplies
+	if not Data.FORM.has(form) or d.k != "inf" and form not in ["wedge", "diamond"]: return base
+	return Data.FORM[form].get(k, base)
+
+func ridden() -> bool: # are horsemen in among them?
+	for e in fighting: if e.is_cav() and e.state == "ready" and e.ring != self: return true
+	return false
+
+func peppered() -> bool: # infantry shoots at us
+	if game.now - last.small > 7.0: return false
+	for e in foes(): if e.side != side and e.alive() and e.d.k == "inf" and gap_to(e) < e.reach() * 1.15: return true
+	return false
+
+func square_served() -> bool: # the horsemen are gone, or muskets do more harm than they would
+	return form == "square" and round_ == 0.0 and fighting.is_empty() and not busy_forming() and game.now - square_seen > (3.0 if peppered() else 9.0)
+
+func firm() -> bool: # a square that will stand
+	return square() and mor > 0.0
+
+func fwd() -> Vector2:
+	return Vector2(sin(rotation.y), cos(rotation.y))
+
+func pos2() -> Vector2:
+	return Vector2(position.x, position.z)
+
+func centre() -> Vector2:
+	if unsettled: return mid
+	return pos2() + fwd() * (z0 + z1) * 0.5
+
+func along() -> Vector2: # the way it is going
+	return Vector2(sin(heading), cos(heading)) if order != "none" else fwd()
+
+func to_field(x: float, z: float) -> Vector2:
+	var s := sin(rotation.y)
+	var c := cos(rotation.y)
+	return Vector2(position.x + x * c + z * s, position.z - x * s + z * c)
+
+func to_unit(p: Vector2) -> Vector2:
+	var s := sin(rotation.y)
+	var c := cos(rotation.y)
+	var q := p - pos2()
+	return Vector2(q.x * c - q.y * s, q.x * s + q.y * c)
+
+func body_pos() -> Vector2:
+	return mid - Vector2(sin(body_yaw), cos(body_yaw)) * (z0 + z1) * 0.5 if unsettled else pos2()
+
+func body_field(x: float, z: float) -> Vector2:
+	if not unsettled: return to_field(x, z)
+	var s := sin(body_yaw)
+	var c := cos(body_yaw)
+	var p := body_pos()
+	return Vector2(p.x + x * c + z * s, p.y - x * s + z * c)
+
+func body_unit(p: Vector2) -> Vector2:
+	if not unsettled: return to_unit(p)
+	var s := sin(body_yaw)
+	var c := cos(body_yaw)
+	var q := p - body_pos()
+	return Vector2(q.x * c - q.y * s, q.x * s + q.y * c)
+
+func breaking() -> bool: # pulling out of a fight with their backs to the enemy
+	return game.now < away_until
+
+func break_off(far := 60.0) -> void: # turn about and run for it
+	if state != "ready" or fighting.is_empty() or form == "square" or breaking(): return
+	var from := Vector2.ZERO
+	for e in fighting: from += e.centre()
+	var way := (centre() - from / fighting.size()).normalized()
+	if way == Vector2.ZERO: way = -fwd()
+	var home_ := Vector2(0, -1.0 if side == 0 else 1.0)
+	way = (way + home_ * 0.35).normalized()
+	go(men_mid() + way * far, atan2(-way.x, -way.y), 0.0, true)
+
+func track_body(dt: float) -> void:
+	if breaking() and state == "ready" and not battery():
+		unsettled = true
+		body_yaw = rotation.y
+		return
+	unsettled = state == "ready" and not battery() and lag > 1.2 and ring == null and drive <= 0.0 and spread <= 0.6 and fighting.is_empty()
+	if not unsettled:
+		body_yaw = rotation.y
+		return
+	var off := angle_difference(body_yaw, rotation.y)
+	if absf(off) > PI * 0.5: # they have faced about
+		body_yaw = wrapf(body_yaw + PI, -PI, PI)
+		off = angle_difference(body_yaw, rotation.y)
+	body_yaw = wrapf(body_yaw + off * minf(1.0, dt / maxf(dt, formed_at - game.now)), -PI, PI)
+
+func reach() -> float: # how far its muskets carry
+	return d.get("reach", 90.0)
+
+func climb(to: Vector2) -> float: # metres up for every metre forward; below zero is downhill
+	var c := centre()
+	return clampf((Land.h(to.x, to.y) - Land.h(c.x, c.y)) / maxf(10.0, c.distance_to(to)), -0.4, 0.4)
+
+static func hill_fire(up: float) -> float: # shooting uphill is harder, downhill easier
+	return clampf(1.0 - 2.4 * up, 0.55, 1.4)
+
+func now_shot() -> String: # round shot is the rule, canister once they come close
+	if shot_kind == "can": return "can"
+	for e in game.units:
+		if e.side != side and e.alive() and gap_to(e) < d.can: return "can"
+	return "round"
+
+func alive() -> bool:
+	return state == "ready" and men > 0
+
+func is_cav() -> bool:
+	return d.k == "cav"
+
+func square() -> bool:
+	return form == "square" and game.now > formed_at - 0.5 and game.now > caught + 14.0 # with men still running to their places it is no square
+
+func busy_forming() -> bool:
+	return game.now < formed_at
+
+func tiredness() -> float: # 0 fresh, 1 exhausted
+	if tired < Data.ACTIVE: return 0.0 # the mod's own steps: active, winded, tired, very tired, exhausted
+	if tired < Data.WINDED: return remap(tired, Data.ACTIVE, Data.WINDED, 0.0, 0.2)
+	if tired < Data.TIRED: return remap(tired, Data.WINDED, Data.TIRED, 0.2, 0.45)
+	if tired < Data.VERY_TIRED: return remap(tired, Data.TIRED, Data.VERY_TIRED, 0.45, 0.7)
+	return minf(1.0, remap(tired, Data.VERY_TIRED, Data.EXHAUSTED, 0.7, 1.0))
+
+# ---------- places in the ranks ----------
+
+func gap(f: String) -> float:
+	match f:
+		"loose": return 2.1
+		"mob": return 2.2
+		"guns": return 13.0
+	return 1.35 if is_cav() else 0.62
+
+func depth(f: String) -> float:
+	match f:
+		"loose": return 3.6
+		"mob": return 2.2
+	return 3.3 if is_cav() else 0.95
+
+func natural_width(f: String) -> float:
+	match f:
+		"two": return ceilf(men / (7.0 if d.has("thick") else 6.0)) * gap(f)
+		"block": return ceilf(men / 4.0) * gap(f)
+		"attack": return ceilf(men / 9.0) * gap(f)
+		"line": return ceilf(men / (2.0 if is_cav() else 3.0)) * gap(f)
+		"loose": return ceilf(men / 4.0) * gap(f) # two pairs one behind the other (his word of 31 Dec 2026: they stood far too wide)
+		"march": return (6 if is_cav() else 12) * gap(f)
+		"wedge": return ceilf(men / 4.0) * gap(f)
+		"diamond": return 2.0 * ceilf(sqrt(men)) * 1.45
+		"guns": return d.guns * gap(f)
+	return 30.0
+
+func grid_for(f: String, w: float) -> Vector2i:
+	var g := gap(f)
+	match f:
+		"square":
+			var n := maxi(8, ceili(men / 3.0 / 4.0) * 4)
+			return Vector2i(n, 3)
+		"mob":
+			var q := maxi(2, ceili(sqrt(men * 1.6)))
+			return Vector2i(q, ceili(float(men) / q))
+		"guns":
+			return Vector2i(d.guns, ceili(float(n0) / d.guns))
+		"diamond":
+			var q := maxi(2, ceili(sqrt(float(men))))
+			return Vector2i(q, q)
+		"wedge":
+			var c := maxi(5, ceili(men / 4.0)) | 1
+			return Vector2i(c, ceili(float(men) / c))
+		"march", "attack":
+			var c := mini(maxi(4, roundi(natural_width(f) / g)), maxi(1, ceili(men / 4.0)))
+			return Vector2i(c, ceili(float(men) / c))
+	var least := 2 if (is_cav() or f == "loose") else 2
+	var c := clampi(roundi(w / g), maxi(6, ceili(men / 9.0)), maxi(6, ceili(float(men) / least)))
+	if f == "two": c = clampi(roundi(w / g), maxi(5, ceili(men / 12.0)), maxi(5, ceili(men / 4.0)))
+	return Vector2i(c, ceili(float(men) / c))
+
+func place(f: int, r: int) -> Vector3: # x, z, yaw
+	match form:
+		"square":
+			var per := files / 4
+			var q := f / per
+			var h := square_half()
+			var x := (f % per - per * 0.5 + 0.5) * 0.62
+			var z := h - r * 0.95
+			if round_ > 0.0: x *= (round_ - 1.6) / maxf(1.0, per * 0.31)
+			var a := q * PI * 0.5
+			return Vector3(x * cos(a) + z * sin(a), -x * sin(a) + z * cos(a), a)
+		"mob":
+			var k := float((f * 73 + r * 151) % 97) / 97.0
+			return Vector3((f - files * 0.5 + 0.5) * 2.2 + (k - 0.5) * 2.2, -r * 2.2 + (fposmod(k * 7.0, 1.0) - 0.5) * 2.2, 0)
+		"guns":
+			var crew := [Vector3(-0.95, -0.35, 0.25), Vector3(0.95, -0.35, -0.25), Vector3(-1.05, 1.15, PI * 0.5), Vector3(1.05, 1.15, -PI * 0.5), Vector3(0.35, -2.6, 0), Vector3(-0.6, -3.4, 0), Vector3(1.4, -4.2, 0)]
+			var c: Vector3 = crew[r] if r < 7 else helper(r)
+			return Vector3((f - files * 0.5 + 0.5) * 13.0 + c.x, c.y, c.z)
+		"loose":
+			var k := float((f * 41 + r * 17) % 23) / 23.0
+			return Vector3((f - files * 0.5 + 0.5 + (0.5 if r % 2 else 0.0)) * 2.1 + (k - 0.5) * 0.9, -r * 3.6 + (k - 0.5) * 1.4, (k - 0.5) * 0.4)
+		"diamond": return Vector3((f - r) * 1.45, -(f + r) * 1.75, 0)
+		"wedge": return Vector3((f - files * 0.5 + 0.5) * gap(form), -r * depth(form) - absf(f - files * 0.5 + 0.5) * 1.0, 0)
+	var back := r * depth(form)
+	if form == "two" and r >= (ranks + 1) / 2: back += 4.5
+	elif form == "attack": back += (r / 3) * 3.0
+	var x := (f - files * 0.5 + 0.5) * gap(form)
+	if ripple and form == "line": x += (f * 6 / files - 2.5) * COMPANY # six companies with a little room between them
+	return Vector3(x, -back + ((hx * 0.5 - absf(x)) * bend if bend > 0.0 else 0.0), 0)
+
+const COMPANY := 1.5                 # metres between the companies in ripple fire
+
+static func helper(r: int) -> Vector3: # those who bring up the rounds and stand ready to take a place at the gun
+	return Vector3([-2.5, 2.4, -1.0, 1.2, -3.1, 3.2][(r - 7) % 6], [-3.0, -3.7, -5.0, -5.4, -4.9, -5.6][(r - 7) % 6] - ((r - 7) / 6) * 1.7, [0.1, -0.1, 0.05, 0.0, 0.2, -0.15][(r - 7) % 6])
+
+func layout(f: String, w: float) -> PackedVector3Array: # where each man would stand in another formation
+	var was := [form, files, ranks]
+	var o := PackedVector3Array()
+	form = f
+	var g := grid_for(f, w)
+	files = g.x
+	ranks = g.y
+	for r in ranks:
+		var n := mini(files, men - r * files)
+		for q in n: o.append(place(q if n == files else clampi(int((q + 0.5) * files / float(n)), 0, files - 1), r))
+	form = was[0]
+	files = was[1]
+	ranks = was[2]
+	return o
+
+var fix_at := -99.0                  # when they were told to fix bayonets
+var cb := PackedFloat32Array()       # when each rider last fired his carbine
+var cartridges := 4.0                # what a rider carries for it
+
+func set_melee(on: bool) -> void:
+	if d.k != "inf": return
+	if on and not melee and speed < 0.1 and fighting.is_empty() and not alert: fix_at = game.now
+	melee = on
+	if order == "attack":
+		charge = on
+		hit_done.clear()
+
+func square_half() -> float:
+	if round_ > 0.0: return round_
+	return files / 4 * 0.62 * 0.5 + 1.0
+
+func measure() -> void:
+	match form:
+		"square":
+			hx = square_half()
+			z0 = -hx
+			z1 = hx
+		"guns":
+			hx = files * 6.5
+			z0 = -4.5
+			z1 = 2.0
+		_:
+			hx = files * gap(form) * 0.5 + (2.5 * COMPANY if ripple and form == "line" else 0.0)
+			z0 = place(0, ranks - 1).y - 0.6
+			z1 = 0.6
+
+func man_now(i: int) -> Vector2: # where he is this moment, in the unit's own axes
+	return to_unit(Vector2(px[i], pz[i]))
+
+const DRILL := ["two", "line", "march", "attack", "loose", "block", "wedge", "diamond"]
+
+func men_mid() -> Vector2:
+	var q := Vector2.ZERO
+	var n := 0
+	for i in n0:
+		if mf[i] < 0: continue
+		q += Vector2(px[i], pz[i])
+		n += 1
+	return q / n if n > 0 else pos2()
+
+# Do the men still stand among their own neighbours? Fits the grid of files and ranks to where they
+# really are. Returns 0 if they are scattered, 1 if in order, -1 if in order but facing about
+func in_order(yaw: float) -> int:
+	var c := cos(yaw)
+	var s := sin(yaw)
+	var m := men_mid()
+	var uu := 0.0
+	var vv := 0.0
+	var um := 0.0
+	var vm := 0.0
+	for i in n0:
+		if mf[i] >= 0:
+			um += mf[i]
+			vm += mr[i]
+	um /= men
+	vm /= men
+	var au := Vector2.ZERO
+	var av := Vector2.ZERO
+	for i in n0:
+		if mf[i] < 0: continue
+		var p := Vector2(px[i], pz[i]) - m
+		var u := mf[i] - um
+		var v := mr[i] - vm
+		uu += u * u
+		vv += v * v
+		au += p * u
+		av += p * v
+	au /= maxf(uu, 0.01)
+	av /= maxf(vv, 0.01)
+	var off := 0.0
+	for i in n0:
+		if mf[i] < 0: continue
+		off += (Vector2(px[i], pz[i]) - m - au * (mf[i] - um) - av * (mr[i] - vm)).length()
+	if off / men > (6.5 if is_cav() else 4.0): return 0
+	# along the new front, are his files still in the same order from left to right?
+	var side_by := (au.x * c - au.y * s) * uu * gap(form) - (av.x * s + av.y * c) * vv * depth(form)
+	return 1 if side_by >= 0.0 else -1
+
+# Put every man in a new place. He turns on his own feet and walks straight to it.
+# recentre: the new formation stands where the men are; lead: that many metres further forward
+func arrange(f: String, w: float, yaw: float, at_once := false, pace := 0.0, recentre := true, lead := 0.0) -> void:
+	if men <= 0: return
+	var ids := PackedInt64Array()
+	yaw = wrapf(yaw, -PI, PI)
+	var sorted := 0
+	if not at_once and d.k != "art" and form in DRILL and f in DRILL: sorted = in_order(yaw)
+	var files_was := files
+	var ranks_was := ranks
+	form = f
+	width = w
+	rotation.y = yaw
+	var g := grid_for(f, w)
+	files = g.x
+	ranks = g.y
+	measure()
+	if recentre and not at_once and not battery() and not dummy: # a practice target keeps its post, even when only a few are left at one end
+		var m := men_mid() - fwd() * ((z0 + z1) * 0.5 - lead)
+		position = Vector3(m.x, 0, m.y)
+	var lx := PackedFloat32Array()
+	var lz := PackedFloat32Array()
+	lx.resize(n0)
+	lz.resize(n0)
+	for i in n0:
+		if mf[i] < 0: continue
+		var p := man_now(i)
+		lx[i] = p.x
+		lz[i] = p.y
+	var stacked := false # filled file by file
+	var kx := lx
+	var kz := lz
+	if sorted != 0:
+		kx = lx.duplicate()
+		kz = lz.duplicate()
+		var about := sorted < 0
+		var deeper := ranks >= ranks_was * 2
+		var wider := ranks_was >= ranks * 2
+		stacked = ranks != ranks_was and not deeper and not wider
+		var blocks := ceili(float(ranks) / ranks_was) if deeper else ceili(float(ranks_was) / ranks) if wider else 1
+		var turn_in := [] # companies from the centre outwards: which place in the line is which in the column
+		for b in blocks: turn_in.append(b)
+		turn_in.sort_custom(func(a_, b_): return absf(a_ - (blocks - 1) * 0.5) + a_ * 0.01 < absf(b_ - (blocks - 1) * 0.5) + b_ * 0.01)
+		for i in n0:
+			if mf[i] < 0: continue
+			var a_file := files_was - 1 - mf[i] if about else mf[i]
+			var a_rank := ranks_was - 1 - mr[i] if about else mr[i]
+			if deeper:
+				var spot := clampi(a_file * blocks / files_was, 0, blocks - 1)
+				a_rank += turn_in.find(spot) * ranks_was
+			elif wider:
+				a_file += int(turn_in[mini(a_rank / ranks, blocks - 1)]) * files_was
+				a_rank = a_rank % ranks
+			kx[i] = a_file
+			kz[i] = -a_rank
+	grid.resize(files * ranks)
+	grid.fill(-1)
+	cnt.resize(files)
+	cnt.fill(0)
+	laid_out = men
+	# sort men: by rank then along the front, or round the square
+	if f == "square":
+		for i in n0:
+			if mf[i] >= 0: ids.append((int((atan2(lx[i], lz[i]) + PI * 0.25 + (TAU if atan2(lx[i], lz[i]) < -PI * 0.25 else 0.0)) * 100000.0) << 16) | i)
+	else:
+		for i in n0:
+			if mf[i] >= 0: ids.append(((int((4000.0 + kx[i]) * 100.0) * 1000 - int(kz[i]) if stacked else int((4000.0 - kz[i]) * 100.0)) << 16) | i)
+	ids.sort()
+	var order_ := PackedInt32Array()
+	if f == "square" or at_once or stacked:
+		for q in ids: order_.append(q & 0xffff)
+	else:
+		var a := 0
+		while a < ids.size(): # one rank at a time, left to right
+			var row := PackedInt64Array()
+			for q in range(a, mini(a + files, ids.size())):
+				var i := ids[q] & 0xffff
+				row.append((int((4000.0 + kx[i]) * 100.0) << 16) | i)
+			row.sort()
+			for q in row: order_.append(q & 0xffff)
+			a += files
+	var longest := 0.0
+	var extra := files * ranks - men
+	for q in order_.size():
+		var file := 0
+		var rank := 0
+		if f == "square":
+			file = mini(files - 1, q * files / men)
+			rank = cnt[file]
+			if rank >= ranks:
+				file = cnt.find(ranks - 1) if cnt.find(ranks - 1) >= 0 else cnt.find(0)
+				rank = cnt[file]
+		elif stacked:
+			file = mini(files - 1, q / ranks)
+			rank = q % ranks
+			while cnt[file] != rank: file = (file + 1) % files
+		else:
+			rank = q / files
+			file = q % files
+			if rank == ranks - 1: file = clampi(int((q % files + 0.5) * files / float(maxi(1, files - extra))), 0, files - 1)
+			while cnt[file] != rank: file = (file + 1) % files
+		grid[file * ranks + rank] = order_[q]
+		cnt[file] += 1
+		var i := order_[q]
+		mf[i] = file
+		mr[i] = rank
+		var p := place(file, rank)
+		sx[i] = p.x
+		sz[i] = p.y
+		sy[i] = p.z
+		if at_once:
+			var w_ := to_field(p.x, p.y)
+			px[i] = w_.x
+			pz[i] = w_.y
+			fy[i] = wrapf(rotation.y + p.z, -PI, PI)
+		else: longest = maxf(longest, Vector2(lx[i] - p.x, lz[i] - p.y).length_squared())
+		foe[i] = -1
+	double = pace > 0.0 or f == "square" or is_cav()
+	far_off = sqrt(longest)
+	if not at_once and fighting.is_empty(): woken = game.now
+	formed_at = game.now + (0.0 if at_once else far_off / quick() + 0.9)
+	if at_once:
+		was_yaw = rotation.y
+		if d.k == "art": place_guns()
+
+func quick() -> float: # how fast a man hurries to his place
+	if is_cav(): return d.run * 0.85
+	return d.run * 1.35 if double else d.run * 1.15 if far_off > 9.0 else maxf(d.walk * 1.75, 2.3)
+
+func tidy() -> void: # close the gaps the fallen have left
+	if form == "mob" or d.k == "art" or busy_forming(): return
+	arrange(form, minf(width, natural_width(form)), rotation.y, false, 0.0, false)
+
+func reform(f: String) -> void:
+	own_idea = false
+	if f == form and not busy_forming(): return
+	if d.k == "art" or state != "ready": return
+	if f in ["square", "attack", "two"] and is_cav(): return
+	if f in ["wedge", "diamond", "block"] and not is_cav(): return
+	if f == "loose" and not d.get("light", false): return
+	if f != "square" and form == "square" and not fighting.is_empty(): return
+	if f == "square" and ridden():
+		if side == 0: game.say("Too late for a square: the horsemen are among %s" % title, false)
+		return
+	if f == "square":
+		order = "none"
+		target = null
+		speed = 0
+		square_seen = game.now
+	if f != "line": ripple = false
+	arrange(f, natural_width(f), rotation.y)
+	aim = 0
+
+func keeps_ranks() -> bool: # infantry of the line, grenadiers and militia: not skirmishers, not brigands
+	return d.k == "inf" and not d.get("light", false) and not d.get("small", false) and not key.begins_with("xx_")
+
+func set_ripple(on: bool) -> void: # in line: company after company, or all three ranks together. Never both
+	if d.k != "inf" or state != "ready" or on == ripple and form == "line": return
+	ripple = on
+	if on: by_volley = false
+	platoon = 0
+	if form == "line": arrange("line", natural_width("line"), rotation.y)
+	else: reform("line")
+
+func face(yaw: float) -> void:
+	if form == "square": return
+	if absf(angle_difference(rotation.y, yaw)) > 0.05: arrange(form, width, yaw)
+
+# ---------- orders ----------
+
+func his() -> bool: # the player gives this battery its orders himself: nobody else moves it, and it is limbered only when he says so (his word, 31 Dec 2026)
+	return d.k == "art" and side == 0 and not ally and not dummy and not 0 in game.ai_sides and (not led or posted)
+
+func limber() -> void: # hitch up, or drop trail, without going anywhere
+	if not battery() or state != "ready": return
+	if order == "move": halt()
+	by_hand = false
+	if towed or wants_tow:
+		wants_tow = false
+		g_lay.fill(INF)
+		settled = game.now
+	else:
+		hitch_up()
+		wants_tow = true
+
+var wants_tow := false
+
+func barrage() -> void: # every gun as fast as it can be served, for a short while
+	if not battery() or barrages <= 0 or game.now < barrage_end: return
+	barrages -= 1
+	barrage_end = game.now + 22.0
+	tired += 800.0
+
+var passing: Battalion                # friends who go through us, or we through them: nobody pushes, see relief.gd
+var quarry: Suite                    # the enemy general they are riding for
+
+func chase(s: Suite) -> void: # after him, wherever he goes
+	var to := s.at() + Vector2(s.vx[0], s.vz[0]) * 1.5
+	var way := to - centre()
+	if quarry != s or order != "move" or goal.distance_to(to) > 6.0: go(to + way.normalized() * 4.0, atan2(way.x, way.y), 0.0, true)
+	quarry = s
+
+func clear_orders() -> void:
+	quarry = null
+	via.clear()
+	in_way = null
+	gun_aim = {}
+	wall_aim = INF
+	if ring != null: leave_ring()
+	order = "none"
+	target = null
+	charge = false
+	hit_done.clear()
+	after.clear()
+
+func go(p: Vector2, yaw: float, w := 0.0, run := false) -> void:
+	if p.distance_to(tried_for) > 40.0:
+		tried_for = p
+		tries = 0
+	if state != "ready": return
+	var stuck := not fighting.is_empty() and form != "square" and ring == null
+	woken = game.now
+	clear_orders()
+	if stuck: # no fight lets you go for free
+		away_until = game.now + (7.0 if is_cav() else 10.0)
+		drive = 0.0
+		mor -= (0.6 if is_cav() else 2.5) * (1.4 - d.disc)
+		run = true
+		for i in n0:
+			foe[i] = -1
+			mo[i] = 0.0
+			if ac[i] in [3, 5, 6]: ac[i] = 0
+		if side == 0: game.say("%s breaks off the fight" % title, true)
+	if Wall.on and Wall.deep(p.x, p.y) > 0.0: p.y = clampf(p.y, Wall.front + 2.0, Wall.front + 66.0) # not into the houses
+	var redoubt := false
+	if Works.on:
+		var k := Works.near(self, p) if not (run and d.get("light", false)) else {} # skirmishers who run back do not stay in them
+		if k.is_empty(): Works.leave(self)
+		else: # sent to a bank that nobody holds: they line it, their front to the enemy
+			var g := Works.post(k, self)
+			Works.settle(self, k)
+			p = g.at
+			yaw = g.yaw
+			w = g.w
+			redoubt = k.k == "redoubt"
+			if side == 0: game.say("%s takes post in the %s" % [title, Data.WORKS[k.k].n.to_lower()], true)
+	if not left and not redoubt and work < 0: p = Abreast.spot(game, self, p, yaw, w if w > 0.0 else natural_width(default_form()) if form == "square" else width, default_form() if form == "square" else form)
+	order_no = game.order_no
+	order = "move"
+	goal = p
+	goal_yaw = yaw
+	goal_width = w
+	running = run
+	recoil = 0
+	var f := form
+	if form == "square": f = default_form()
+	if work >= 0 and not battery(): f = "square" if redoubt else "line"
+	var way := p - pos2()
+	var l := way.length()
+	if l > 0.5: heading = atan2(way.x, way.y)
+	if battery(): # every gun goes to its own place in the new line by itself
+		var mine := his()
+		if not mine: wants_tow = false
+		g_lay.fill(INF)
+		g_foe.fill(null)
+		by_hand = not towed and not wants_tow and l <= Data.HAND
+		if cos(angle_difference(rotation.y, yaw)) < 0.0: flip = -flip
+		rotation.y = yaw
+		if by_hand:
+			position = Vector3(p.x, 0, p.y)
+			order = "none"
+			goal = p
+			settled = game.now
+			formed_at = game.now + 1.0
+		elif not mine or wants_tow: hitch_up()
+		elif not game.placing() and not has_meta("slow"): # by hand, however far it is
+			set_meta("slow", true)
+			game.say("%s pushes its guns by hand. Limber up (Shift 7) to move faster" % title, true)
+		return
+	if redoubt and way.length() > 38.0: # on the way they march as usual, and line the parapet when they are inside
+		f = default_form()
+		w = natural_width(f)
+		after.append(func(): if work >= 0: arrange("square", 30.0, yaw, false, 0.0, false))
+	var wide := w if w > 0.0 and f not in ["march", "attack", "wedge", "diamond"] else width if form != "square" else natural_width(f)
+	goal_width = wide
+	way = p - (men_mid() - Vector2(sin(yaw), cos(yaw)) * (z0 + z1) * 0.5)
+	l = way.length()
+	if l < maxf(60.0 if is_cav() else 38.0, hx * 1.3): # near enough: every man turns and walks straight to his new place
+		position = Vector3(p.x, 0, p.y)
+		arrange(f, wide, yaw, false, 1.0 if run else 0.0, false)
+		order = "none"
+		return
+	# further: they set off at once, each man from where he stands, and slip into the new arrangement on the way
+	if absf(angle_difference(rotation.y, yaw)) > 0.05 or f != form or absf(wide - width) > 3.0: arrange(f, wide, yaw, false, 1.0 if run else 0.0)
+	heading = atan2(goal.x - position.x, goal.y - position.z)
+
+func attack(e: Battalion, rush: bool) -> void:
+	if state != "ready" or e == null: return
+	away_until = -1.0
+	if ring == e: return # they are at it already
+	if Works.on: Works.leave(self)
+	if e != target and fighting.is_empty(): woken = game.now
+	clear_orders()
+	if hunted_at < 0.0: charged_from = pos2()
+	order = "attack"
+	target = e
+	charge = rush or is_cav()
+	recoil = 0
+	if form == "square" or form == "march" and is_cav(): arrange(default_form(), natural_width(default_form()), rotation.y)
+	var way := e.centre() - pos2()
+	heading = atan2(way.x, way.y)
+	turn_to(heading)
+
+func turn_to(yaw: float) -> void: # going far to one side or behind them the men change places as they go; otherwise they just go
+	if battery() or form == "square": return
+	var deep := form in ["wedge", "diamond", "attack", "march"]
+	if absf(angle_difference(rotation.y, yaw)) > (0.3 if deep else 0.87): arrange(form, width, yaw, false, 1.0 if charge or running else 0.0)
+
+func halt() -> void:
+	if order != "none" and state == "ready" and fighting.is_empty() and not battery(): # nobody stops dead: they come to rest a step or two on
+		var on := along() * minf(12.0, speed * speed / (9.0 if is_cav() else 6.0))
+		position += Vector3(on.x, 0, on.y)
+	clear_orders()
+	goal = pos2()
+	goal_yaw = rotation.y
+	speed = 0
+
+# ---------- moving ----------
+
+func gap_to(e: Battalion) -> float: # metres between the edges of two units
+	var a := centre().distance_to(e.centre()) - hx - e.hx - 6.0
+	if a > 180.0: return a
+	var known: Vector2 = gaps.get(e, Vector2(-1.0, 0.0))
+	if game.now < known.x and game.now > known.x - 0.5: return known.y
+	var g := maxf(0.0, minf(edge(e), e.edge(self)))
+	if g > 30.0: gaps[e] = Vector2(game.now + minf(0.4, (g - 25.0) / 60.0), g) # far enough that it holds for a moment
+	else: gaps.erase(e)
+	return g
+
+var gaps := {}                      # distances measured a moment ago
+
+func edge(e: Battalion) -> float:
+	var best := 1e9
+	for q in [Vector2(-hx, z1), Vector2(-hx * 0.5, z1), Vector2(0, z1), Vector2(hx * 0.5, z1), Vector2(hx, z1), Vector2(-hx, z0), Vector2(hx, z0)]:
+		var p := e.body_unit(body_field(q.x, q.y))
+		var dx := maxf(0.0, absf(p.x) - e.hx)
+		var dz := maxf(0.0, maxf(e.z0 - p.y, p.y - e.z1))
+		best = minf(best, sqrt(dx * dx + dz * dz))
+	return best
+
+func top_speed(run: bool, rush: bool) -> float:
+	var v: float = d.rush if rush else d.run if run else d.walk
+	v *= Weather.of("guns") if d.k == "art" else Weather.of("charge") if rush and is_cav() else Weather.of("foot")
+	if d.k == "inf": v *= 1.12 * by_form("rush" if rush else "go", 1.0)
+	v *= 1.0 - 0.28 * tiredness()
+	if speed > 0.3 and state == "ready": v *= clampf(1.0 - 2.2 * climb(centre() + fwd() * 18.0), 0.6, 1.2)
+	if game.in_wood(pos2()): v *= 0.45 if is_cav() or d.k == "art" else 0.8
+	return v
+
+func step(dt: float) -> void: # where the unit as a whole is going; the men follow in march()
+	if state == "gone": return
+	var want := 0.0
+	var f := fwd()
+	fun_k = 1.0
+	if state == "rout":
+		want = maxf(d.run, 2.4) * (1.15 if d.k != "inf" else 1.35)
+		position += Vector3(f.x, 0, f.y) * speed * dt
+		if Wall.on and side == Wall.side and Wall.deep(mid.x, mid.y) > 0.0: # the walls that kept the enemy out keep them in
+			position.x = clampf(position.x, Wall.mid - Wall.half + 30.0, Wall.mid + Wall.half - 30.0)
+			position.z = clampf(position.z, Wall.front + 12.0, Wall.front + 74.0)
+		if absf(position.z) > game.edge or absf(position.x) > game.edge * 1.6: leave()
+	elif ring != null: # round and round the square, looking for a gap in the bayonets
+		if ring.state == "gone" or ring.men <= 0: clear_orders()
+		elif ring.state != "ready" or not ring.square(): # it opens, or it runs: in among them
+			var e := ring
+			leave_ring()
+			attack(e, true)
+		elif not (own_hand() and not led) and (game.now > ring_end or mor < 1.0): # a computer general knows when to stop
+			var e := ring
+			leave_ring()
+			var way := pos2() - e.centre()
+			arrange(form, width, atan2(way.x, way.y), false, 1.0)
+			recoil = 75.0
+		else:
+			position = Vector3(ring.centre().x, 0, ring.centre().y)
+			want = d.run
+	elif recoil > 0.0: # turned about and riding clear
+		want = d.run
+		position += Vector3(f.x, 0, f.y) * speed * dt
+		recoil -= speed * dt
+		if recoil <= 0.0: arrange(form, width, wrapf(rotation.y + PI, -PI, PI))
+	elif not fighting.is_empty() and drive <= 0.0 and not breaking() and not hunting():
+		want = 0.0
+	elif not via.is_empty() and order in ["move", "attack"] and not battery(): # round a friend who stands in the way
+		var way: Vector2 = via[0] - pos2()
+		var l := way.length()
+		heading = atan2(way.x, way.y)
+		want = top_speed(running or charge, false)
+		if l < 7.0 + speed * 0.8: via.pop_front()
+		position += Vector3(way.x, 0, way.y) / maxf(l, 0.1) * minf(l, speed * dt)
+	elif order == "move":
+		var way := goal - pos2()
+		var l := way.length()
+		if l > 1.0: heading = atan2(way.x, way.y)
+		if battery(): want = speed # each gun rolls by itself, see haul()
+		else:
+			want = top_speed(running, quarry != null and is_instance_valid(quarry) and quarry.at().distance_to(centre()) < 170.0 and tired < Data.EXHAUSTED)
+			if l < maxf(0.8, speed * dt * 2.0):
+				position = Vector3(goal.x, 0, goal.y)
+				order = "none"
+				speed = 0
+				settled = game.now
+				run_after()
+			else:
+				want = minf(want, sqrt(0.25 + 2.0 * (4.0 if is_cav() else 2.2) * l)) # slow down before the spot, not on it
+				position += Vector3(way.x, 0, way.y) / l * minf(l, speed * dt)
+	elif order == "attack" and target != null:
+		if target.state == "gone" or target.men <= 0:
+			clear_orders()
+		else:
+			var aim_at := target.centre()
+			if target.hx > hx * 1.4 and target.form == "line": # strike the nearest part of a long line
+				var q := target.to_unit(pos2())
+				aim_at = target.to_field(clampf(q.x, -target.hx + hx, target.hx - hx), 0)
+			var way := aim_at - pos2()
+			var l := way.length()
+			var yaw := atan2(way.x, way.y)
+			var off := absf(angle_difference(rotation.y, yaw))
+			var g := gap_to(target)
+			if drive <= 0.0 and l > 4.0: heading = yaw
+			f = Vector2(sin(heading), cos(heading))
+			if target.left and target.guns_left() > 0 and not battery() and minf(edge_to(target.gun_line), target.edge_guns(self)) < 5.0: # their guns are ours: nobody runs on after the crew
+				at_guns = game.now
+				halt()
+				return
+			if battery():
+				if g < d.far * 0.8:
+					if towed:
+						arrange("guns", width, yaw)
+						settled = game.now
+					order = "none"
+				else: go(pos2() + way.normalized() * (g - d.far * 0.7), yaw)
+				return
+			if is_cav() and shies(target, g):
+				turn_away(target)
+				return
+			if charge: # the target may have moved a long way round
+				if g > 40.0 and game.now > formed_at + 2.0: turn_to(yaw)
+			elif off > 0.22 and g < reach() * 0.75 + 12.0 and l > 14.0 and game.now > formed_at - 0.5: arrange(form, width, yaw, false, 1.0 if running else 0.0) # near enough to shoot: front to the enemy
+			if not charge and g < reach() * 0.75: want = 0.0
+			elif charge:
+				if is_cav(): want = top_speed(g < 260.0, g < 175.0 and tired < Data.EXHAUSTED)
+				else: want = top_speed(true, g < 40.0)
+			else: want = top_speed(running, false)
+			if hunting() and hit_done.has(target) and l < target.hx + 45.0 and drive <= 0.0: want = clampf(target.speed + l * 0.12, 0.0, d.run) # they stay among them
+			if drive > 0.0:
+				want = maxf(speed * 0.96, 2.5)
+				drive -= speed * dt
+			position += Vector3(f.x, 0, f.y) * speed * dt
+			if is_cav() and g < 70.0: # everyone rides at some part of them, nobody past them into the empty field
+				var mine := hx * absf(cos(off)) + (z1 - z0) * 0.5 * absf(sin(off))
+				var o2 := angle_difference(target.rotation.y, yaw)
+				var his: float = target.hx * absf(cos(o2)) + (target.z1 - target.z0) * 0.5 * absf(sin(o2)) + 3.0
+				fun_x = f.y
+				fun_z = -f.x
+				fun_k = lerpf(1.0, clampf(his / maxf(mine, 1.0), 0.35, 1.0), 1.0 - clampf((g - 10.0) / 60.0, 0.0, 1.0))
+	var open: bool = order == "attack" and charge and target != null and (drive > 0.0 or gap_to(target) < (130.0 if is_cav() else 26.0))
+	spread = move_toward(spread, 1.0 if open else 0.0, dt * (0.45 if open else 0.6))
+	if in_way != null and want > 0.0 and drive <= 0.0 and fighting.is_empty() and order != "none": want = 0.0 if apart else minf(want, maxf(0.0, in_way.speed * in_way.along().dot(along())) if in_way.speed > 0.3 else 0.0)
+	# keep together: the colours wait for stragglers
+	if state == "ready" and drive <= 0.0 and want > 0.5: want *= clampf(1.45 - lag / (12.0 if is_cav() else 7.0), 0.5, 1.0)
+	var rate := heave() * (1.0 if is_cav() else 0.8) # the block gets going a little more slowly than its men can
+	if want < speed: rate = 7.0 if not fighting.is_empty() else 5.5 if is_cav() else 3.0 # and gentle to stop, unless it meets the enemy
+	speed = move_toward(speed, want, dt * rate)
+	track_body(dt)
+	turn_rate = angle_difference(was_yaw, rotation.y) / maxf(dt, 0.001)
+	was_yaw = rotation.y
+	# tiredness
+	var t: float = Weather.of("idle")
+	if not fighting.is_empty(): t = Data.TIRE.fight
+	elif pushing: t = Data.TIRE.push
+	elif speed > d.run * 1.15: t = Data.TIRE.charge * (1.6 if is_cav() else 1.0)
+	elif speed > d.walk * 1.4: t = Data.TIRE.run_cav * 1.6 if is_cav() else Data.TIRE.run
+	elif speed > 0.3: t = Data.TIRE.walk
+	elif aiming > 0.0 or busy_firing(): t = Data.TIRE.fire
+	if t > 0.0 and not pushing: t *= Weather.of("tire")
+	elif t < 0.0 and game.parks[side] != null and not game.parks[side].lost and game.parks[side].near(self): t *= Data.PARK.rest # they rest beside the tents
+	if game.now - last.gun < 5.0: t = maxf(t, 0.0) + Data.TIRE.shelled
+	elif game.now - last.small < 5.0: t = maxf(t, 0.0) + Data.TIRE.under
+	if speed > 0.3 and t >= 0.0: t += maxf(0.0, climb(centre() + fwd() * 18.0)) * (18.0 + 90.0 * speed / d.rush) # hills wear them out
+	tired = clampf(tired + t * dt, 0.0, Data.EXHAUSTED * 1.15)
+
+var shy_of: Battalion = null         # the square they have just turned away from
+var shy_until := -99.0
+
+func own_hand() -> bool: # the player commands them himself: nobody but him calls them off
+	return side == 0 and not ally and not 0 in game.ai_sides
+
+func shies(e: Battalion, g: float) -> bool: # a hedge of bayonets ahead, and still room to wheel away
+	if e.form != "square" or drive > 0.0 or not fighting.is_empty() or g < 14.0 or g > 40.0 + 40.0 * d.disc: return false
+	if own_hand() and not led: return false # he has ordered it
+	return game.now > e.caught + 14.0 and e.mor > 0.0 and e.men > 60 and e.formed_at - game.now < g / maxf(speed, 3.0) + 0.5
+
+func turn_away(e: Battalion) -> void:
+	shy_of = e
+	shy_until = game.now + 25.0
+	var way := (pos2() - e.centre()).normalized()
+	var by := 0.75 if to_unit(e.centre()).x < 0.0 else -0.75
+	go(pos2() + way.rotated(by) * 150.0, atan2(-way.x, -way.y), 0.0, true)
+	game.say("%s turns away from the square of %s" % [title, e.title], side == 1)
+
+func run_after() -> void:
+	if after.is_empty(): return
+	var q: Callable = after.pop_front()
+	q.call()
+
+# ---------- each man ----------
+# Runs on its own thread, so it may only touch this unit's own men.
+
+var now_yaw := 0.0
+var now_x := 0.0
+var now_z := 0.0
+var quick_now := 1.6
+
+var prey := 0.0                      # how fast the men run whom the riders are hunting, 0 when they hunt nobody
+
+var hunted_at := -99.0              # when they last rode among running men
+
+# the chase is over: they rally and ride back to their own lines by themselves. Any order of the player's comes first
+func look_ahead() -> void: # nobody walks through friends: he waits behind them, or goes round
+	if order == "none" or battery() or left or ring != null or recoil > 0.0 or drive > 0.0 or not fighting.is_empty() or breaking() or passing != null or Wall.on or game.now < slip_until:
+		in_way = null
+		return
+	apart = false
+	in_way = Abreast.ahead_of(game, self)
+	if in_way == null:
+		free_at = game.now
+		return
+	if held_at < 0.0 or free_at > held_at + 4.0: held_at = game.now
+	if game.now > held_at + Data.LINE.wait or tries > 3 and game.now > turned_at + 7.0: # from one friend round to the next and back again: that would never end
+		slip_until = game.now + (14.0 if tries <= 3 else 30.0)
+		tries = 0
+		held_at = -99.0
+		in_way = null
+		via.clear()
+	elif in_way.speed < 0.4 and game.now > held_at + 0.8 and game.now > turned_at + 7.0:
+		turned_at = game.now
+		tries += 1
+		via = Abreast.around(game, self, in_way, goal if order == "move" else target.centre() if target != null else goal)
+		if via.is_empty(): slip_until = game.now + 16.0 # through the gaps between their companies, as one line passes another
+
+func ride_home() -> void:
+	if hunted_at < 0.0 or game.now < hunted_at + 3.0: return
+	if order != "none" or state != "ready" or ring != null or not fighting.is_empty() or game.now > hunted_at + 14.0 or told_at > hunted_at:
+		if order != "attack": hunted_at = -99.0
+		return
+	hunted_at = -99.0
+	var mates_ := game.units.filter(func(u): return u != self and u.side == side and u.state == "ready" and u.men > 40 and not u.is_cav())
+	var to := pos2()
+	if mates_.is_empty():
+		to = charged_from
+		if to == Vector2.INF: return
+	else:
+		var here := pos2()
+		mates_.sort_custom(func(p, q): return p.mid.distance_squared_to(here) < q.mid.distance_squared_to(here))
+		to = Vector2.ZERO
+		var n := mini(3, mates_.size())
+		var back := Vector2.ZERO
+		for k in n:
+			to += mates_[k].mid / n
+			back -= mates_[k].along() / n
+		to += back.normalized() * 55.0 # behind the men on foot
+	if to.distance_to(pos2()) < 60.0: return
+	var yaw := heading
+	var foe_ := Vector2.ZERO
+	var many := 0
+	for e in foes(): if e.side != side and e.seen and e.state == "ready" and e.men > 0:
+		foe_ += e.mid
+		many += 1
+	if many > 0: yaw = atan2(foe_.x / many - to.x, foe_.y / many - to.y) # their front to the enemy again
+	go(to, yaw, width)
+	game.say("%s rallies and rides back to our lines" % title, side == 0)
+	game.sound("bugle", centre(), 0.7)
+
+var charged_from := Vector2.INF      # where they set out from
+
+func hunting() -> bool: # broken men before them: nobody halts to fight, everyone rides on and picks his man
+	if not is_cav() or state != "ready" or order != "attack" or target == null or target.state != "rout" or target.men <= 0 or ring != null: return false
+	for e in fighting: if e.state == "ready": return false
+	return true
+
+func at_rest() -> bool:
+	return state == "ready" and order == "none" and speed < 0.05 and recoil <= 0.0 and fighting.is_empty() and lag < 0.12 and not tight and not towed and game.now > formed_at + 1.0 and game.now - last.crash > 5.0
+
+func brief() -> void: # copy what march() needs, since threads may not ask the scene
+	now_yaw = rotation.y
+	now_x = position.x
+	now_z = position.z
+	quick_now = quick()
+	prey = target.speed + 0.01 if hunting() else 0.0
+	if prey > 0.0: hunted_at = game.now
+	if ring != null:
+		ring_at = ring.centre()
+		ring_yaw = ring.rotation.y
+		ring_half = ring.hx
+
+func march(dt: float) -> void:
+	if state == "gone" or men <= 0: return
+	var now: float = game.now
+	var cav := is_cav()
+	var c := cos(now_yaw)
+	var s := sin(now_yaw)
+	var X := now_x
+	var Z := now_z
+	var going := speed if state == "rout" or recoil > 0.0 or order != "none" else 0.0
+	var bound := order != "none" and recoil <= 0.0 and state != "rout"
+	var hs := sin(heading) if bound else s
+	var hc := cos(heading) if bound else c
+	var ax := hs * going
+	var az := hc * going
+	var fast: float = quick_now
+	var rush: float = d.rush
+	var top := maxf(fast * 1.1, going * 1.3 + 0.7)
+	var accel := heave() # the mod's figures: a body takes time to get going, and time to stop
+	var brake := (7.0 if d.mass < 1.2 else 6.2 if d.mass < 1.5 else 5.2) if cav else 3.0
+	var turn := 2.0 if cav else 3.0
+	var close := 1.1 if cav else 0.45
+	var fighting_ := not fighting.is_empty()
+	var charging: bool = order == "attack" and charge and speed > d.run * (1.05 if cav else 0.85)
+	var in_step := not cav and state == "ready" and form in ["two", "line", "march", "attack"]
+	var sum := 0.0
+	var count := 0
+	var most_off := 0.0
+	var mx := 0.0
+	var mz := 0.0
+	var alive_ := 0
+	var far_was := far_off
+	var spread_out := maxf(1.0, minf(far_off, lag * 2.6 + 1.0))
+	beat = fposmod(beat + going * dt / stride(going) * TAU, TAU)
+	var kneel: bool = d.k == "inf" and speed < 0.1 and state == "ready" and (form == "line" and foe_near and fighting.is_empty() or form == "square" and now > formed_at)
+	var pack := (14.0 if cav else 3.5) * spread
+	var loose := (going > 0.4 or far_was > 3.5) and state == "ready" and ring == null
+	slack = move_toward(slack, 1.0 if loose else 0.0, dt * (0.5 if loose else 0.8 if cav or form == "square" or foe_near or fighting_ else 0.2)) # on arrival they dress the ranks, and that takes a while
+	if going > 0.3 or cav: sway += dt
+	var stray_x := (0.9 if cav else 0.42) * slack
+	var stray_z := (2.6 if cav else 1.15) * slack
+	if going > 0.3 or cav: slack_was = slack
+	var stand_slack := 1.0 if cav or going > 0.3 else slack_was # how loose they were when they halted
+	var battery: bool = d.k == "art" and state == "ready" and not left
+	var drill := battery and recorded # every man of the crew has his own work
+	var run_in: bool = order == "attack" and charge and state == "ready" # they go at the run for the man they have picked
+	if battery and not towed:
+		ax = 0.0
+		az = 0.0
+	var ring_ := ring != null
+	var rs := sin(ring_yaw)
+	var rcs := cos(ring_yaw)
+	var asleep: bool = now < woken + 0.8 and state == "ready" and not cav and not d.k == "art" or cav and now < woken + 0.55 and state == "ready"
+	var lo_x := 1e9
+	var hi_x := -1e9
+	var lo_z := 1e9
+	var hi_z := -1e9
+	var shove := minf(1.0, dt * 7.0) if tight else 0.0
+	var off_ := breaking() or state != "ready"
+	var walled := Wall.on
+	var dug := Works.on
+	var manned := not posts.is_empty()
+	for i in n0:
+		if mf[i] < 0: continue
+		var o := i * 16
+		var x := px[i]
+		var z := pz[i]
+		var a := ac[i]
+		var ringing := ring_ and (now > about[i] or mo[i] < 0.13)
+		var hard := false # he runs into something, and that stops him quicker than any rein
+		if a == 4: # knocked off his feet
+			if now - at[i] < down_for(i):
+				var stop := 1.0 - minf(1.0, dt * (1.0 if now - at[i] < 0.45 else 8.0))
+				vx[i] *= stop
+				vz[i] *= stop
+				px[i] = x + vx[i] * dt
+				pz[i] = z + vz[i] * dt
+				put(o, px[i], pz[i], fy[i], seeds[i], ph[i], mo[i], a, at[i])
+				continue
+			a = 0
+			ac[i] = 0
+			mo[i] = 0.0
+		elif a == 7: # hit: he reels a step, then takes his place again
+			if now - at[i] < 1.7:
+				var stop := 1.0 - minf(1.0, dt * 2.6)
+				vx[i] *= stop
+				vz[i] *= stop
+				px[i] = x + vx[i] * dt
+				pz[i] = z + vz[i] * dt
+				put(o, px[i], pz[i], fy[i], seeds[i], ph[i], kn[i], a, at[i])
+				continue
+			a = 0
+			ac[i] = 0
+		elif a >= 16: # in the middle of a fight between two men, played to its end
+			if now - at[i] < Ntw.film_secs[a] and not off_:
+				vx[i] = 0.0
+				vz[i] = 0.0
+				put(o, x, z, fy[i], seeds[i], ph[i], 0.0, a, at[i])
+				continue
+			a = 6
+			ac[i] = 6
+		if a == 2 and (going > 0.3 or vx[i] * vx[i] + vz[i] * vz[i] > 0.3): # nobody loads while he walks: he goes on with it when he stands
+			at[i] += dt
+			nx[i] += dt
+		var to_x := 1e9 # where it is he goes
+		var to_z := 0.0
+		var wx := 0.0 # the way he wants to go
+		var wz := 0.0
+		var face_to := now_yaw + sy[i]
+		var limit := top
+		var dist := 0.0
+		var work := -1
+		if ringing:
+			var qx_ := (x - ring_at.x) * rcs - (z - ring_at.y) * rs # in the square's own axes
+			var qz_ := (x - ring_at.x) * rs + (z - ring_at.y) * rcs
+			var ex_ := maxf(0.0, absf(qx_) - ring_half) * signf(qx_)
+			var ez_ := maxf(0.0, absf(qz_) - ring_half) * signf(qz_)
+			var far_ := sqrt(ex_ * ex_ + ez_ * ez_) # metres from its side, the corners rounded
+			if far_ < 0.05: # inside the bulge: out the short way
+				if absf(qx_) > absf(qz_): ex_ = signf(qx_)
+				else: ez_ = signf(qz_)
+				far_ = 0.05
+			var el := sqrt(ex_ * ex_ + ez_ * ez_)
+			ex_ /= el
+			ez_ /= el
+			var ox_ := ex_ * rcs + ez_ * rs # away from it
+			var oz_ := ez_ * rcs - ex_ * rs
+			var turn_ := floorf(now / 6.0 + seeds[i] * 37.0)
+			var wary := balk[i] < 0.0 and now < -balk[i]
+			var press := not wary and (now < about[i] or fposmod(sin(turn_ * 12.9 + seeds[i] * 78.2) * 4375.8, 1.0) < 0.38) # now he goes at them, now he rides along to try elsewhere
+			var off_side := 1.5 if press else 13.0 + 12.0 * fposmod(seeds[i] * 9.7, 1.0) if wary else 2.6 + 6.5 * fposmod(seeds[i] * 9.7, 1.0)
+			var in_out := clampf((off_side - far_) * 1.2, -3.0, 5.0 if wary else 2.0)
+			var v: float = 0.0 if press and far_ < off_side + 2.0 else 1.8 + 3.2 * fposmod(seeds[i] * 7.3, 1.0)
+			var way_ := 1.0 if kn[i] > 0.0 else -1.0
+			wx = ox_ * in_out + oz_ * v * way_
+			wz = oz_ * in_out - ox_ * v * way_
+			dist = 3.0
+			if press and v == 0.0: face_to = atan2(-ox_, -oz_)
+			limit = fast
+			if a != 3 or now - at[i] > 1.15: a = 6 if press else 0
+			ac[i] = a
+		elif foe[i] >= 0 and form != "square" and not ring_: # close with his man
+			var dx := fx[i] - x
+			var dz := fz[i] - z
+			dist = sqrt(dx * dx + dz * dz)
+			face_to = atan2(dx, dz)
+			to_x = fx[i]
+			to_z = fz[i]
+			var want := dist - (1.75 if cav else 1.35)
+			limit = maxf(rush * mo[i], fast) if cav else maxf(fast, rush * 0.95) if run_in and dist > 2.5 else maxf(fast, 2.6)
+			if prey > 0.0: limit = maxf(limit, prey + 3.5)
+			if want > 0.15 and dist > 0.01 or prey > 0.0 and dist > 0.8:
+				var v := clampf(want * 2.4 + prey, 0.0, limit)
+				var free := v
+				if shove > 0.0 and (prey <= 0.0 and want > 0.3 or prey > 0.0): v = minf(v, queue_[i] + (3.0 if prey > 0.0 else 0.0))
+				wx = dx / dist * v
+				wz = dz / dist * v
+				if (not cav or prey > 0.0) and v < free * (0.8 if cav else 0.5) and slip[i] != 0.0: # a comrade stands in his way: he looks for the gap beside him
+					wx += dz / dist * slip[i] * (3.0 if cav else 0.85)
+					wz -= dx / dist * slip[i] * (3.0 if cav else 0.85)
+			if now < rest[i] and not cav: # he has done his share: out of the front, and another takes his place
+				var out := 0.95 if dist < 3.2 else 0.0
+				wx = -dx / dist * out + dz / dist * slip[i] * 0.3
+				wz = -dz / dist * out - dx / dist * slip[i] * 0.3
+			elif now < give[i] and now > give[i] - 1.2 and dist < 4.0 and dist > 0.01 and not cav: # he gives ground, his front to the enemy, and comes on again
+				wx = -dx / dist * 1.05
+				wz = -dz / dist * 1.05
+			elif want < -0.45 and dist > 0.01 and not cav:
+				wx = -dx / dist * 0.7
+				wz = -dz / dist * 0.7
+			if a != 3 or now - at[i] > 1.15: ac[i] = 5 if not cav and dist > 4.0 else 6
+			a = ac[i]
+		elif cav and mo[i] > 0.12 and (fighting_ or ring_) and not off_: # still carried forward by the rush, unless they were called back
+			hard = true
+			if ring_ and balk[i] > 0.0: # his horse sees the bayonets: it digs in its feet and rears
+				var bx_ := maxf(0.0, absf((x - ring_at.x) * rcs - (z - ring_at.y) * rs) - ring_half)
+				var bz_ := maxf(0.0, absf((x - ring_at.x) * rs + (z - ring_at.y) * rcs) - ring_half)
+				if bx_ * bx_ + bz_ * bz_ < pow(balk[i] + pow(rush * mo[i], 2.0) / 36.0, 2.0):
+					mo[i] = maxf(0.13, mo[i] - dt * 17.0 / rush)
+					if mo[i] < 0.3:
+						ac[i] = 4
+						at[i] = now
+						mo[i] = 0.0
+						balk[i] = -(now + 6.0 + 7.0 * fposmod(seeds[i] * 5.3, 1.0))
+						about[i] = now
+						continue
+			if shove > 0.0 and queue_[i] < rush * mo[i] - 1.0: mo[i] = maxf(minf(mo[i], 0.13), mo[i] - dt * 2.2) # horses stand in front of him: he reins in
+			wx = sin(fy[i]) * rush * mo[i]
+			wz = cos(fy[i]) * rush * mo[i]
+			face_to = fy[i]
+			limit = rush
+			mo[i] = mo[i] - dt * 0.26
+			ac[i] = 5
+			a = 5
+		else:
+			var lx := sx[i]
+			var lz := sz[i]
+			if pack > 0.05:
+				lz -= seeds[i] * pack
+				if cav: lx = lx * (1.0 - 0.16 * spread) + (fposmod(seeds[i] * 7.3, 1.0) - 0.5) * 2.6 * spread
+			if slack > 0.02 and (cav or going > 0.3 or slack > fposmod(seeds[i] * 23.7, 1.0)): # nobody keeps perfect step: each drifts a little about his place until they dress the ranks
+				var how_ := 1.0 if cav or going > 0.3 else 1.0 / slack
+				lx += sin(sway * 0.31 + seeds[i] * 61.0) * stray_x * how_ * stand_slack
+				lz += (sin(sway * 0.23 + seeds[i] * 97.0) - 0.4) * stray_z * how_ * stand_slack
+			var tx_ := lx * c + lz * s
+			var tz_ := lz * c - lx * s
+			if fun_k < 0.99:
+				var side_ := (tx_ * fun_x + tz_ * fun_z) * (fun_k - 1.0)
+				tx_ += fun_x * side_
+				tz_ += fun_z * side_
+			var dx := X + tx_ - x
+			var dz := Z + tz_ - z
+			if manned and posts.has(i): # he works at a cannon of the fortress
+				dx = posts[i][0] - x
+				dz = posts[i][1] - z
+				face_to = posts[i][2]
+			if battery: # a gunner stays with his own gun, wherever it points
+				var k := mf[i]
+				var ox := lx - (k - gx.size() * 0.5 + 0.5) * 13.0
+				if g_tow[k] == 1: # they walk beside and behind their gun
+					ox *= 1.7
+					lz -= 1.5
+				elif g_push[k] == 1: lz = lz * 0.5 - 0.5 # everyone to the wheels and the trail
+				if drill:
+					station(k, mr[i], now)
+					ox = st.x
+					lz = st.y
+					work = st_do
+				dx = gx[k] + ox * cos(gy[k]) + lz * sin(gy[k]) - x
+				dz = gz[k] - ox * sin(gy[k]) + lz * cos(gy[k]) - z
+				face_to = gy[k] + (st.z if drill else 0.0 if g_push[k] == 1 else sy[i])
+			to_x = x + dx
+			to_z = z + dz
+			dist = sqrt(dx * dx + dz * dz)
+			if gape[i] > now and going < 0.05 and dist < 3.0: # the ranks do not close at once
+				dx = 0.0
+				dz = 0.0
+				dist = 0.0
+			sum += dist
+			count += 1
+			if dist > 0.05 or going > 0.05:
+				# pace by how far he has to go, so that all arrive together and the line stays a line
+				var v := minf(dist * 1.5 if cav else minf(dist * 5.0, sqrt(dist * 4.0)), maxf(fast * minf(1.0, dist / spread_out * (0.85 + 0.5 * fposmod(seeds[i] * 5.7, 1.0) if cav or form == "square" else 1.15 - 0.13 * minf(mr[i], 3.0) + 0.3 * fposmod(seeds[i] * 5.7, 1.0))), 0.8 if cav else minf(fast, 1.2 + 0.3 * fposmod(seeds[i] * 3.9, 1.0))))
+				var k := v / maxf(dist, 0.01)
+				wx = ax + dx * k
+				wz = az + dz * k
+				if going > 0.5: # he waits for the others rather than walk back
+					var on := wx * hs + wz * hc
+					var ahead_ := -dx * hs - dz * hc # how far he is in front of his place
+					if not cav and ahead_ > (0.35 if vx[i] * vx[i] + vz[i] * vz[i] < 0.04 else 1.1) and not battery: # he goes sideways into his file, stands, and steps off when his place comes up to him
+						var off_x := dx + hs * ahead_
+						var off_z := dz + hc * ahead_
+						var off_l := sqrt(off_x * off_x + off_z * off_z)
+						var pace_ := minf(fast, 1.4) if off_l > (0.5 if vx[i] * vx[i] + vz[i] * vz[i] > 0.04 else 1.0) else 0.0
+						wx = off_x / maxf(off_l, 0.01) * pace_
+						wz = off_z / maxf(off_l, 0.01) * pace_
+						if pace_ == 0.0: face_to = atan2(hs, hc)
+					elif on < going * 0.1:
+						wx += hs * (going * 0.1 - on)
+						wz += hc * (going * 0.1 - on)
+			if dist > most_off: most_off = dist
+			if cav: mo[i] = minf(1.18, sqrt(vx[i] * vx[i] + vz[i] * vz[i]) / rush)
+			if a == 6 or a == 3 or a == 5: a = 0
+			if charging or battery and pushing and dist < 1.5 and not drill: a = 5
+			ac[i] = a
+		if now < shun and foe[i] < 0:
+			var qx_ := (x - ring_at.x) * rcs - (z - ring_at.y) * rs
+			var qz_ := (x - ring_at.x) * rs + (z - ring_at.y) * rcs
+			if maxf(absf(qx_), absf(qz_)) < ring_half + 4.5:
+				var ox_ := signf(qx_) * rcs if absf(qx_) > absf(qz_) else signf(qz_) * rs
+				var oz_ := -signf(qx_) * rs if absf(qx_) > absf(qz_) else signf(qz_) * rcs
+				var into := wx * ox_ + wz * oz_
+				if into < 0.0: # along the side of it instead
+					var v := maxf(4.0, sqrt(wx * wx + wz * wz))
+					var on := 1.0 if wx * oz_ - wz * ox_ + (seeds[i] - 0.5) * 0.4 > 0.0 else -1.0
+					wx = oz_ * v * on + ox_ * 1.2
+					wz = -ox_ * v * on + oz_ * 1.2
+		var planted := not cav and fighting_ and (a == 3 or a == 30 or ac[i] == 3) and foe[i] >= 0 # whoever thrusts or parries stands on both feet
+		if planted:
+			wx = 0.0
+			wz = 0.0
+		var w_ := false
+		var lad := 9999.0
+		if walled:
+			var in_ := Wall.deep(x, z)
+			if lads.size() > 0: lad = lads[i % lads.size()]
+			if to_x < 1e8 and (in_ > 0.0) != (Wall.deep(to_x, to_z) > 0.0):
+				var q := Wall.via(x, z, to_x, to_z, door, lad, fposmod(seeds[i] * 13.7, 1.0))
+				var dx := q.x - x
+				var dz := q.y - z
+				var l := sqrt(dx * dx + dz * dz) + 0.01
+				limit = maxf(fast, 1.2)
+				var v := minf(limit, l * 1.6 + 0.5)
+				wx = dx / l * v
+				wz = dz / l * v
+				if a == 5 and foe[i] < 0: a = 0
+			if z < Wall.front + 9.0 and z > Wall.front - 12.0:
+				if in_ > -1.7 and in_ < 0.3 and absf(x - lad) < 1.0 and not Wall.in_gap(x): # on the ladder
+					limit = 1.36 / (Wall.high + Wall.ditch)
+					x += (lad - x) * minf(1.0, dt * 3.0)
+				elif Wall.in_gap(x): limit = minf(limit, 1.5) # over the rubble
+		if dug:
+			if cav and to_x < 1e8 and not hard: # riders look for the way round
+				var q := Works.way(x, z, to_x, to_z)
+				if q.x != to_x or q.y != to_z:
+					var dx := q.x - x
+					var dz := q.y - z
+					var l := sqrt(dx * dx + dz * dz) + 0.01
+					var v := maxf(minf(limit, fast), 3.0)
+					wx = dx / l * v
+					wz = dz / l * v
+			elif not cav:
+				var on_ := Works.what(x, z)
+				if on_ > 0: limit = minf(limit, Works.slow(on_))
+		if asleep and foe[i] < 0 and not ringing and not hard and now < woken + 0.08 + (0.6 if not cav else 0.4) * fposmod(seeds[i] * 11.3, 1.0): # he has not taken it in yet
+			wx = vx[i]
+			wz = vz[i]
+			face_to = fy[i]
+			w_ = true
+		if shove > 0.0 and jam[i] > 0.0: limit /= 1.0 + jam[i] * (0.30 if cav else 0.12)
+		var w := sqrt(wx * wx + wz * wz)
+		if w > limit:
+			wx *= limit / w
+			wz *= limit / w
+			w = limit
+		# he looks where he walks; small corrections he takes sideways without turning
+		var f := fy[i]
+		if not w_ and not hard and w > (0.9 if cav else 0.75) and (foe[i] < 0 or dist > 3.0): face_to = atan2(wx, wz)
+		if aim_on and w < 0.9 and foe[i] < 0 and (ac[i] == 1 or ac[i] == 2 and form == "loose"): # he turns to where he aims
+			var am := aim_mid
+			var aa := aim_arm
+			if aim2 and i < aim_two.size() and aim_two[i] == 1:
+				am = aim_mid2
+				aa = aim_arm2
+			var along_ := clampf((Vector2(px[i], pz[i]) - am).dot(aa) / maxf(aa.length_squared(), 0.01), -1.0, 1.0)
+			face_to = atan2(am.x + aa.x * along_ - px[i], am.y + aa.y * along_ - pz[i])
+		var off := wrapf(face_to - f, -PI, PI)
+		var rate := turn * dt if not cav else turn * dt / (1.0 + going * 0.045)
+		f = wrapf(f + clampf(off, -rate, rate), -PI, PI)
+		fy[i] = f
+		if cav and absf(off) > 0.5 and dist > (4.0 if foe[i] < 0 else 5.0) and not ringing: # a horse does not spin on the spot: it comes round in an arc
+			var keep := clampf(sqrt(vx[i] * vx[i] + vz[i] * vz[i]), 2.6, 5.0)
+			wx = sin(f) * keep
+			wz = cos(f) * keep
+		elif w > 0.75: # turn first, then step off
+			var step_off := clampf(1.55 - absf(off) * 1.1, 0.04, 1.0)
+			wx *= step_off
+			wz *= step_off
+		if cav and w > 0.4: # a horse goes where it points
+			var along := wx * sin(f) + wz * cos(f)
+			wx = lerpf(wx, sin(f) * along, 0.85)
+			wz = lerpf(wz, cos(f) * along, 0.85)
+		var ex := wx - vx[i]
+		var ez := wz - vz[i]
+		var e := sqrt(ex * ex + ez * ez)
+		var pull := (ex * sin(f) + ez * cos(f)) / maxf(dt, 0.001)
+		var most := dt * (accel if ex * vx[i] + ez * vz[i] >= 0.0 else 22.0 if hard else brake * 1.7 if foe[i] >= 0 and not cav else brake)
+		ln[i] += (clampf(pull * (0.030 if cav else 0.045), -0.20 if cav else -0.26, 0.10 if cav else 0.16) - ln[i]) * minf(1.0, dt * 6.0)
+		if e > most:
+			ex *= most / e
+			ez *= most / e
+		var ux := vx[i] + ex
+		var uz := vz[i] + ez
+		vx[i] = ux
+		vz[i] = uz
+		x += ux * dt
+		z += uz * dt
+		if shove > 0.0:
+			var firm_ := shove * (0.2 if planted else 1.0)
+			x += kx[i] * firm_
+			z += kz[i] * firm_
+		if walled and foe[i] < 0: # behind the parapet, not in it
+			var in_ := Wall.deep(x, z)
+			if in_ > 0.0 and in_ < 1.9 and absf(x - lad) > 1.5 and not Wall.in_gap(x) and z > Wall.front - 60.0 and Wall.inner(x, z) < 3.0:
+				if z < Wall.front + 3.0: z += (2.0 - in_) * minf(1.0, dt * 4.0)
+				elif absf(x - Wall.mid) > Wall.half - 3.0: x -= signf(x - Wall.mid) * (2.0 - in_) * minf(1.0, dt * 4.0)
+		if walled and Wall.bars(px[i], pz[i], x, z, lad): # stone does not give way
+			if not Wall.bars(px[i], pz[i], x, pz[i], lad): z = pz[i]
+			elif not Wall.bars(px[i], pz[i], px[i], z, lad): x = px[i]
+			else:
+				x = px[i]
+				z = pz[i]
+			vx[i] *= 0.5
+			vz[i] *= 0.5
+		if dug and cav and Works.bars(px[i], pz[i], x, z): # the horse will not
+			if not Works.bars(px[i], pz[i], x, pz[i]): z = pz[i]
+			elif not Works.bars(px[i], pz[i], px[i], z): x = px[i]
+			else:
+				x = px[i]
+				z = pz[i]
+			vx[i] *= 0.4
+			vz[i] *= 0.4
+			if hard and mo[i] > 0.3: # it digs in its feet and rears before the ditch
+				mo[i] = 0.0
+				ac[i] = 4 if seeds[i] < 0.35 else 6
+				at[i] = now
+		mx += x
+		mz += z
+		alive_ += 1
+		if x < lo_x: lo_x = x
+		if x > hi_x: hi_x = x
+		if z < lo_z: lo_z = z
+		if z > hi_z: hi_z = z
+		px[i] = x
+		pz[i] = z
+		var v := sqrt(ux * ux + uz * uz)
+		var ahead := ux * sin(f) + uz * cos(f)
+		if v < 0.12: v = 0.0
+		if cav and v < 0.9 and absf(off) > 0.12: v = maxf(v, minf(0.9, minf(absf(off), rate) / maxf(dt, 0.001) * 0.5)) # its legs move while it turns
+		var sign_ := -1.0 if ahead < -0.2 * v else 1.0
+		var p := ph[i]
+		if v > 0.0:
+			p += sign_ * v * dt / stride(v, a) * TAU
+			if in_step and dist < 1.2 and going > 0.3 and v < 2.2: p += wrapf(beat - p, -PI, PI) * minf(1.0, dt * 2.2)
+			p = fposmod(p, TAU)
+		ph[i] = p
+		if a == 2 and (v > 0.5 or going > 0.3): a = 0
+		if kneel and mr[i] == 0 and v < 0.3 and a < 3:
+			if kt[i] < 0.0: kt[i] = now
+			put(o, x, z, f, seeds[i], p, v * sign_, a + 8, at[i] if a > 0 else kt[i])
+		else:
+			kt[i] = -1.0
+			if (a == 5 or a == 6) and not cav and recorded and d.k == "inf" and foe[i] >= 0 and dist > 2.3 and v < (0.8 if sa[i] == 104 else 0.4): a = 104 # he waits for his chance, each in his own way
+			if a == 0 and work < 0 and recorded:
+				if cav:
+					if cb.size() > 0 and now - cb[i] < 5.0 and now > cb[i] and v < 0.3: work = 51 if now - cb[i] < 2.5 else 52
+				elif d.k == "inf" and not alert:
+					var was_ := sa[i]
+					var aside := ux * cos(f) - uz * sin(f)
+					if v < 0.12:
+						if absf(off) > (0.05 if was_ == 58 or was_ == 59 else 0.3): work = 58 if off > 0.0 else 59
+						elif now > fix_at + seeds[i] * 1.5 and now < fix_at + seeds[i] * 1.5 + 4.2: work = 57
+					elif v < 0.95 and absf(aside) > v * (0.6 if was_ == 60 or was_ == 61 else 0.8): work = 60 if aside > 0.0 else 61
+					if work >= 0: a = work
+				if cav and work >= 0: a = work
+			elif work >= 0 and a == 0: a = 48 if work in [49, 62] and dist > 0.3 else work if dist < 0.35 or work == 48 or work in [54, 55] and dist < 1.2 else 0
+			put(o, x, z, f, seeds[i], p, v * sign_, a, at[i])
+		if absf(ln[i]) > 0.015: # the whole body leans; the ground below him must not move with it
+			var sf := sin(f) * ln[i]
+			var cf := cos(f) * ln[i]
+			var up := Land.h(x, z)
+			buf[o + 1] = sf
+			buf[o + 9] = cf
+			buf[o + 3] = x - sf * up
+			buf[o + 11] = z - cf * up
+	bx0 = lo_x
+	bx1 = hi_x
+	bz0 = lo_z
+	bz1 = hi_z
+	lag = sum / count if count > 0 else 0.0
+	far_off = most_off
+	if alive_ > 0: mid = Vector2(mx / alive_, mz / alive_)
+
+func heave() -> float: # how quickly he gets going, metres a second each second
+	if is_cav(): return 3.2 if d.mass < 1.2 else 2.9 if d.mass < 1.5 else 2.2
+	return 2.5
+
+var recorded := false                # drawn with the recorded movements (ntw.gd)
+
+# how far one round of the recorded film carries him, blended just as the picture is: ntw.gdshader must stay the same, or feet slide
+func stride(v: float, a := 0) -> float: # metres in one full stride, two steps
+	if recorded:
+		if is_cav():
+			var g := maxf(0.6, 1.62 * smoothstep(0.1, 0.7, v)) if v < 2.0 else lerpf(1.62, 2.83, smoothstep(2.0, 2.8, v)) if v < 5.0 else lerpf(2.83, 3.15, smoothstep(5.0, 6.2, v)) if v < 6.3 else lerpf(3.15, 5.10, smoothstep(6.3, 7.6, v))
+			return lerpf(g, 5.10, smoothstep(5.0, 6.5, v)) if a == 5 else g
+		if a == 5 and v > 0.8: return lerpf(1.65, 2.82, smoothstep(1.2, 2.2, v))
+		if a == 6: return lerpf(1.17, 2.82, smoothstep(1.5, 2.3, v))
+		return maxf(0.6, 1.65 * smoothstep(0.1, 0.75, v)) if v < 1.75 else lerpf(1.65, 2.50, smoothstep(1.75, 2.1, v))
+	if is_cav(): return 1.75 + v * 0.05 if v < 2.4 else 2.7 + (v - 2.4) * 0.1 if v < 5.5 else 3.4 + v * 0.21
+	return 1.05 + v * 0.36 if v < 2.2 else 1.1 + v * 0.42
+
+func put(o: int, x: float, z: float, f: float, seed_: float, p: float, v: float, a: int, since: float) -> void:
+	var c := cos(f)
+	var s := sin(f)
+	buf[o] = c
+	buf[o + 1] = 0.0
+	buf[o + 9] = 0.0
+	buf[o + 2] = s
+	buf[o + 3] = x
+	buf[o + 5] = 1.0
+	buf[o + 8] = -s
+	buf[o + 10] = c
+	buf[o + 11] = z
+	var i := o >> 4 # what he does now, what he did before, and how lately he changed: the graphics card blends the two
+	var now: float = game.now
+	if sa[i] != a:
+		pa[i] = sa[i]
+		sa[i] = a
+		ct[i] = now
+	if a == 0 or a == 5 or a == 6 or a == 8 or a >= 48 and a < 64 or a == 104: since = ct[i]
+	buf[o + 12] = pa[i] + 128.0 * floorf(clampf((now - ct[i]) * 20.0, 0.0, 15.0)) + seed_
+	buf[o + 13] = p
+	buf[o + 14] = v
+	buf[o + 15] = a * 1024.0 + fposmod(since, 1024.0)
+
+# ---------- hauling the guns ----------
+
+# the drill at the gun: 0 the man with the rammer, 1 the loader, 2 he fires it, 3 and 4 run it up again, 5 helps, 6 commands
+func station(k: int, r: int, now: float) -> void: # in the gun's own axes: x, z, facing
+	st_do = 48 if r == 0 else 0
+	if r > 6: # the rest of the crew
+		st = helper(r)
+		if g_tow[k] == 1: st = Vector3(-1.3 + 1.3 * ((r - 7) % 3), 3.9 + 1.3 * ((r - 7) / 3), 0)
+		elif g_push[k] == 0 and game.now - gun_busy[k] < 1.5 and (r == 7 or r == 9) and game.now - gun_kick[k] > 4.0 and gun_load[k] < 0.4: st += Vector3(0.6, 0, 0.9) # up with the next round
+		return
+	if g_tow[k] == 1: # they walk beside and behind it
+		st = [Vector3(-2.0, -0.6, 0), Vector3(2.0, -0.6, 0), Vector3(-2.0, 1.2, 0), Vector3(2.0, 1.2, 0), Vector3(-1.9, 2.8, 0), Vector3(1.9, 2.8, 0), Vector3(2.6, -2.4, 0)][mini(r, 6)]
+		return
+	if g_push[k] == 1:
+		st = [Vector3(-1.9, 0.2, 0), Vector3(0.80, -0.55, 0), Vector3(-0.80, -0.55, 0), Vector3(-0.42, -2.2, 0), Vector3(0.42, -2.2, 0), Vector3(1.9, -1.6, 0), Vector3(-1.9, -3.2, 0)][mini(r, 6)]
+		if r in [1, 4]: st_do = 55
+		elif r in [2, 3]: st_do = 54
+		return
+	st = [Vector3(1.75, 1.35, 0), Vector3(1.25, 0.25, 0), Vector3(1.35, -1.5, -0.3), Vector3(-1.35, -1.4, 0.2), Vector3(1.45, -2.7, -0.2), Vector3(0.7, -3.9, 0), Vector3(-1.2, -3.8, 0.1)][mini(r, 6)]
+	var since := now - gun_kick[k]
+	var g := gun_load[k]
+	var left := (1.0 - g) / maxf(0.001, gun_rate[k])
+	var round_ := 1.0 / maxf(0.001, gun_rate[k])
+	if r in [3, 4] and since > 0.7 and since < round_ * 0.21: # back to its place by hand
+		st = Vector3(-0.80 if r == 3 else 0.80, -0.75 - gun_rec[k], 0)
+		st_do = 54 if r == 3 else 55
+		return
+	if r == 2 and since < 2.8:
+		st = Vector3(0.95, -0.72, -1.3)
+		st_do = 51
+		return
+	if since < 0.7 and r in [1, 3, 4, 5]:
+		st_do = 52 if r in [3, 5] else 53
+		return
+	if now - gun_busy[k] > 1.5: return
+	match r:
+		0:
+			if g > 0.15 and g < 0.86: st = Vector3(0.42, 1.27 if d.has("lob") else 1.72, 1.885 - PI) # right of the muzzle, the sponge before him
+			if g > 0.19 and g < 0.37 or g > 0.60 and g < 0.74: st_do = 49
+			elif g > 0.36 and g < 0.49 or g > 0.73 and g < 0.86: st_do = 62
+		1:
+			if g > 0.40 and g < 0.61: st = Vector3(1.05, 0.6, 0)
+			if g > 0.455 and g < 0.61: st_do = 50
+		2:
+			if left < 4.5: st = Vector3(0.95, -0.72, -1.3)
+			if left < 1.85: st_do = 51
+	if left < 2.4 and r in [1, 3, 4, 5]: st_do = 52 if r in [3, 5] else 53
+
+func roll_guns(dt: float) -> void: # the jump back, the turning wheels, the trail on its hook
+	for k in d.guns:
+		var since: float = game.now - gun_kick[k]
+		var round_ := 1.0 / maxf(0.001, gun_rate[k])
+		var rec := 0.0
+		if since < round_ * 0.21 and since >= 0.0: rec = 1.3 * (1.0 - pow(1.0 - minf(1.0, since / 0.45), 3.0)) * (1.0 - smoothstep(round_ * 0.06, round_ * 0.21, since))
+		var gone_ := (gx[k] - was_at[k * 3]) * sin(gy[k]) + (gz[k] - was_at[k * 3 + 1]) * cos(gy[k]) - (rec - gun_rec[k])
+		var spun := wrapf(gy[k] - was_at[k * 3 + 2], -PI, PI) * 0.6
+		if absf(gone_) < 5.0:
+			wheels[k * 2] = wrapf(wheels[k * 2] + (gone_ + spun) / 0.75, -PI, PI)
+			wheels[k * 2 + 1] = wrapf(wheels[k * 2 + 1] + (gone_ - spun) / 0.75, -PI, PI)
+		gun_rec[k] = rec
+		was_at[k * 3] = gx[k]
+		was_at[k * 3 + 1] = gz[k]
+		was_at[k * 3 + 2] = gy[k]
+		lift[k] = move_toward(lift[k], 0.27 if g_tow[k] == 1 and game.now > g_hitch[k] + 4.0 else 0.0, dt * 0.2)
+
+func gun_x(k: int) -> float:
+	return (k - d.guns * 0.5 + 0.5) * 13.0 * flip
+
+func place_guns() -> void:
+	flip = 1.0
+	towed = false
+	g_tow.fill(0)
+	g_push.fill(0)
+	g_hitch.fill(-99.0)
+	g_set.fill(-9.0)
+	g_lay.fill(INF)
+	gun_line = pos2()
+	gun_yaw = rotation.y
+	for k in d.guns:
+		var w := to_field(gun_x(k), 0)
+		var t := to_field(gun_x(k) + 1.0, -15.0)
+		gx[k] = w.x
+		gz[k] = w.y
+		gy[k] = rotation.y
+		tx[k] = t.x
+		tz[k] = t.y
+		ty[k] = rotation.y
+
+func battery() -> bool: return d.k == "art" and not left # men with their guns
+
+func hitch_up() -> void: # every gun that still has horses
+	for k in d.guns:
+		if g_tow[k] == 1 or g_dead[k] > 0 or horses(k) == 0: continue
+		g_tow[k] = 1
+		g_hitch[k] = game.now
+		towed = true
+
+func horses(k: int) -> int: return g_team[k * 4] + g_team[k * 4 + 1] + g_team[k * 4 + 2] + g_team[k * 4 + 3]
+
+func horse_at(k: int, j: int) -> Vector2: # 0 and 1 carry the drivers, the other two go beside them
+	var way := Vector2(sin(ty[k]), cos(ty[k]))
+	var ahead := -0.9 + (j % 2) * 3.0
+	var side_ := 0.55 if j < 2 else -0.55
+	return Vector2(tx[k] + way.x * ahead + way.y * side_, tz[k] + way.y * ahead - way.x * side_)
+
+func lose_horse(k: int, j: int, push: Vector2) -> void:
+	var p := horse_at(k, j)
+	g_team[k * 4 + j] = 0
+	game.horse_falls(self, j < 2, p, ty[k], push)
+	if horses(k) > 0 or g_dead[k] > 0: return
+	if g_tow[k] == 1:
+		g_tow[k] = 0
+		g_hitch[k] = game.now
+	if side == 0: game.say("%s has lost the horses of a gun. The crew must push it by hand" % title, false)
+
+func guns_left() -> int: return g_dead.count(0)
+
+func edge_guns(e: Battalion) -> float: # how near a regiment is to the nearest of our guns that can still be used
+	var best := 1e9
+	for k in gx.size(): if g_dead[k] == 0: best = minf(best, e.edge_to(Vector2(gx[k], gz[k])))
+	return best
+
+func lose_gun(k: int, how: int) -> void:
+	g_dead[k] = how
+	g_tow[k] = 0
+	g_push[k] = 0
+	g_foe[k] = null
+	gun_load[k] = 0.0
+	mor -= 1.2
+	ammo = 0
+	for q in d.guns: if g_dead[q] == 0: ammo += gun_shots[q]
+	ammo = ceili(ammo / float(maxi(1, guns_left())))
+
+func even_out() -> void: # nobody stands idle beside a wreck while another gun lacks hands
+	var to := -1
+	var from := -1
+	for k in files:
+		if g_dead[k] == 0 and gun_shots[k] > 0 and cnt[k] < ranks and (to < 0 or cnt[k] < cnt[to]): to = k
+	if to < 0: return
+	for k in files:
+		if k == to or cnt[k] == 0: continue
+		if (g_dead[k] > 0 or gun_shots[k] <= 0) and (from < 0 or cnt[k] > cnt[from] or g_dead[from] == 0): from = k
+		elif cnt[k] - cnt[to] >= 3 and (from < 0 or g_dead[from] == 0 and cnt[k] > cnt[from]): from = k
+	if from < 0: return
+	var i := grid[from * ranks + cnt[from] - 1]
+	if i < 0: return
+	grid[from * ranks + cnt[from] - 1] = -1
+	cnt[from] -= 1
+	mf[i] = to
+	mr[i] = cnt[to]
+	grid[to * ranks + cnt[to]] = i
+	cnt[to] += 1
+	var p := place(to, mr[i])
+	sx[i] = p.x
+	sz[i] = p.y
+	sy[i] = p.z
+
+func haul(dt: float) -> void: # each gun on its own: horses, wheels and hands
+	roll_guns(dt)
+	pushing = false
+	towed = false
+	var crewed := state == "ready" and not left and men > 0
+	var moving := order == "move" and crewed
+	var base := (goal if moving else pos2()) if crewed else gun_line
+	var yaw := rotation.y if crewed else gun_yaw
+	var c := cos(yaw)
+	var s := sin(yaw)
+	var top_ := top_speed(running, false) if moving else 1.7
+	var there := true
+	var sum := Vector2.ZERO
+	var n := 0
+	var fast := 0.0
+	var lo := Vector2(1e9, 1e9)
+	var hi := -lo
+	for k in d.guns:
+		var x := gun_x(k)
+		var to := base + Vector2(x * c, -x * s)
+		g_push[k] = 0
+		var v := 0.0
+		if not crewed or g_dead[k] > 0:
+			if state in ["rout", "gone"] and horses(k) > 0: v = drive_team(k, Vector2(tx[k], tz[k]) + Vector2(0, -60.0 if side == 0 else 60.0), dt, 4.0) # the drivers cut the traces and are off
+			else: v = drive_team(k, Vector2(tx[k], tz[k]), dt, 1.0)
+		elif g_tow[k] == 1: # the team comes up in front of the trail, then draws the gun behind it
+			towed = true
+			var hooked: bool = game.now > g_hitch[k] + 4.0
+			var is_there := false
+			var way := to - Vector2(gx[k], gz[k])
+			var pull := pow(horses(k) / 4.0, 0.6)
+			if not hooked: v = drive_team(k, Vector2(gx[k] - sin(gy[k]) * 5.4, gz[k] - cos(gy[k]) * 5.4), dt, 4.0)
+			elif moving and Works.on and Works.way(tx[k], tz[k], to.x, to.y) != to: v = drive_team(k, Works.way(tx[k], tz[k], to.x, to.y), dt, maxf(top_ * pull, 0.7))
+			elif moving: v = drive_team(k, to + way.normalized() * 3.0, dt, maxf(top_ * pull, 0.7))
+			else: v = drive_team(k, to + Vector2(s, c) * 3.0, dt, 1.2)
+			if hooked:
+				var hx_ := tx[k] - sin(ty[k]) * 3.3
+				var hz_ := tz[k] - cos(ty[k]) * 3.3
+				var away := Vector2(gx[k] - hx_, gz[k] - hz_)
+				var l := maxf(0.01, away.length())
+				var q := away / l * minf(l, 2.0) # the trail hangs on the limber and swings after it
+				gx[k] = lerpf(gx[k], hx_ + q.x, minf(1.0, dt * 6.0))
+				gz[k] = lerpf(gz[k], hz_ + q.y, minf(1.0, dt * 6.0))
+				var point := atan2(q.x, q.y)
+				gy[k] = wrapf(gy[k] + clampf(wrapf(point - gy[k], -PI, PI), -dt * 2.0, dt * 2.0), -PI, PI)
+				fast = maxf(fast, v)
+				if wants_tow and way.length() < 3.0: # they stay behind their horses until he says otherwise
+					if moving: is_there = true
+				elif moving and way.length() < 3.0 or not moving and not wants_tow and (way.length() < 5.0 or game.now > settled + 14.0): # it is there: down with the trail, whatever the others do
+					g_tow[k] = 0
+					g_hitch[k] = game.now
+					g_set[k] = game.now
+			there = there and is_there
+		else:
+			var l := Vector2(to.x - gx[k], to.y - gz[k]) # the crew run it into line by hand
+			var hands := clampf((cnt[k] if k < cnt.size() else 0) / 5.0, 0.0, 1.0) * (1.0 - 0.4 * tiredness())
+			var point: float = g_lay[k] if g_lay[k] != INF else yaw
+			var far_ := l.length()
+			if far_ > 1.2: # a gun rolls along its wheels: turn it the way it must go, muzzle or trail first
+				point = atan2(l.x, l.y)
+				if absf(wrapf(point - gy[k], -PI, PI)) > PI * 0.5: point += PI
+				if hands > 0.0: there = false
+			var off := wrapf(point - gy[k], -PI, PI)
+			gy[k] = wrapf(gy[k] + clampf(off, -dt * 0.22 * hands, dt * 0.22 * hands), -PI, PI)
+			if far_ > 0.02:
+				var m := minf(far_, dt * Data.HAND_SPEED * 1.6 * Weather.of("guns") * hands * (maxf(0.0, cos(off * 1.6)) if far_ > 1.2 else 0.5))
+				gx[k] += l.x / far_ * m
+				gz[k] += l.y / far_ * m
+			if (far_ > 0.3 or absf(off) > 0.06) and hands > 0.0:
+				g_push[k] = 1
+				pushing = true
+				g_set[k] = maxf(g_set[k], game.now - 2.5) # nobody loads while the gun is moving
+			v = drive_team(k, to + Vector2(c - s * 17.0, -s - c * 17.0), dt, 2.6)
+		if g_dead[k] == 0:
+			sum += Vector2(gx[k] - x * c, gz[k] + x * s)
+			n += 1
+		var h := Vector2(tx[k], tz[k])
+		lo = lo.min(Vector2(gx[k], gz[k])).min(h)
+		hi = hi.max(Vector2(gx[k], gz[k])).max(h)
+	all_box = Rect2(lo, hi - lo).grow(4.0)
+	if moving:
+		if there or n == 0:
+			position = Vector3(goal.x, 0, goal.y)
+			order = "none"
+			speed = 0.0
+			settled = game.now
+			run_after()
+		else: # the battery is where its guns are
+			position = Vector3(sum.x / n, 0, sum.y / n)
+			speed = fast
+	if crewed:
+		gun_line = pos2()
+		gun_yaw = rotation.y
+		if game.now > evened and fighting.is_empty():
+			evened = game.now + 1.5
+			even_out()
+
+# ---------- leaving the guns, and coming back to them ----------
+
+func crew_sense() -> void: # an enemy is upon them: stand by the guns, or run? And is it safe to go back?
+	if d.k != "art" or dummy or Wall.on and side == Wall.side: return
+	if not left:
+		if game.now < brave_until or guns_left() == 0 or not (initiative or led or side in game.ai_sides): return
+		for e in foes():
+			if e.side == side or not e.alive() or e.state != "ready" or e.dummy or e.d.k == "art" or e.breaking(): continue
+			var near := edge_guns(e)
+			if near > (90.0 if e.is_cav() else 16.0): continue # horsemen are there in a moment
+			if not (e.is_cav() and e.speed > 2.0 or e.order == "attack" and e.charge or e in fighting): continue
+			var stay: float = clampf(d.disc * 0.4 + (0.2 if game.friends_near(self) > 0 else -0.15), 0.05, 0.6)
+			if e.is_cav() and near > 20.0: stay *= 0.4 # most run in time when horsemen come
+			if randf() < stay: brave_until = game.now + 15.0
+			else: leave_guns(e)
+			return
+		return
+	safe = false
+	for o in mates(): if o.side == side and o.square() and o.state == "ready" and o.centre().distance_to(men_mid()) < maxf(o.hx, 14.0): safe = true
+	if guns_left() == 0: return
+	for e in foes():
+		if e.side != side and e.alive() and e.state == "ready" and edge_guns(e) < 50.0:
+			risk_at = game.now
+			if order == "none" and gap_to(e) < 30.0 and fighting.is_empty(): go(refuge(e), rotation.y, 0.0, true)
+	if game.now - risk_at < 6.0 or mor < 1.0 or men < 4 or order == "move" and goal.distance_to(gun_line) < 9.0 and pos2().distance_to(gun_line) > 14.0: return
+	if pos2().distance_to(gun_line) > 14.0:
+		go(gun_line - Vector2(sin(gun_yaw), cos(gun_yaw)) * 6.0, gun_yaw, 0.0, true)
+		if side == 0 and goal.distance_to(gun_line) < 9.0: game.say("%s: the crews run back to their guns" % title, true)
+	else:
+		on_foot(false)
+		safe = false
+		clear_orders()
+		away_until = -1.0
+		speed = 0.0
+		position = Vector3(gun_line.x, 0, gun_line.y)
+		arrange("guns", natural_width("guns"), gun_yaw, false, 1.0)
+		settled = game.now
+		g_set.fill(game.now)
+		g_lay.fill(INF)
+
+func refuge(from: Battalion) -> Vector2: # behind the nearest infantry that still stands, into a square if horsemen come
+	var here := men_mid()
+	var best: Battalion = null
+	var bd := 170.0
+	for o in game.units:
+		if o.side != side or o.d.k != "inf" or o.state != "ready" or o.men < 60 or not o.fighting.is_empty(): continue
+		var l := here.distance_to(o.centre()) * (0.5 if o.square() and from.is_cav() else 1.0)
+		if l < bd:
+			bd = l
+			best = o
+	if best != null and best.square(): return best.centre()
+	var way := (here - from.centre()).normalized()
+	if best != null and (best.centre() - here).dot(way) > -20.0: return best.to_field(0, best.z0 - 9.0)
+	return here + (way + Vector2(0, -0.4 if side == 0 else 0.4)).normalized() * 85.0
+
+func on_foot(yes: bool) -> void: # without the guns they are light on their feet
+	left = yes
+	if yes:
+		left_at = game.now
+		gun_d = d
+		d = d.duplicate()
+		d.walk = 1.5
+		d.run = 4.4
+		d.rush = 5.6
+	elif not gun_d.is_empty(): d = gun_d
+
+func leave_guns(from: Battalion) -> void: # run! The guns stay where they are
+	if left or d.k != "art": return
+	wants_tow = false
+	var to := refuge(from)
+	on_foot(true)
+	risk_at = game.now
+	clear_orders()
+	fighting.clear()
+	touch.clear()
+	for k in d.guns: if g_tow[k] == 1:
+		g_tow[k] = 0
+		g_hitch[k] = game.now
+	for i in n0:
+		foe[i] = -1
+		if ac[i] in [1, 2, 3, 5, 6]: ac[i] = 0
+	var way := to - men_mid()
+	arrange("mob", 12.0, atan2(way.x, way.y), false, 1.0)
+	go(to, rotation.y, 0.0, true)
+	away_until = game.now + 9.0
+	if side == 0 or game.gun_line_seen(self): game.say("%s abandons its guns!" % title, side == 1)
+
+func drive_team(k: int, to: Vector2, dt: float, top_: float) -> float:
+	var way := to - Vector2(tx[k], tz[k])
+	var l := way.length()
+	var want := minf(top_, l * 0.9) if l > 0.6 else 0.0
+	var yaw := atan2(way.x, way.y) if l > 1.5 else rotation.y
+	var off := wrapf(yaw - ty[k], -PI, PI)
+	ty[k] = wrapf(ty[k] + clampf(off, -dt * 1.1, dt * 1.1), -PI, PI)
+	if absf(off) > 1.2: want = minf(want, 0.9)
+	tv[k] = move_toward(tv[k], want, dt * 1.8)
+	tx[k] += sin(ty[k]) * tv[k] * dt
+	tz[k] += cos(ty[k]) * tv[k] * dt
+	tp[k] = fposmod(tp[k] + tv[k] * dt / (1.75 if tv[k] < 2.4 else 2.7) * TAU, TAU)
+	return tv[k]
+
+func busy_firing() -> bool:
+	return d.k == "inf" and shown.get("f", -99.0) > game.now - 2.0 and not by_volley
+
+func leave() -> void:
+	state = "gone"
+	fled = men
+	vanish()
+
+func vanish() -> void: # guns that were left behind stay on the field
+	if d.k != "art":
+		visible = false
+		return
+	for m in men_mi: m.visible = false
+	for q in band: for m in q.mi: m.visible = false
+	if flag: flag.visible = false
+
+# ---------- losses ----------
+
+var turned := 0                      # balls and blows the cuirasses have stopped
+
+func edge_to(p: Vector2) -> float: # metres from a spot to the nearest of the ground they cover
+	return Vector2(maxf(maxf(bx0 - p.x, p.x - bx1), 0.0), maxf(maxf(bz0 - p.y, p.y - bz1), 0.0)).length()
+
+func hurt(i: int, dmg: float, by: Battalion, cause: String, push := Vector2.ZERO) -> bool:
+	if mf[i] < 0 or state == "gone": return false
+	var steel: float = d.get("steel", 0.0) # a cuirass turns many a ball and blade, but no cannonball
+	if steel > 0.0 and cause != "shot":
+		var front := push.x * sin(fy[i]) + push.y * cos(fy[i]) <= 0.05
+		if randf() < steel * (1.0 if front else 0.8 if d.get("back", false) else 0.0) * (0.6 if cause == "ball" and by != null and by.d.k == "art" else 1.0):
+			turned += 1
+			return false
+	hp[i] -= dmg
+	if hp[i] > 0.0:
+		if cause != "bayonet": stagger(i, push)
+		return false
+	drop(i, by, cause, push)
+	return true
+
+func stagger(i: int, push: Vector2) -> void: # wounded, but still on his feet
+	if is_cav() or ac[i] == 4: return
+	game.throat.emit(self, "hurt", Vector2(px[i], pz[i]), 0.0)
+	ac[i] = 7
+	at[i] = game.now
+	kn[i] = 0.0
+	var way := push.normalized()
+	vx[i] += way.x * 0.9
+	vz[i] += way.y * 0.9
+
+func shove(i: int, push: Vector2) -> void: # knocked back, reeling, but still up
+	if ac[i] == 4: return
+	vx[i] += clampf(push.x, -4.0, 4.0)
+	vz[i] += clampf(push.y, -4.0, 4.0)
+	if is_cav(): return
+	ac[i] = 7
+	at[i] = game.now
+	var ahead := push.x * sin(fy[i]) + push.y * cos(fy[i])
+	var left := push.x * cos(fy[i]) - push.y * sin(fy[i])
+	kn[i] = 0.0 if push.length() < 0.7 else (1.0 if ahead < 0.0 else 2.0) if absf(ahead) >= absf(left) else 3.0 if left < 0.0 else 4.0
+
+func topple(i: int, far: Vector2, high: float) -> void: # knocked flat and carried so many metres; high: 0 he just goes down, 1 he flies
+	bowl_over(i, far)
+	vx[i] = far.x / 0.57 # see the fall in march(): he slides out after half a second
+	vz[i] = far.y / 0.57
+	mo[i] = high
+
+func bowl_over(i: int, push: Vector2) -> void: # knocked flat; he gets up again
+	ac[i] = 4
+	at[i] = game.now
+	foe[i] = -1
+	vx[i] = push.x * 2.5
+	vz[i] = push.y * 2.5
+	mo[i] = clampf(push.length() * 0.3, 0.1, 0.5)
+
+func drop(i: int, by: Battalion, cause: String, push: Vector2) -> void:
+	var w := Vector2(px[i], pz[i])
+	game.blow_in = 0.0
+	if cause == "captured":
+		captured += 1
+	elif game.film.is_empty() or not game.act_kill(self, i):
+		game.fall(w, fy[i], self, seeds[i], push, Vector2(vx[i], vz[i]), sa[i])
+	if cause != "captured": game.throat.emit(self, "killed" if cause in ["melee", "crash", "bayonet"] else "shot", w, game.blow_in)
+	var f := mf[i]
+	var r := mr[i]
+	mf[i] = -1
+	foe[i] = -1
+	for q in 12: buf[i * 16 + q] = 0.0
+	buf[i * 16 + 7] = -60.0
+	men -= 1
+	if by != null:
+		if cause == "captured": by.taken += 1
+		else: by.kills += 1
+	if lost_log.is_empty() or lost_log[-1][0] < game.now - 1.0: lost_log.append([game.now, 1])
+	else: lost_log[-1][1] += 1
+	# the man behind steps up
+	var end := cnt[f] - 1
+	for q in range(r, end):
+		var m := grid[f * ranks + q + 1]
+		grid[f * ranks + q] = m
+		mr[m] = q
+		if speed < 0.3 and fighting.is_empty() and gape[m] < game.now: gape[m] = game.now + randf_range(1.5, 3.5)
+		var pl := place(f, q)
+		sx[m] = pl.x
+		sz[m] = pl.y
+		sy[m] = pl.z
+	grid[f * ranks + end] = -1
+	cnt[f] = end
+	if men <= 0 and state != "gone":
+		state = "gone"
+		fled = 0
+		if flag: flag.visible = false
+
+func near_box(p: Vector2, m: float) -> bool:
+	return p.x > bx0 - m and p.x < bx1 + m and p.y > bz0 - m and p.y < bz1 + m
+
+func ray(from: Vector2, way: Vector2, near: float, far: float, y0 := -999.0, rise := 0.0) -> Vector2: # the first man in the path of a ball: distance, who
+	# does it cross the ground they stand on at all?
+	var lo := near
+	var hi := far
+	if absf(way.x) > 0.0001:
+		var p := (bx0 - 0.6 - from.x) / way.x
+		var q := (bx1 + 0.6 - from.x) / way.x
+		lo = maxf(lo, minf(p, q))
+		hi = minf(hi, maxf(p, q))
+	elif from.x < bx0 or from.x > bx1: return Vector2(-1, -1)
+	if absf(way.y) > 0.0001:
+		var p := (bz0 - 0.6 - from.y) / way.y
+		var q := (bz1 + 0.6 - from.y) / way.y
+		lo = maxf(lo, minf(p, q))
+		hi = minf(hi, maxf(p, q))
+	elif from.y < bz0 or from.y > bz1: return Vector2(-1, -1)
+	if hi <= lo: return Vector2(-1, -1)
+	var r := 0.62 if is_cav() else 0.27
+	var best := hi + 0.7
+	var who := -1
+	for i in n0:
+		if mf[i] < 0 or ac[i] == 4: continue
+		var dx := px[i] - from.x
+		var dz := pz[i] - from.y
+		var t := dx * way.x + dz * way.y
+		if t < near or t > best: continue
+		if absf(dx * way.y - dz * way.x) < r:
+			if y0 > -900.0 and y0 + rise * t - Land.h(px[i], pz[i]) > (2.6 if is_cav() else 1.85): continue # it passes over his head
+			best = t
+			who = i
+	return Vector2(best, who)
+
+func shoved() -> void: # run on a thread: reads only the battle's snapshot, writes only this unit's men
+	var gx_: PackedFloat32Array = game.qx
+	var gz_: PackedFloat32Array = game.qz
+	var qu: PackedInt32Array = game.qu
+	var qvx: PackedFloat32Array = game.qvx
+	var qvz: PackedFloat32Array = game.qvz
+	var nxt: PackedInt32Array = game.next_
+	var heads: PackedInt32Array = game.heads
+	var kinds: PackedInt32Array = game.kinds
+	var flags: PackedInt32Array = game.qf # bit 0: he is held where he is by a fight or a fall, bit 1: he has an opponent, bit 2: he is falling back
+	var me: int = game.units.find(self)
+	var let: int = game.units.find(passing) if passing != null else -1
+	var cav := is_cav()
+	var r0 := 0.62 if cav else 0.27
+	var m0 := 6.0 if cav else 1.0
+	var j0 := q0
+	var room := not fighting.is_empty() and form != "square" and state == "ready" # a man with a bayonet needs room to use it
+	var chase := cav and prey > 0.0
+	var apart := (2.4 if chase else 2.2) if cav else 1.4
+	var near_ := (2.8 if chase else 2.6) if cav else 1.6
+	var span := 2 if chase else 1
+	for i in n0:
+		if mf[i] < 0: continue
+		var j := j0
+		j0 += 1
+		var x := gx_[j]
+		var z := gz_[j]
+		var ox := 0.0
+		var oz := 0.0
+		var jm := 0.0
+		var pace := 99.0 # how fast the friend in front of him lets him go
+		var way := 0.0
+		var back_ := 0.0
+		var ux := 0.0
+		var uz := 0.0
+		var rushing := cav and foe[i] < 0 and mo[i] > 0.12 and (room or ring != null)
+		if rushing:
+			ux = sin(fy[i])
+			uz = cos(fy[i])
+		elif room and foe[i] >= 0:
+			ux = fx[i] - x
+			uz = fz[i] - z
+			var ul := sqrt(ux * ux + uz * uz) + 0.01
+			ux /= ul
+			uz /= ul
+		var cx := int(floor(x / 1.8))
+		var cz := int(floor(z / 1.8))
+		for a in range(cx - span, cx + span + 1):
+			for b in range(cz - span, cz + span + 1):
+				var h := heads[(a * 73856093 ^ b * 19349663) & 16383]
+				while h >= 0:
+					if h != j and qu[h] != let:
+						var dx := x - gx_[h]
+						var dz := z - gz_[h]
+						var dd := dx * dx + dz * dz
+						var kind := kinds[qu[h]] # bit 0 horse, bit 1 side
+						var horse := kind & 1
+						var rr := r0 + (0.62 if horse else 0.27)
+						if (room and foe[i] >= 0 or rushing) and (kind >> 1) == side and horse == (1 if cav else 0):
+							var ahead := -(dx * ux + dz * uz)
+							var beside := dx * uz - dz * ux
+							if ahead > (0.8 if cav else 0.35) and ahead < near_ and absf(beside) < (0.8 if cav else 0.45) and not flags[h] & 4: # he does not push past a comrade: he waits behind him, or finds the gap
+								pace = minf(pace, maxf(0.0, qvx[h] * ux + qvz[h] * uz))
+								way += signf(beside + 0.001 * (h % 2 * 2 - 1)) * (0.6 - absf(beside))
+							elif ahead > -0.2 and ahead < 0.9 and absf(beside) < 1.1: way += signf(beside) * 0.12 # not into the man next to him
+							if ahead < -0.5 and ahead > -1.7 and absf(beside) < 0.7 and flags[h] & 2: back_ = 1.0
+						var wide := rr
+						if room and horse == (1 if cav else 0):
+							if foe[i] >= 0: wide = apart if (kind >> 1) == side else 1.7 if cav else 1.05
+							elif not cav and flags[h] & 2 and (kind >> 1) == side: wide = 1.05
+							if flags[h] & 4 and (kind >> 1) == side: wide = maxf(rr, wide * 0.6) # he lets the tired man through
+						if dd < wide * wide and dd >= rr * rr: # elbow room, taken gently
+							var l2 := sqrt(dd)
+							var firmly := 0.8 if flags[h] & 1 else 0.6 # who is held by a fight cannot make room himself
+							ox += dx * (wide - l2) / l2 * firmly
+							oz += dz * (wide - l2) / l2 * firmly
+						if dd < rr * rr:
+							var l := sqrt(dd) + 0.001
+							var share := 1.0 if flags[h] & 1 and horse == (1 if cav else 0) else (6.0 if horse else 1.0) / (m0 + (6.0 if horse else 1.0))
+							if l < 0.01:
+								dx = 0.01 * (1.0 if j > h else -1.0)
+								l = 0.01
+							var k := (rr - l) / l * share * (1.6 if room and not cav else 1.0)
+							ox += dx * k
+							oz += dz * k
+							if horse and not cav: # thrown aside by the weight of the horse
+								ox += qvx[h] * 0.07
+								oz += qvz[h] * 0.07
+							if qu[h] != me and (kind >> 1) == side: jm += 1.0
+					h = nxt[h]
+		kx[i] = clampf(ox, -0.9, 0.9)
+		kz[i] = clampf(oz, -0.9, 0.9)
+		jam[i] = minf(jm, 5.0)
+		queue_[i] = pace
+		slip[i] = clampf(way * 2.5, -1.0, 1.0)
+		behind[i] = back_
+
+func lost_in(secs: float) -> int: # men lost in the last so many seconds
+	var s := 0
+	for q in lost_log: if q[0] > game.now - secs: s += q[1]
+	return s
+
+func recent_share(secs: float) -> float:
+	var s := 0
+	while not lost_log.is_empty() and lost_log[0][0] < game.now - 240.0: lost_log.pop_front()
+	for q in lost_log:
+		if q[0] > game.now - secs: s += q[1]
+	return float(s) / maxf(1.0, men + s)
+
+# ---------- thinking, five times a second ----------
+
+var near_e: Array[Battalion] = []                     # enemies and friends within reach of anything, looked up once a second: a great battle has too many to ask everybody
+var near_f: Array[Battalion] = []
+var near_at := -99.0
+
+func look_round() -> void:
+	near_at = game.now + 1.0
+	near_e = [] as Array[Battalion]
+	near_f = [] as Array[Battalion]
+	var c := centre()
+	for o in game.units:
+		if o == self or o.state == "gone" or o.centre().distance_to(c) > 660.0 + o.hx: continue
+		if o.side == side: near_f.append(o)
+		elif o.seen: near_e.append(o)
+
+func foes() -> Array[Battalion]:
+	if game.now >= near_at or game.now < near_at - 1.5: look_round()
+	return near_e
+
+func mates() -> Array[Battalion]:
+	if game.now >= near_at or game.now < near_at - 1.5: look_round()
+	return near_f
+
+func think(dt: float) -> void:
+	if state == "gone": return
+	if men <= 0:
+		state = "gone"
+		return
+	if state == "rout":
+		flee(dt)
+		return
+	if Wall.on: Wall.choose(self)
+	if quarry != null:
+		if not is_instance_valid(quarry) or not quarry.alive() or quarry.fate != "" or not quarry.seen: halt()
+		else: chase(quarry)
+	contacts(dt)
+	look_ahead()
+	if dummy: stand_to()
+	if dummy:
+		if men < laid_out * 0.86 and speed < 0.3 and fighting.is_empty(): tidy()
+		return
+	stand_to()
+	morale(dt)
+	if state != "ready": return
+	if d.k == "inf": musketry(dt)
+	elif d.k == "art":
+		crew_sense()
+		if not left: gunnery(dt)
+	elif has_carbines(): carbines(dt)
+	if men < laid_out * 0.86 and speed < 0.3 and fighting.is_empty(): tidy()
+	if initiative and side == 0: officer_sense()
+
+func stand_to() -> void: # with the enemy near they no longer stand at ease
+	if d.k != "inf": return
+	var up := aiming > 0.0 or busy_firing() or not due.is_empty() or by_volley or form == "square"
+	if not up and state == "ready" and not hold_fire:
+		for e in foes():
+			if e.side != side and e.state == "ready" and e.men > 0 and gap_to(e) < reach() * (1.7 if alert else 1.45): up = true
+	if up == alert: return
+	alert = up
+	alert_at = game.now if up else -99.0
+	param("alert", game.now if up else -game.now)
+
+func contacts(dt: float) -> void:
+	var was := fighting.size()
+	fighting.clear()
+	for e in foes():
+		if e.side == side or e.state == "gone" or e.men <= 0: continue
+		if safe or e.safe: continue
+		if e.centre().distance_to(centre()) > hx + e.hx + 60.0: continue
+		if Wall.on and Wall.hides(men_mid(), e.men_mid()) and game.now - float(touch.get(e, -99.0)) > 2.0: continue
+		if gap_to(e) < (2.2 if is_cav() or e.is_cav() else 1.4) or game.now - float(touch.get(e, -99.0)) < 2.0: fighting.append(e)
+	if caught > 0.0 and form == "square" and ridden(): caught = game.now # while they ride about inside, no square closes
+	if fighting.is_empty():
+		if hunting(): return
+		if was > 0:
+			for i in n0:
+				foe[i] = -1
+				if ac[i] in [3, 5, 6]: ac[i] = 0
+			if state == "ready" and (order != "attack" or target == null or target.state == "rout" and (not is_cav() or by_volley)):
+				settle_here()
+				if order == "attack": halt()
+				dress_at = game.now
+		hit_done.clear()
+		return
+	if was == 0:
+		fight_since = game.now
+		aiming = 0
+	for e in fighting:
+		if speed > (3.0 if is_cav() else 1.6) and order == "attack" and charge and not hit_done.has(e): crash(e)
+		if is_cav() and e.state != "rout": e.last.cav = game.now
+		var w: String = e.side_of(centre())
+		if w != "front" and e.state == "ready" and e.d.k == "inf": e.last[w] = game.now
+
+func settle_here() -> void: # after a fight, dress the ranks where the men now stand
+	if men <= 0 or form == "square" or dummy: return
+	if order == "move" and goal.distance_to(men_mid()) > 8.0: # the fight is over, the order still stands
+		go(goal, goal_yaw, goal_width, running)
+		return
+	var yaw := rotation.y
+	if order == "attack" and form != "guns": yaw = heading
+	var p := men_mid() - Vector2(sin(yaw), cos(yaw)) * (z0 + z1) * 0.5
+	goal = p
+	arrange(form, width, yaw)
+
+# the moment of impact: weight and speed. The riders themselves do the damage, in Battle.duels()
+func crash(e: Battalion) -> void:
+	hit_done[e] = true
+	var m := clampf(speed / d.rush, 0.0, 1.2) * (1.0 - 0.45 * tiredness())
+	if is_cav() and e.firm() and e.men > 60 and e != target and target != null and target.state != "gone": # they brush past a square on the way to someone else
+		for k in int(men * randf_range(0.01, 0.03)): drop_front(e, "bayonet", fwd() * -0.6)
+		mor -= 1.5
+		return
+	if is_cav() and e.firm() and e.men > 60: # horses will not go onto a hedge of bayonets
+		for k in int(men * randf_range(0.015, 0.03) * (0.6 if d.get("lance", false) else 1.0)): drop_front(e, "bayonet", fwd() * -0.6)
+		if d.get("lance", false):
+			for k in randi_range(1, 4): e.drop_near(self, "lance", fwd() * 0.6)
+		last.crash = game.now
+		last["crash_size"] = 1.5
+		mor -= 2.0
+		clear_orders()
+		ring = e
+		flung = 0
+		ring_since = game.now
+		ring_end = game.now + randf_range(14.0, 20.0)
+		hx = e.hx * 1.42 + 11.0
+		z0 = -hx
+		z1 = hx
+		balk.resize(n0)
+		balk.fill(0.0)
+		var shy := clampf(0.75 - 0.16 * d.mass + 0.06 * tiredness(), 0.3, 0.65) # about half of the horses refuse, of heavy ones fewer (his decision, 31 Dec 2026)
+		for i in n0: # each rides on until he meets the bayonets, or finds no way to them
+			if randf() < shy: balk[i] = randf_range(1.2, 6.5)
+			foe[i] = -1
+			about[i] = game.now + randf_range(1.0, 3.0)
+			var side_ := (px[i] - e.mid.x) * -cos(heading) + (pz[i] - e.mid.y) * sin(heading)
+			kn[i] = signf(side_ + 0.01) * (1.0 if randf() < 0.8 else -1.0) # round by the nearer corner
+		game.say("%s swirls around the square of %s" % [title, e.title], side == 0)
+		game.sound("melee_hit", centre(), 0.6)
+		return
+	var side_on := e.side_of(centre())
+	e.last.crash = game.now
+	e.last["braced"] = side_on == "front" and e.form in ["two", "line", "attack"] and not e.busy_forming() # in ranks and facing them
+	if e.form == "square" and is_cav():
+		e.caught = game.now
+		e.mor -= 3.0
+	e.last["crash_size"] = clampf((2.5 + 2.6 * d.mass * by_form("mass", 1.0) * m if is_cav() else (3.5 + 4.5 * d.mass * by_form("mass", 1.0) * m) * 0.6), 0.0, 11.0) # they are fought in their ranks now, not only ridden over
+	if is_cav():
+		drive = (3.0 + 2.0 * d.mass) * m # a length or two, then they are in the thick of it and stay there
+		flung = 0
+	else: # every man carries his own weight into the first blow
+		drive = 1.5 * d.mass * by_form("mass", 1.0) * m
+		for i in n0: if mf[i] >= 0 and ac[i] != 4: mo[i] = m
+	game.sound("melee_hit", e.centre(), 1.0)
+	if is_cav(): game.say("%s crashes into %s%s" % [title, e.title, "" if side_on == "front" else " from the " + side_on], side == 0)
+
+func leave_ring() -> void: # out of the whirl: the unit is wherever its men are
+	if ring != null and ring.men > 0 and ring.state == "ready": shun = game.now + 9.0
+	for i in n0: mo[i] = 0.0
+	ring = null
+	var m := men_mid()
+	position = Vector3(m.x, 0, m.y)
+	measure()
+
+# the chance that a blow tells, from the mod's attack, charge and defence
+func edge_over(e: Battalion) -> float:
+	var fresh := game.now - fight_since < 20.0 and order == "attack" and charge
+	var a: float = d.atk + by_form("atk", 0.0) + (d.chg + by_form("chg", 0.0) if fresh and not e.square() else 0.0) - e.d.def - e.by_form("def", 0.0)
+	if is_cav() and not e.is_cav(): a += -12.0 if e.square() else 6.0
+	if square() and e.is_cav(): a += 14.0
+	var w: String = e.side_of(centre())
+	if w == "flank": a += 9.0
+	elif w == "rear": a += 19.0
+	if e.state == "rout": a += 25.0
+	elif e.breaking(): a += 16.0 # they show us their backs
+	a -= 9.0 * tiredness()
+	a -= clampf(climb(e.centre()) * 45.0, -6.0, 6.0) # blows fall harder from above
+	var k := clampf(1.0 + a / 13.0, 0.15, 3.4)
+	if d.k == "inf" and not square() and e.is_cav(): # ridden down, they can barely strike back
+		if last.get("braced", false): k *= 0.3 if game.now - last.crash < 9.0 else 0.8 # in line with their front to them they can defend themselves, though not as a square does
+		else: k *= 0.0 if game.now - last.crash < 9.0 else 0.5 # his rule: horsemen lose nobody to men who were not ready for them
+	if d.k == "art": k *= 0.6
+	if e.work >= 0: k *= Works.edge(self, e)
+	return k
+
+func side_of(p: Vector2) -> String:
+	if form == "square" or form == "mob": return "front"
+	var q := body_unit(p)
+	var beyond := maxf(0.0, absf(q.x) - hx)
+	if q.y > z0 and q.y > beyond * 0.45 - 3.0: return "front"
+	return "flank" if q.y > z0 - 2.0 - beyond else "rear"
+
+func drop_near(by: Battalion, cause: String, push: Vector2) -> void: # one of the men closest to the enemy
+	var c := by.centre()
+	var q := body_unit(c)
+	var best := -1
+	var bd := 1e9
+	for k in 7:
+		var f := randi() % files
+		if cnt[f] == 0: continue
+		var m := grid[f * ranks + (0 if randf() < 0.6 else randi() % cnt[f])]
+		if form == "mob" or q.y < z0: m = grid[f * ranks + cnt[f] - 1]
+		var x := sx[m] - q.x
+		var z := sz[m] - q.y
+		x = maxf(0.0, absf(x) - by.hx)
+		var dd := x * x + z * z + randf() * 6.0
+		if dd < bd:
+			bd = dd
+			best = m
+	if best < 0:
+		for m in n0:
+			if mf[m] >= 0:
+				best = m
+				break
+	if best >= 0: hurt(best, 1.0 if cause != "captured" and randf() < 0.4 else 9.0, by, cause, push)
+
+func drop_front(by: Battalion, cause: String, push: Vector2) -> void:
+	for k in 8:
+		var f := randi() % files
+		if cnt[f] > 0:
+			hurt(grid[f * ranks], 9.0, by, cause, push)
+			return
+
+# ---------- muskets ----------
+
+func reload_time() -> float:
+	return Data.LOAD * d.get("serve", 1.0) * (1.0 - (d.rel + (8.0 if ripple and form == "line" else 0.0)) / 160.0) * (1.0 + 0.4 * tiredness()) * Weather.of("load")
+
+func in_arc(i: int, e: Battalion) -> bool: # is the enemy in front of this man, clear of his own neighbours?
+	if e.ring == self or form == "loose": return true # skirmishers turn where they stand
+	var way := e.near_point(Vector2(px[i], pz[i])) - Vector2(px[i], pz[i])
+	return way.dot(Vector2(sin(now_face(i)), cos(now_face(i)))) > way.length() * 0.72 # about 44 degrees to either side: he turns to aim, the regiment stays as it is
+
+func now_face(i: int) -> float: # the front he belongs to, not the way he happens to look
+	return rotation.y + (sy[i] if form == "square" else 0.0)
+
+var aim_on := false             # they are firing at somebody: each man turns towards him
+var aim_mid := Vector2.ZERO      # the middle of that enemy, and half his front
+var aim_arm := Vector2.ZERO
+var crooked_at := -1.0           # since when too few can bring their muskets to bear
+var wheeled_at := -99.0          # when the officer last turned the whole regiment
+var crooked := false             # too few of its men can bring their muskets to bear
+var due: Array = [] # [when, man, enemy]: men with a finger on the trigger
+
+func musketry(dt: float) -> void:
+	var now: float = game.now
+	var circled: bool = form == "square" and fighting.all(func(o): return o.ring == self)
+	foe_near = false
+	aim_on = false
+	if speed > 0.4 or not fighting.is_empty() and not circled or busy_forming():
+		if aiming > 0.0 or not due.is_empty() or busy_firing():
+			due.clear()
+			shown["f"] = -99.0
+			for i in n0:
+				if ac[i] == 1 or ac[i] == 2 and not fighting.is_empty(): ac[i] = 0
+		aiming = 0.0
+		return
+	var men_ := firing_line()
+	for i in men_:
+		if ac[i] == 2 and now > nx[i]: ac[i] = 0
+	if ammo <= 0 or hold_fire or melee: return
+	if form == "square":
+		square_fire(dt)
+		return
+	sq_shot = false
+	var e := foe_in_range()
+	aiming_at = e
+	if e == null:
+		aiming = 0.0
+		return
+	foe_near = true
+	aim_mid = e.centre()
+	aim_arm = Vector2(cos(e.rotation.y), -sin(e.rotation.y)) * e.hx * 0.95
+	aim_on = true
+	shade = Abreast.screen(game, self, e)
+	var e2 := other_foe(e, men_) # a wide line: the part that has somebody else before it fires at him
+	aim2 = e2 != null
+	if aim2:
+		aim_mid2 = e2.centre()
+		aim_arm2 = Vector2(cos(e2.rotation.y), -sin(e2.rotation.y)) * e2.hx * 0.95
+		shade2 = Abreast.screen(game, self, e2)
+	var able := PackedInt32Array()
+	var turned_ := 0
+	for i in men_:
+		var t_: Battalion = e2 if aim2 and aim_two[i] == 1 else e
+		if not in_arc(i, t_): continue
+		turned_ += 1
+		var sh: Array = shade2 if t_ == e2 else shade
+		if sh.is_empty() or not Abreast.shaded(sh, Vector2(px[i], pz[i]), t_.near_point(Vector2(px[i], pz[i]))): able.append(i) # nobody fires through friends
+	crooked = turned_ < men_.size() * 0.35
+	if not crooked: crooked_at = -1.0
+	elif crooked_at < 0.0: crooked_at = now
+	masked = able.size() < turned_ * 0.5
+	if not masked: shut_at = -1.0
+	elif shut_at < 0.0: shut_at = now
+	men_ = able
+	if men_.is_empty(): return
+	if ripple and form == "line": # platoon after platoon, so that the fire never stops
+		aiming = 0.0
+		if now < platoon_at: return
+		var got := PackedInt32Array()
+		var all := 0
+		for i in men_:
+			if mf[i] * 6 / files != platoon: continue
+			all += 1
+			if ac[i] == 0 and now >= nx[i]: got.append(i)
+		if all == 0: platoon = (platoon + 1) % 6
+		if got.size() < all * 0.9 or all == 0: return # the whole company fires, nobody is left out
+		for i in got:
+			ac[i] = 1
+			at[i] = now + randf() * 0.15
+			due.append([now + 1.35 + absf(randfn(0.0, 0.08)), i, e2 if aim2 and aim_two[i] == 1 else e])
+		var from := Vector2(px[got[got.size() / 2]], pz[got[got.size() / 2]])
+		if not game.each_shot: game.later(now + 1.35, func(): if state == "ready": game.sound("volley", from, 0.55))
+		game.gunfire += got.size() * 0.02
+		platoon = (platoon + 1) % 6
+		platoon_at = now + maxf(1.3, reload_time() / 6.0)
+		if platoon == 0: spend()
+		volleys += 1
+		return
+	if alert_at > now - 1.6: return # first the muskets come up
+	var together: bool = by_volley or form == "line" # three ranks as one, or company after company above. Two lines begin with a volley and then load and fire each for himself
+	if (volleys == 0 or together) and not circled:
+		if aiming > 0.0:
+			if now > aiming: aiming = 0.0
+			return
+		var ready_ := 0
+		for i in men_:
+			if ac[i] == 0 and now >= nx[i]: ready_ += 1
+		if ready_ < men_.size() * 0.86: return
+		var roll_time := 0.6 if by_volley else 1.0 if form == "line" else 2.6
+		aiming = now + 2.2 + roll_time
+		volley_at = now
+		volleys += 1
+		spend()
+		var roll := randi() % 2 # the volley runs down the line from one end
+		for i in men_:
+			if ac[i] != 0: continue
+			ac[i] = 1
+			var late := roll_time * absf(roll - float(mf[i]) / files)
+			at[i] = now + randf() * 0.2 + late * 0.85
+			due.append([now + 1.75 + late + absf(randfn(0.0, 0.10)), i, e2 if aim2 and aim_two[i] == 1 else e])
+		for part in 0 if game.each_shot else 1 if together else 3:
+			game.later(now + 1.75 + roll_time * part * 0.3, func():
+				if state == "ready" and not due.is_empty(): game.sound("volley", centre(), clampf(men_.size() / 250.0, 0.5, 1.0) * (1.0 if part == 0 else 0.6)))
+		game.gunfire += men_.size() * 0.02
+	else:
+		for i in men_:
+			if ac[i] == 0 and now >= nx[i] and randf() < dt / 1.6:
+				if form == "loose" and cnt[mf[i]] > 1: # skirmishers work in pairs: one always has a loaded musket
+					var pal := grid[mf[i] * ranks + mini(mr[i] ^ 1, ranks - 1)]
+					if pal >= 0 and pal != i and (ac[pal] == 1 or ac[pal] == 2 and now - at[pal] < reload_time() * 0.45): continue
+				ac[i] = 1
+				at[i] = now
+				due.append([now + randf_range(1.0, 1.7), i, e2 if aim2 and aim_two[i] == 1 else e])
+		shown["f"] = now
+		if randf() < dt / reload_time(): spend()
+
+var aim2 := false                # a part of the line fires at a second enemy
+var aim_mid2 := Vector2.ZERO
+var aim_arm2 := Vector2.ZERO
+var aim_two := PackedByteArray() # for each man: 1 if the second enemy is his
+var second: Battalion = null
+var second_at := -1.0
+var shade2: Array = []
+
+func other_foe(e: Battalion, men_: PackedInt32Array) -> Battalion: # whom the men fire at who cannot bring their muskets to bear on the first, or have another enemy much nearer. Looked at twice a second
+	if form in ["loose", "square"] or not keeps_ranks(): return null
+	var now: float = game.now
+	if aim_two.size() != n0: aim_two.resize(n0)
+	if second != null and (not is_instance_valid(second) or second.state == "gone" or second.men <= 0 or second == e): second_at = -1.0
+	if now < second_at: return second
+	second_at = now + 0.5 + randf() * 0.2
+	second = null
+	var bd := reach()
+	for o in foes():
+		if o == e or o.side == side or o.state != "ready" or o.men <= 0: continue
+		if not o.fighting.is_empty(): continue # not into a melee of our own men
+		if Wall.on and Wall.hides(men_mid(), o.men_mid()): continue
+		var g := gap_to(o)
+		if g > bd: continue
+		var q := to_unit(o.near_point(pos2()))
+		if q.y < 1.0 or absf(q.x) - hx > q.y * 0.65: continue
+		if game.friend_in_way(self, o): continue
+		bd = g
+		second = o
+	if second == null: return null
+	var some := 0
+	for i in men_:
+		var w := Vector2(px[i], pz[i])
+		var a1 := in_arc(i, e)
+		var two := in_arc(i, second) and (not a1 or e != target and second.near_point(w).distance_squared_to(w) < e.near_point(w).distance_squared_to(w) * 0.85)
+		aim_two[i] = 1 if two else 0
+		if two: some += 1
+	if some < 6: second = null # not worth a word of command
+	return second
+
+func refill(n: int) -> float: # out of a wagon: n rounds for every man or gun. How many that took
+	if d.k == "inf":
+		n = mini(n, pouch - ammo)
+		ammo += n
+		return float(maxi(0, n) * men)
+	var got := 0
+	for q in d.guns:
+		if g_dead[q] > 0 or gun_shots[q] >= pouch: continue
+		gun_shots[q] += 1
+		got += 1
+	ammo = 0
+	for q in d.guns: if g_dead[q] == 0: ammo += gun_shots[q]
+	ammo = ceili(ammo / float(maxi(1, guns_left())))
+	return float(got)
+
+func spend() -> void: # a round gone, and the arms feel it
+	ammo -= 1
+	tired += Data.TIRE.shot
+
+func pull_triggers() -> void:
+	var now: float = game.now
+	var heard := 0
+	var where := Vector2.ZERO
+	for k in range(due.size() - 1, -1, -1):
+		var q: Array = due[k]
+		if q[0] > now: continue
+		due.remove_at(k)
+		var i: int = q[1]
+		var e: Battalion = q[2]
+		if mf[i] < 0 or ac[i] != 1: continue
+		ac[i] = 2
+		at[i] = now
+		nx[i] = now + reload_time() * randf_range(0.9, 1.15)
+		var sh: Array = shade2 if e == second and e != aiming_at else shade
+		if e == null or e.state == "gone" or e.men <= 0 or not in_arc(i, e) or not sh.is_empty() and Abreast.shaded(sh, Vector2(px[i], pz[i]), e.near_point(Vector2(px[i], pz[i]))):
+			ac[i] = 0
+			nx[i] = now + 0.5
+			continue
+		shoot(i, e)
+		heard += 1
+		if randi() % heard == 0: where = Vector2(px[i], pz[i])
+	if heard > 0 and game.each_shot: game.sound("shots", where, 1.0, heard)
+	elif heard > 0 and aiming == 0.0: game.sound("musket", where, 0.8, mini(heard, 3))
+
+# how long man i stays down: he falls, lies there a moment, and gets up slowly (the same times in ntw.gdshader). A horse only rears
+func down_for(i: int) -> float:
+	if is_cav(): return 2.2
+	return 1.5 + 1.6 * fposmod(seeds[i] * 7.0, 1.0) + 5.0 + 2.0 * fposmod(seeds[i] * 11.0, 1.0)
+
+var sq_shot := false             # the square has fired its first volley
+
+# a square: the side that is threatened fires one volley together, and from then on every man on every side fires at whoever is before him
+func square_fire(dt: float) -> void:
+	var now: float = game.now
+	var aims: Array = [null, null, null, null]
+	var near_ := [1e9, 1e9, 1e9, 1e9]
+	var circled := not fighting.is_empty()
+	for e in foes():
+		if e.side == side or e.state == "gone" or e.men <= 0: continue
+		if Wall.on and Wall.hides(men_mid(), e.men_mid()): continue
+		if e.ring == self or fighting.has(e): # they are all round it
+			for s in 4: if near_[s] > 5.0:
+				aims[s] = e
+				near_[s] = 5.0
+			continue
+		var g := gap_to(e) / clampf(1.0 - 1.2 * climb(e.centre()), 0.8, 1.2)
+		if g > reach() * 1.05: continue
+		if game.friend_in_way(self, e): continue
+		var q := to_unit(e.near_point(men_mid()))
+		var s := int(fposmod(atan2(q.x, q.y) + PI * 0.25, TAU) / (PI * 0.5)) % 4
+		if e.state == "rout": g += 60.0
+		if g < near_[s]:
+			near_[s] = g
+			aims[s] = e
+	var first := -1
+	for s in 4: if aims[s] != null and (first < 0 or near_[s] < near_[first]): first = s
+	aiming_at = aims[first] if first >= 0 else null
+	if first < 0:
+		aiming = 0.0
+		return
+	square_side = first
+	foe_near = true
+	shade = Abreast.screen(game, self, aims[first])
+	masked = false
+	crooked = false
+	if alert_at > now - 1.6: return
+	if aiming > 0.0 and now > aiming: aiming = 0.0
+	var volley := not sq_shot and not circled
+	var got := PackedInt32Array()
+	var all := 0
+	for f in files:
+		var s := f * 4 / files
+		if aims[s] == null: continue
+		for q in range(1 if circled else 0, mini(3, cnt[f])):
+			var i := grid[f * ranks + q]
+			var free := ac[i] == 0 and now >= nx[i]
+			if volley and s == first:
+				all += 1
+				if free: got.append(i)
+			elif free and sq_shot or free and circled:
+				if randf() > dt / 1.4 or not in_arc(i, aims[s]): continue
+				if not shade.is_empty() and Abreast.shaded(shade, Vector2(px[i], pz[i]), aims[s].near_point(Vector2(px[i], pz[i]))): continue
+				if aims[s].ring == self and rider_before(i, aims[s]) == Vector2.INF: continue # he saves his shot until one comes past
+				ac[i] = 1
+				at[i] = now
+				due.append([now + randf_range(0.9, 1.7), i, aims[s]])
+	if volley and all > 0 and got.size() > all * 0.8:
+		sq_shot = true
+		aiming = now + 2.6
+		volley_at = now
+		volleys += 1
+		spend()
+		for i in got:
+			ac[i] = 1
+			at[i] = now + randf() * 0.2
+			due.append([now + 1.6 + absf(randfn(0.0, 0.12)), i, aims[first]])
+		if not game.each_shot: game.later(now + 1.6, func(): if state == "ready" and not due.is_empty(): game.sound("volley", centre(), 0.8))
+		game.gunfire += got.size() * 0.02
+	elif sq_shot:
+		shown["f"] = now
+		if randf() < dt / reload_time(): spend()
+
+func firing_line() -> PackedInt32Array: # who may fire: it depends on the formation
+	var o := PackedInt32Array()
+	var circled := form == "square" and not fighting.is_empty()
+	var deep: int = {"two": (ranks + 1) / 2, "loose": 2 if d.get("wild", false) else 4, "march": 2}.get(form, 3)
+	for f in files:
+		if form == "square" and not circled and f / (files / 4) != square_side: continue
+		for q in range(1 if circled else 0, mini(deep, cnt[f])): o.append(grid[f * ranks + q])
+	return o
+
+var square_side := 0
+
+func foe_in_range() -> Battalion:
+	var best: Battalion = null
+	var bd := reach()
+	for e in foes():
+		if e.side == side or e.state == "gone" or e.men <= 0: continue
+		if Wall.on and Wall.hides(men_mid(), e.men_mid()): continue
+		var g := gap_to(e)
+		g /= clampf(1.0 - 1.2 * climb(e.centre()), 0.8, 1.2) # balls carry further downhill
+		if g > bd and e != target: continue
+		if g > reach() * 1.05: continue
+		if e.state == "rout": g += 60.0
+		if e.fighting.size() > 0: g += 30.0 # avoid shooting into our own men
+		var q := to_unit(e.centre())
+		if form == "loose": pass # to any side
+		elif form != "square":
+			q = to_unit(e.near_point(pos2()))
+			if q.y < 1.0 or absf(q.x) - hx > q.y * 0.65: continue
+		if e == target: g -= 40.0
+		elif e == aiming_at: g -= 18.0 # not back and forth between two of them
+		elif form != "square" and game.friend_in_way(self, e): # no clear line of fire
+			g += 60.0 # rather somebody else; and whoever has a friend before him does not fire (see musketry)
+		if g < bd:
+			bd = g
+			best = e
+			if form == "square":
+				var a := fposmod(atan2(q.x, q.y) + PI * 0.25, TAU)
+				square_side = int(a / (PI * 0.5)) % 4
+	return best
+
+func near_point(p: Vector2) -> Vector2:
+	var q := body_unit(p)
+	return body_field(clampf(q.x, -hx * 0.95, hx * 0.95), clampf(q.y, z0, z1))
+
+func rider_before(i: int, e: Battalion) -> Vector2: # the nearest of a few riders he happens to see before his side of the square
+	var bd := 40.0
+	var at := Vector2.INF
+	var w := Vector2(px[i], pz[i])
+	var look_ := now_face(i)
+	for k in 9:
+		var m := randi() % e.n0
+		if e.mf[m] < 0: continue
+		var q := Vector2(e.px[m], e.pz[m])
+		var l_ := q.distance_to(w)
+		if l_ < bd and (q - w).normalized().dot(Vector2(sin(look_), cos(look_))) > 0.6:
+			bd = l_
+			at = q
+	return at
+
+func shoot(i: int, e: Battalion) -> void:
+	var w := Vector2(px[i], pz[i])
+	var at := e.near_point(w)
+	if e.ring == self: # a rider going past his face of the square
+		at = rider_before(i, e)
+		if at == Vector2.INF: return
+	var way := at - w
+	var l := maxf(1.0, way.length())
+	way /= l
+	if randf() < Data.MISFIRE + Weather.of("misfire"): return # a flash in the pan: no bang, no cloud of smoke
+	game.bang(w + way * 1.75, way)
+	var y0 := Land.h(w.x, w.y) + 1.42
+	var rise := (Land.h(at.x, at.y) + 1.05 - y0) / l
+	var acc: float = d.acc / 18.0 * d.get("aim", 1.0) * (1.0 - 0.25 * tiredness()) * (0.8 if mor < Data.SHAKEN else 1.0)
+	var half := Data.HALF_HIT * reach() / 90.0 # a rifle holds its aim further out
+	var hit := Data.MUSKET_HIT * acc * half / (half + l) * exp(-l / (1.4 * reach())) * hill_fire(rise)
+	if e.form == "loose": hit *= 0.6
+	if e.speed > 6.0: hit *= 0.65
+	if Wall.on and Wall.splits(w.x, w.y, at.x, at.y):
+		if Wall.hides(w, at): return
+		if Wall.deep(at.x, at.y) <= 0.0: hit = minf(0.8, hit * 1.7) # he rests his musket on the parapet
+		else: hit *= 0.32 if not Wall.bare(Wall.piece(at.x)) else 0.65 # only heads and shoulders show above the parapet
+	if work >= 0 and Works.turned(self, at): hit = minf(0.85, hit * Works.W("rest")) # the musket lies on the bank
+	if e.ring == self: hit *= 0.4 # single shots at riders who never keep still
+	if randf() > hit:
+		if not masked or randf() > 0.25: # a wild shot goes over their heads or into the turf
+			game.streak(w, y0, way.rotated(randfn(0.0, 0.05)), rise + (randf_range(1.25, 4.5) / l if randf() < 0.6 else -1.4 / (l * randf_range(0.4, 0.9))), l * randf_range(0.5, 1.5))
+			return # with friends in front, wild shots find them
+	game.ball(self, w, way.rotated(randfn(0.0, 0.035)), 170.0, randf_range(0.95, 2.2) * d.get("punch", 1.0), "small", y0, rise)
+
+func has_carbines() -> bool:
+	return d.k == "cav" and not d.get("lance", false) and not key.contains("heavy") and not key.contains("cui") and not d.get("wild", false)
+
+func carbines(dt: float) -> void: # hussars and dragoons standing close to the enemy shoot from the saddle: noisy, seldom deadly
+	if cartridges <= 0.0 or hold_fire or speed > 0.2 or order != "none" or not fighting.is_empty() or busy_forming() or unsettled: return
+	var e: Battalion = null
+	var bd := 50.0
+	for o in foes():
+		if o.side == side or not o.alive() or o.state != "ready": continue
+		var g := gap_to(o)
+		if g < bd:
+			bd = g
+			e = o
+	if e == null: return
+	if cb.is_empty():
+		cb.resize(n0)
+		cb.fill(-99.0)
+	var now: float = game.now
+	for i in n0:
+		if mf[i] < 0 or mr[i] > 0 or ac[i] != 0 or now - cb[i] < 24.0 or randf() > dt / 5.0 or not in_arc(i, e) or band.any(func(q): return q.man == i): continue
+		cb[i] = now + 0.05
+		cartridges -= 1.0 / maxf(1.0, files)
+		game.later(now + 0.9, func():
+			if mf[i] < 0 or state != "ready" or e.men <= 0: return
+			var w := Vector2(px[i], pz[i])
+			var way := e.near_point(w) - w
+			if Abreast.shaded(Abreast.screen(game, self, e), w, w + way): return
+			var l := maxf(1.0, way.length())
+			way /= l
+			game.bang(w + way * 2.0, way, 2.3)
+			game.sound("shots" if game.each_shot else "musket", w, 1.0, 1)
+			if randf() < 0.10 * exp(-l / 60.0): game.ball(self, w, way.rotated(randfn(0.0, 0.04)), 90.0, randf_range(0.9, 1.8), "small"))
+
+# ---------- guns ----------
+
+func full_crew() -> float: # men a gun needs to be served as quickly as it can be
+	return maxf(4.0, 0.6 * d.men / d.guns)
+
+func way_to(e: Battalion) -> float: # from the guns to the nearest of them
+	return pos2().distance_to(e.near_point(pos2()))
+
+func shells(e: Battalion) -> bool: # howitzers throw their shells over whatever stands between
+	return d.has("lob") and shot_kind != "can" and way_to(e) >= d.near
+
+func gunnery(dt: float) -> void:
+	if ammo <= 0: return
+	if not fighting.is_empty():
+		g_set.fill(game.now)
+		return
+	if hold_fire: return
+	if Wall.on and side != Wall.side and not d.has("lob"):
+		if towed or order == "move": settled = game.now
+		if game.now < settled + 5.0: return
+		if gun_aim.get("dead", false): gun_aim = {}
+		if wall_aim == INF and gun_aim.is_empty() and target == null and (initiative or led or side in game.ai_sides): # first the guns that shoot back, then a breach
+			gun_aim = game.next_gun(self)
+			if gun_aim.is_empty() and Wall.broken() == 0: wall_aim = Wall.curtain(Wall.gate + clampf(position.x - Wall.gate, -90.0, 90.0))
+		if wall_aim != INF or not gun_aim.is_empty():
+			batter(dt)
+			return
+	var tired_ := 1.0 + 0.3 * tiredness()
+	var outside: Battalion = null # somebody to shoot at, but too far round
+	var idle := true
+	for k in files:
+		if g_dead[k] > 0 or g_tow[k] == 1 or cnt[k] < 2 or gun_shots[k] <= 0: continue
+		if game.now < g_set[k] + (2.6 if g_push[k] == 1 else 2.5): # it is still rolling into its place
+			if order == "move": idle = false
+			if g_lay[k] == INF: continue
+		var w := Vector2(gx[k], gz[k])
+		if game.now > g_look[k] or g_foe[k] == null or not is_instance_valid(g_foe[k]) or not g_foe[k].alive():
+			g_look[k] = game.now + randf_range(1.5, 2.8)
+			var got := pick_for(k, w)
+			g_foe[k] = got[0]
+			if outside == null: outside = got[1]
+		var e: Battalion = g_foe[k]
+		if e == null:
+			if g_lay[k] != INF and fighting.is_empty(): g_lay[k] = INF
+			continue
+		idle = false
+		var at := e.near_point(w) if e.hx > 20.0 else e.centre()
+		var yaw := atan2(at.x - w.x, at.y - w.y)
+		if g_lay[k] == INF or absf(angle_difference(g_lay[k], yaw)) > 0.10: g_lay[k] = yaw
+		if g_push[k] == 1 or absf(angle_difference(gy[k], yaw)) > 0.14: continue
+		gun_rate[k] = 1.0 / d.load * clampf(cnt[k] / full_crew(), 0.35, 1.0) / tired_ * (1.9 if game.now < barrage_end else 1.0)
+		gun_load[k] += dt * gun_rate[k]
+		gun_busy[k] = game.now
+		if gun_load[k] >= 1.0:
+			gun_load[k] = randf_range(-0.12, 0.0)
+			fire_gun(k, e)
+	if idle and outside != null and order == "none" and not his() and not (Wall.on and side == Wall.side): # nothing before them, but the enemy stands on their flank: the whole battery takes a new front
+		var way := outside.centre() - pos2()
+		if absf(angle_difference(rotation.y, atan2(way.x, way.y))) > 0.95: go(pos2(), atan2(way.x, way.y))
+
+func pick_for(k: int, w: Vector2) -> Array: # what this one gun should fire at, and who else is there but too far round
+	var far: float = d.can if shot_kind == "can" else d.far
+	var least: float = d.near if d.has("lob") else 0.0 # a howitzer cannot drop its shells close by, and has only canister there
+	var best: Battalion = null
+	var bd := 1e9
+	var other: Battalion = null
+	var od := 1e9
+	for o in foes():
+		if o.side == side or not o.alive(): continue
+		if o.centre().distance_to(w) > far * 1.25 + o.hx + 20.0: continue
+		var at := o.near_point(w) if o.hx > 20.0 else o.centre()
+		var l := at.distance_to(w)
+		if least > 0.0 and l < least and l > d.can: continue
+		if l > (far if shot_kind == "can" else far * clampf(1.0 - climb(o.centre()), 0.85, 1.2) + 8.0): continue # the battery is judged by its nearest gun
+		var lob: bool = d.has("lob") and shot_kind != "can" and l > d.can
+		if Wall.on and not lob and Wall.hides(w, o.men_mid()): continue
+		var turn := absf(angle_difference(rotation.y, atan2(at.x - w.x, at.y - w.y)))
+		var g := l * (1.0 + turn * 0.35)
+		if o == target: g *= 0.001
+		elif o == g_foe[k]: g *= 0.8 # it does not swing about for every little change
+		else: g *= 0.6 if o.form in ["march", "attack", "square"] else 0.75 if o.d.k == "art" and randf() < 0.4 else 1.0
+		g *= 1.0 - 0.25 * absf(((at - w) / maxf(l, 0.1)).dot(Vector2(cos(o.rotation.y), -sin(o.rotation.y)))) # aslant through their ranks the ball meets more men
+		if o.state == "rout": g *= 2.0
+		if o.left: g *= 4.0
+		if turn > 1.0:
+			if g < od:
+				od = g
+				other = o
+			continue
+		if g >= bd: continue
+		if not careless and (o != target or led) and (game.near_ours(self, at, l) if lob else game.lane_blocked(self, w, (at - w) / maxf(l, 0.1), l)): continue
+		bd = g
+		best = o
+	return [best, other]
+
+func batter(dt: float) -> void: # round shot at one piece of the wall, or at the gate
+	var at := Vector2(wall_aim, Wall.front) if gun_aim.is_empty() else Vector2(gun_aim.x, gun_aim.z)
+	var done: bool = false if not gun_aim.is_empty() else Wall.gate_open() if absf(wall_aim - Wall.gate) < 4.0 else Wall.broken() >= 3 or Wall.in_gap(wall_aim)
+	if done:
+		wall_aim = INF
+		return
+	var way := at - pos2()
+	if way.length() > d.far * 1.15: return
+	var turn := angle_difference(rotation.y, atan2(way.x, way.y))
+	if absf(turn) > 1.0:
+		go(pos2(), atan2(way.x, way.y))
+		return
+	for k in files:
+		if g_dead[k] > 0 or g_tow[k] == 1 or cnt[k] < 2 or gun_shots[k] <= 0: continue
+		var point := atan2(at.x - gx[k], at.y - gz[k])
+		g_lay[k] = point
+		if g_push[k] == 1 or absf(angle_difference(gy[k], point)) > 0.14: continue
+		gun_rate[k] = 1.0 / d.load * clampf(cnt[k] / full_crew(), 0.35, 1.0) / (1.0 + 0.3 * tiredness()) * (1.9 if game.now < barrage_end else 1.0)
+		gun_load[k] += dt * gun_rate[k]
+		gun_busy[k] = game.now
+		if gun_load[k] < 1.0: continue
+		var w := Vector2(gx[k] + sin(gy[k]) * 1.5, gz[k] + cos(gy[k]) * 1.5)
+		var to := at - w
+		if not careless and game.lane_blocked(self, w, to.normalized(), to.length()):
+			gun_load[k] = 0.9
+			continue
+		gun_load[k] = randf_range(-0.12, 0.0)
+		gun_kick[k] = game.now
+		if randf() < 0.5: gun_shots[k] -= 1 # they have brought more ball than for a battle
+		ammo = 0
+		for q in d.guns: if g_dead[q] == 0: ammo += gun_shots[q]
+		ammo = ceili(ammo / float(maxi(1, guns_left())))
+		game.roar(w, to.normalized())
+		game.sound("cannon", w, 1.0)
+		game.gunfire += 0.5
+		game.fire_wall(self, w, to.normalized().rotated(randfn(0.0, d.sig * 0.35 * (0.4 + to.length() / 330.0))), to.length())
+
+func fire_gun(k: int, e: Battalion) -> void:
+	var w := Vector2(gx[k] + sin(gy[k]) * 1.5, gz[k] + cos(gy[k]) * 1.5)
+	var at := e.near_point(w) if e.hx > 20.0 else e.centre()
+	var way := at - w
+	var l := way.length()
+	way /= l
+	var lob: bool = d.has("lob") and l > d.can
+	if lob and (l < d.near * 0.9 or shot_kind == "can"):
+		gun_load[k] = 0.9
+		return
+	if not careless and (target != e or led) and (game.near_ours(self, at, l) if lob else game.lane_blocked(self, w, way, l)): # a good officer holds his fire, unless you insist
+		gun_load[k] = 0.9
+		return
+	gun_kick[k] = game.now
+	gun_shots[k] -= 1
+	rounds_fired += 1
+	ammo = 0
+	for q in d.guns: if g_dead[q] == 0: ammo += gun_shots[q]
+	ammo = ceili(ammo / float(maxi(1, guns_left())))
+	game.roar(w, way)
+	game.sound("cannon", w, 1.0)
+	game.gunfire += 0.5
+	if lob: game.throw_shell(self, w, w + (e.centre().lerp(at, 0.5) - w))
+	elif shot_kind == "can" or l < d.can: # canister: a cone of musket balls, murderous close in
+		var y0 := Land.h(w.x, w.y) + 1.15
+		var rise := (Land.h(at.x, at.y) + 1.0 - y0) / l
+		for q in roundi(20.0 + d.bite * 4.5): # a bigger tin holds more balls
+			var off := way.rotated(randfn(0.0, 0.055))
+			if randf() < Data.CANISTER_HIT * (1.0 - 0.35 * tiredness()) * lerpf(1.0, 0.16, minf(1.0, l / d.can)) * hill_fire(rise): game.ball(self, w, off, 210.0, randf_range(1.1, 2.6), "gun", y0, rise)
+			elif randf() < 0.5: game.streak(w, y0, off, rise + randf_range(-0.03, 0.04), l * randf_range(0.4, 1.4))
+	else: game.fire_shot(self, w, at, way.rotated(randfn(0.0, d.sig * Data.gun_spread(l / d.far) * (1.0 + 1.1 * tiredness()))), l)
+
+# ---------- morale ----------
+
+func resolve() -> float: # what a regiment brings by itself: the base all men share, and the small bonus of its card
+	return Data.BASE + float(d.mor) * Data.CARD
+
+func morale(dt: float) -> void:
+	why.clear()
+	var goal_ := resolve()
+	var add := func(v: float, t: String) -> float:
+		why.append([t, v])
+		return v
+	var lost := 1.0 - float(men) / n0
+	for q in Data.TOTAL_LOSS:
+		if lost >= q[0]:
+			goal_ += add.call(q[1] * 0.8, "Heavy losses" if q[0] > 0.3 else "Losses")
+			break
+	var rec := recent_share(35.0)
+	for q in Data.RECENT_LOSS:
+		if rec >= q[0]:
+			goal_ += add.call(q[1], "Men falling fast")
+			break
+	var slow := recent_share(240.0)
+	for q in Data.STEADY_LOSS:
+		if slow >= q[0]:
+			goal_ += add.call(q[1], "Losing men all the time")
+			break
+	if routs > 0: goal_ += add.call(-2.5 * routs, "They have run before")
+	if lost < 0.02: goal_ += add.call(2.0, "Not a man lost" if men == n0 else "Hardly touched")
+	# how the army is doing. A handful of regiments is not an army
+	var army: Dictionary = game.army_of(side)
+	if army.units >= 4:
+		if army.down > 0.5: goal_ += add.call(-4.0, "The army is collapsing")
+		elif army.lost < 0.05: goal_ += add.call(3.0, "The army is untouched")
+		elif army.lost < 0.15: goal_ += add.call(1.5, "The army is in good order")
+	var now: float = game.now
+	if now - last.gun < 14.0: goal_ += add.call(-4.6, "Under cannon fire")
+	elif now - last.small < 8.0: goal_ += add.call(-2.0, "Under musket fire")
+	var crowd := 0.3 if d.get("wild", false) else 1.0 # a loose band has no line that can be turned
+	if Wall.on and side == Wall.side and Wall.deep(mid.x, mid.y) > 0.0: # on a rampart there is no open flank, only the enemy who is over it
+		crowd = 0.2
+		last.crash = -99.0
+	if ring != null or is_cav() and breaking(): pass # they are all round it, or they turned about on purpose: no front and no flank
+	elif now - last.rear < 12.0: goal_ += add.call(-15.0 * crowd, "Attacked from behind")
+	elif now - last.flank < 12.0: goal_ += add.call(-7.0 * crowd, "Attacked in the flank")
+	if ring != null: goal_ += add.call(-(1.0 + 0.26 * (now - ring_since)) * (1.4 - 0.5 * d.disc), "No way into the square")
+	if breaking(): goal_ += add.call((-0.8 if is_cav() else -3.0) * (1.4 - d.disc), "Breaking off") # riders who are called back simply ride away
+	if now - last.crash < 20.0: goal_ += add.call(-float(last.get("crash_size", 7.0)) * (1.25 - 0.6 * d.disc), "Shaken by a charge")
+	if not fighting.is_empty():
+		var cav := false
+		var best := 0
+		var mine := recent_share(15.0)
+		for e in fighting:
+			cav = cav or e.is_cav()
+			var his: float = e.recent_share(15.0)
+			if his > mine: best += 1
+			elif mine > 0.015 and mine > his * 1.4: best -= 1 # a fight where little happens is not a lost one
+		if cav and d.k != "cav" and not square(): goal_ += add.call(-(4.0 + minf(9.0, 0.5 * (now - fight_since))) * (1.35 - 0.5 * d.disc), "Fighting cavalry")
+		elif cav and square(): goal_ += add.call(4.0, "Safe in square")
+		if cav and form == "square" and not square(): goal_ += add.call(-5.0, "Caught before the square was closed")
+		if best != 0: goal_ += add.call(3.0 if best > 0 else -3.0, "Winning the fight" if best > 0 else "Losing the fight")
+		if fighting.size() > 1: goal_ += add.call(-4.0, "Outnumbered")
+	elif d.k == "inf" and aiming_at != null and is_instance_valid(aiming_at) and aiming_at.alive() and aiming_at.d.k == "inf": # a firefight
+		var mine := lost_in(60.0)
+		var his: int = aiming_at.lost_in(60.0)
+		if his > 12 and his > mine * 1.5: goal_ += add.call(2.0, "Winning the firefight")
+		elif mine > 12 and mine > his * 1.5: goal_ += add.call(-2.0, "Losing the firefight")
+	if d.k != "cav" and not d.get("wild", false):
+		var odds: float = game.odds_near(self)
+		if odds > 1.6: goal_ += add.call(2.0, "Stronger here than the enemy")
+		elif odds < 0.5: goal_ += add.call(-2.0, "Weaker here than the enemy")
+	# in this mod weariness weighs more than sudden shocks. Still, tired men hold much longer when nobody is killing them
+	var hurting := clampf(slow / 0.10, 0.3, 1.0)
+	if tired > Data.EXHAUSTED: goal_ += add.call(-13.0 * hurting, "Exhausted")
+	elif tired > Data.VERY_TIRED: goal_ += add.call(-8.0 * hurting, "Very tired")
+	elif tired > Data.TIRED: goal_ += add.call(-4.0 * hurting, "Tired")
+	if order == "attack" and charge and (speed > d.run * 0.9 or not fighting.is_empty() and now - fight_since < 12.0): goal_ += add.call(7.0 if is_cav() else 4.0, "Charging")
+	if now - last.panic < 14.0: goal_ += add.call(-1.5 if d.disc >= 0.8 else -4.0 if d.disc >= 0.6 else -8.0, "Friends are running")
+	var dread := feared()
+	if dread != null: goal_ += add.call(-3.5 * (1.4 - d.disc), "Facing %s" % dread.d.n.to_lower())
+	var near := game.friends_near(self)
+	if near >= 2: goal_ += add.call(4.0, "Flanks secure")
+	elif near == 1: goal_ += add.call(1.5, "Friends beside them")
+	if near > 0 and game.covered(self): goal_ += add.call(1.5, "Friends behind them")
+	if not d.get("scare", false) and game.elite_near(self): goal_ += add.call(2.0, "Inspired by the elite beside them")
+	elif near == 0 and d.k == "inf" and form != "square" and not d.get("wild", false) and not (Wall.on and side == Wall.side) and not (work >= 0 and Works.there(self)): goal_ += add.call(-2.0 - 7.0 * flank_risk(), "Flanks exposed")
+	if d.k == "inf" and form in ["march", "attack"]: goal_ += add.call(5.0, "In column")
+	if Wall.on and side == Wall.side and Wall.deep(mid.x, mid.y) > 0.0:
+		goal_ += add.call(4.0, "Behind walls") if game.inside.is_empty() else add.call(-3.0, "The enemy is in the town")
+	if work >= 0 and Works.there(self): goal_ += add.call(Works.W("calm"), "Behind earthworks")
+	var by_ := Presence.lift(game, self)
+	if by_[0] > 0.0: goal_ += add.call(by_[0], by_[1])
+	if now - last.inspired < Data.CHIEF.inspire_for: goal_ += add.call(Data.CHIEF.inspire, "Inspired by their general")
+	if now - last.steadied < 30.0: goal_ += add.call(3.0, "Rallied by their general")
+	if game.high_ground(self): goal_ += add.call(2.0, "On the hill")
+	if now - last.cheer < 25.0: goal_ += add.call(3.5, "Cheered on")
+	if rec < 0.01 and fighting.is_empty() and now - last.panic > 14.0 and lost < 0.6: goal_ = maxf(goal_, 0.5) # nobody runs from nothing
+	goal_ = minf(goal_, Data.TOP)
+	var shock: bool = not fighting.is_empty() or now - last.crash < 20.0 or now - last.flank < 12.0 or now - last.rear < 12.0 or now - last.panic < 14.0
+	var open_square: bool = form == "square" and (now < caught + 14.0 or now < last.crash + 14.0 and last.crash < formed_at) # they feel the horses among them
+	var ridden_: bool = d.k == "inf" and form != "square" and now - last.flank > 12.0 and now - last.rear > 12.0 and ridden() # each man has his own rider to deal with: they do not all run at once
+	mor = move_toward(mor, goal_, dt * ((3.6 if open_square else 0.65 if ring != null else 1.35 if ridden_ else 2.6 if shock else 1.0) * (1.0 - 0.46 * d.disc) if goal_ < mor else 0.9 + 0.5 * d.disc))
+	if lost < 0.04 and fighting.is_empty() and rec < 0.02: mor = maxf(mor, Data.BROKEN + 2.0) # men nobody has touched may waver, but they do not run
+	if mor < Data.BROKEN: rout()
+
+func feared() -> Battalion: # grenadiers and cuirassiers close by put fear into lesser troops
+	if d.get("scare", false) or square(): return null
+	for e in foes():
+		if e.side != side and e.alive() and not e.dummy and e.d.get("scare", false) and gap_to(e) < (70.0 if e.is_cav() else 40.0): return e
+	return null
+
+func flank_risk() -> float: # 0 nobody near our open sides, 1 an enemy right beside us
+	var worst := 0.0
+	for e in foes():
+		if e.side == side or not e.alive() or side_of(e.centre()) == "front": continue
+		worst = maxf(worst, clampf((150.0 - gap_to(e)) / 100.0, 0.0, 1.0))
+	return worst
+
+func mood() -> String:
+	if state == "rout": return "Running"
+	if mor < Data.WAVER: return "Wavering"
+	if mor < Data.SHAKEN: return "Shaken"
+	if mor < Data.CONFIDENT: return "Steady"
+	return "Confident"
+
+func rout() -> void:
+	routs += 1
+	state = "rout"
+	rout_at = game.now
+	clear_orders()
+	fighting.clear()
+	if d.k == "art" and not left:
+		on_foot(true)
+		for k in d.guns: if g_tow[k] == 1:
+			g_tow[k] = 0
+			g_hitch[k] = game.now
+	recoil = 0
+	drive = 0
+	spread = 0
+	aiming = 0
+	mor = minf(mor, Data.BROKEN)
+	var away := Vector2(0, -1.0 if side == 0 else 1.0)
+	for e in game.units:
+		if e.side != side and e.alive():
+			var q: Vector2 = pos2() - e.centre()
+			if q.length() < 160.0: away += q.normalized() * 1.3
+	due.clear()
+	for i in n0:
+		foe[i] = -1
+		if ac[i] != 4 and ac[i] != 7: ac[i] = 0
+	arrange("mob", 30.0, atan2(away.x, away.y), false, 1.0)
+	formed_at = game.now
+	game.say("%s breaks and runs!" % title, side == 1)
+	game.sound("cheer", centre(), 0.9)
+	game.panic(self)
+
+var work := -1                      # the field work they hold (works.gd), -1: none
+var bend := 0.0                     # how sharply the line runs back on both sides, in a fleche
+var round_ := 0.0                   # half the width of the redoubt whose parapet they line
+var posted := false                 # a battery taken out of its corps: it stays where it is put
+var staying := false                # a battery its general leaves behind, because it sees the enemy well from here
+var rallied := -99.0                 # when they last came back to the colours
+
+func shaky() -> bool: # just rallied: they dress their ranks and go nowhere
+	return game.now < rallied + 50.0
+
+func flee(_dt: float) -> void:
+	var close := 1e9
+	var chased := false
+	for e in game.units:
+		if e.side == side or not e.alive(): continue
+		var g := gap_to(e)
+		close = minf(close, g)
+		if g < 3.0 and e.is_cav(): chased = true
+	if Wall.on and side == Wall.side and Wall.deep(mid.x, mid.y) > 0.0 and (close < 9.0 and game.now > rout_at + 4.0 or game.now > rout_at + 30.0): # nowhere to run
+		var by: Battalion = null
+		for e in game.units: if e.side != side and e.alive() and (by == null or gap_to(e) < gap_to(by)): by = e
+		if by != null:
+			game.say("%s lays down its arms: %d prisoners" % [title, men], side == 1)
+			by.taken += men
+			captured += men
+			men = 0
+			state = "gone"
+			vanish()
+			return
+	# cut off with cavalry among them, broken men throw down their arms
+	if chased and randf() < 0.05 * (1.3 - d.disc) and (men < n0 * 0.55 or routs > 1):
+		var by: Battalion = null
+		for e in game.units:
+			if e.side != side and e.alive() and gap_to(e) < 4.0: by = e
+		if by:
+			game.say("%s surrenders: %d men laid down their arms" % [title, men], side == 1)
+			by.taken += men
+			captured += men
+			men = 0
+			state = "gone"
+			vanish()
+			return
+	if game.now > rout_at + 25.0 + 20.0 * (routs - 1) and close > 150.0 and routs < (3 if d.disc >= 0.8 else 2) and men > n0 * 0.35 and randf() < 0.035 * (0.5 + d.disc): rally()
+
+func rally() -> void: # back to the colours
+	rallied = game.now
+	state = "ready"
+	mor = 1.0
+	tired = minf(tired, Data.VERY_TIRED)
+	lost_log.clear()
+	speed = 0
+	var f := default_form() if d.k != "art" else "mob" # gunners first find each other, then their guns
+	risk_at = game.now
+	arrange(f, natural_width(f), 0.0 if side == 0 else PI)
+	game.say("%s rallies" % title, side == 0)
+
+# ---------- an officer's own judgement (the enemy uses this too) ----------
+
+func threat() -> Battalion: # cavalry coming at us
+	var best: Battalion = null
+	var bd := 165.0 # the gallop starts further out, so the warning must too
+	for e in foes():
+		if e.side == side or not e.is_cav() or not e.alive() or e.men < 25: continue
+		if Wall.on and Wall.splits(men_mid().x, men_mid().y, e.men_mid().x, e.men_mid().y): continue
+		var g := gap_to(e)
+		var coming: bool = e.target == self or e.speed > 3.0 and e.fwd().dot((centre() - e.centre()).normalized()) > 0.75
+		if g < (bd if coming else 45.0):
+			bd = minf(bd, g)
+			best = e
+	return best
+
+func leave_sense() -> void: # does this officer pull his men out of the fight?
+	if form == "square" or by_volley or breaking() or game.now - told_at < 12.0 or drive > 0.0 or ring != null: return
+	if is_cav() and own_hand(): return # they fight on until he calls them back
+	var t: float = game.now - fight_since
+	var hard := false # someone who will stand and fight
+	for e in fighting: hard = hard or e.state == "ready" and e.d.k != "art" and not e.dummy
+	if not hard: return
+	var mine := recent_share(20.0)
+	var his := 0.0
+	for e in fighting: his = maxf(his, float(e.recent_share(20.0)))
+	if is_cav():
+		if t > 10.0 and game.now - last.crash > 6.0 and (mor < 6.0 or his < mine * 1.6 or t > 25.0) and randf() < 0.05 + 0.10 * d.disc: break_off(120.0)
+	elif d.get("light", false):
+		if t > 2.0 and mor > Data.BROKEN + 2.0 and (d.get("small", false) or mine > his) and randf() < 0.08: break_off(80.0)
+	elif d.k == "inf":
+		if t > 15.0 and mor < 1.5 and mor > Data.BROKEN + 1.5 and mine > his * 1.5 and randf() < 0.03 + 0.07 * d.disc: break_off(65.0)
+
+func officer_sense() -> void:
+	if hunted_at > 0.0: ride_home()
+	if not fighting.is_empty(): leave_sense()
+	if d.k != "inf": return
+	var t := threat()
+	if t != null and d.k == "inf" and t.target != self and gap_to(t) > 60.0 and peppered(): t = null # a square is the best target muskets can wish for: not for riders who only pass by
+	if t != null and work >= 0 and Works.turned(self, t.centre()): t = null # no horse comes over the ditch
+	if t != null:
+		square_seen = game.now
+		if d.get("light", false) and form == "loose" and fighting.is_empty(): # skirmishers run back behind the line
+			if game.now - ran < 12.0: return
+			var shelter: Battalion = null
+			var bd := 170.0
+			for o in game.units:
+				if o == self or o.side != side or not o.alive() or o.d.k != "inf" or o.d.get("light", false): continue
+				var l: float = o.centre().distance_to(centre())
+				if l < bd and o.centre().distance_to(t.centre()) > l * 0.6:
+					bd = l
+					shelter = o
+			if shelter != null:
+				ran = game.now
+				var back := (shelter.centre() - t.centre()).normalized()
+				go(shelter.centre() + back * (shelter.hx * 0.3 + 26.0), rotation.y, 0.0, true)
+				if side == 0: game.say("%s runs back behind %s" % [title, shelter.title], true)
+				return
+		if form != "square" and fighting.is_empty() and not busy_forming() and not (order == "attack" and charge and target != null and gap_to(target) < 25.0) and men > 90:
+			if randf() < 0.10 + 0.25 * d.disc: # better drilled units react faster
+				reform("square")
+				own_idea = true
+				if side == 0: game.say("%s forms square" % title, true)
+	elif own_idea and side == 0 and initiative and work < 0 and square_served():
+		reform(default_form())
+	# turn to meet infantry on the flank
+	if order == "none" and form in ["two", "line"] and fighting.is_empty() and not busy_forming() and game.now - wheeled_at > 12.0 and (crooked and foe_near and game.now - crooked_at > 3.0 or not foe_near and game.now - shown.get("f", -99.0) > 3.0 and aiming == 0.0):
+		var e: Battalion = null
+		var l := reach() * 0.9
+		for o in foes(): # the nearest, not just anybody
+			if o.side == side or not o.alive() or not o.seen or o.state == "rout": continue
+			if gap_to(o) < l:
+				l = gap_to(o)
+				e = o
+		if e != null and (foe_in_range() == null or crooked and l > 12.0):
+			var way: Vector2 = e.centre() - centre()
+			var to := General.turned(game, self, atan2(way.x, way.y))
+			if absf(angle_difference(rotation.y, to)) > 0.12:
+				wheeled_at = game.now
+				face(to)
+
+# ---------- drawing ----------
+
+func make_view() -> void:
+	recorded = Ntw.has(key)
+	if recorded:
+		mat = Ntw.paint(key, Data.coat(key), Data.face(key))
+		Ntw.dress(mat, key)
+	else:
+		mat = ShaderMaterial.new()
+		mat.shader = game.shaders.soldier
+	mat.set_shader_parameter("coat", Data.coat(key))
+	mat.set_shader_parameter("face", Data.face(key, title if title != "" else str(num)))
+	mat.set_shader_parameter("bare", 1.0 if d.k == "art" else 0.0)
+	mat.set_shader_parameter("lance", 1.0 if d.get("lance", false) else 0.0)
+	mat.set_shader_parameter("mounted", 1.0 if is_cav() else 0.0)
+	var m: Array = game.models(key)
+	for i in m.size():
+		men_mm.append(make_mm(m[i], n0))
+		men_mi.append(make_mi(men_mm[i], mat))
+		men_mi[i].visible = i == 1
+	for i in m.size(): men_mi[i].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in n0: put(i * 16, 0, 0, 0, 0, 0, 0, 0, 0)
+	if d.k == "art":
+		irons = [Ntw.iron(key.left(2), Ntw.piece(d), 0), Ntw.iron(key.left(2), Ntw.piece(d), 1), Ntw.iron(key.left(2), "limber", 0), Ntw.iron(key.left(2), "limber", 1)] if recorded else [null]
+		if irons[0]:
+			gun_mm = make_mm(irons[0], d.guns)
+			make_mi(gun_mm, Ntw.iron_paint(key.left(2), Ntw.piece(d)))
+			team_mm = make_mm(irons[2], d.guns)
+			make_mi(team_mm, Ntw.iron_paint(key.left(2), "limber"))
+			for q in ["_r", "_h"]: # a driver on every left horse, and the horse beside him
+				var id := Ntw.crew(key, q.right(1))
+				var paint := Ntw.paint(id, Color(0.36, 0.48, 0.66) if key.begins_with("fr_") else Data.coat(key), Data.face(key)) # the French train wore sky blue
+				paint.set_shader_parameter("told", 0.0)
+				Ntw.dress(paint, key)
+				pull_mm.append(make_mm(Ntw.models(id)[1], d.guns * 2))
+				make_mi(pull_mm[-1], paint)
+				pull_mat.append(paint)
+	if d.k == "art" and gun_mm == null:
+		gun_mm = make_mm(game.thing("cannon", key.left(2)), d.guns)
+		gun_mat = ShaderMaterial.new()
+		gun_mat.shader = game.shaders.gun
+		make_mi(gun_mm, gun_mat)
+		team_mm = make_mm(game.thing("team", key.left(2)), d.guns)
+		var m2: ShaderMaterial = mat.duplicate()
+		m2.set_shader_parameter("mounted", 1.0)
+		make_mi(team_mm, m2)
+	flag = MeshInstance3D.new()
+	flag.mesh = game.thing("flag", key.left(2))
+	flag.material_override = game.flag_of(key.left(2), 2 if is_cav() else 1 if d.look == "gren" else 0)
+	flag.custom_aabb = AABB(Vector3(-3, -2, -3), Vector3(6, 8, 6))
+	flag.scale = Vector3.ONE * 0.85
+	flag.visibility_range_end = 700.0
+	add_child(flag)
+	if irons[0]: flag.visible = false # batteries carried no colours
+	make_band()
+	if roster.get("names", []).size() > 0 and d.k != "art": Annals.colours(self, {"k": key, "names": roster.names}, wear_names)
+
+func wear_names(t: Texture2D) -> void: # the flag shows where they fought
+	flag.material_override = flag.material_override.duplicate()
+	flag.material_override.set_shader_parameter("cloth", t)
+	for q in band: if q.what == "b": q.mat.set_shader_parameter("cloth", t)
+
+var irons := [null]                  # the cannon and limber of NTW, near and far
+var pull_mm: Array[MultiMesh] = []   # and their horses
+var pull_mat: Array[ShaderMaterial] = []
+
+func show_guns(lvl: int) -> void:
+	var calibre := 1.0 if d.has("lob") else clampf(0.80 + 0.024 * d.bite, 0.88, 1.13) # the mod draws one gun for every calibre; ours are smaller and larger
+	gun_mm.mesh = irons[mini(lvl, 1)]
+	team_mm.mesh = irons[2 + mini(lvl, 1)]
+	for q in 2:
+		var m: Mesh = Ntw.models(Ntw.crew(key, ["r", "h"][q]))[maxi(lvl, 1) if game.detail < 100.0 else lvl]
+		if pull_mm[q].mesh != m: pull_mm[q].mesh = m
+		pull_mat[q].set_shader_parameter("told", game.now)
+	for k in d.guns:
+		var way := Vector2(sin(gy[k]), cos(gy[k]))
+		var x := gx[k] - way.x * gun_rec[k]
+		var z := gz[k] - way.y * gun_rec[k]
+		gun_mm.set_instance_transform(k, Transform3D((Basis(Vector3.UP, gy[k]) * Basis(Vector3.BACK, 0.34 if g_dead[k] == 2 else 0.0)).scaled(Vector3.ONE * calibre), Vector3(x, -0.18 if g_dead[k] == 2 else 0.0, z)))
+		gun_mm.set_instance_custom_data(k, Color(wheels[k * 2], wheels[k * 2 + 1], lift[k], lerpf(0.16 if g_dead[k] > 0 else -0.34 if d.has("lob") and g_tow[k] == 0 else -0.025, 0.12, smoothstep(0.12, 0.19, gun_load[k]) * (1.0 - smoothstep(0.84, 0.92, gun_load[k])) if game.now - gun_busy[k] < 1.5 else 0.0)))
+		way = Vector2(sin(ty[k]), cos(ty[k]))
+		team_mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, ty[k] + LIMBER), Vector3(tx[k] - way.x * 2.6, 0, tz[k] - way.y * 2.6)))
+		var a: float = tp[k] * (-1.0 if LIMBER > 1.0 else 1.0) * 0.5
+		team_mm.set_instance_custom_data(k, Color(a, a, 0, 0))
+		for q in 2: for n in 2:
+			if g_team[k * 4 + q * 2 + n] == 0:
+				pull_mm[q].set_instance_transform(k * 2 + n, Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3(0, -60, 0)))
+				continue
+			var p := horse_at(k, q * 2 + n)
+			pull_mm[q].set_instance_transform(k * 2 + n, Transform3D(Basis(Vector3.UP, ty[k]), Vector3(p.x, 0, p.y)))
+			pull_mm[q].set_instance_custom_data(k * 2 + n, Color(fposmod(seeds[k * 4 + q * 2 + n], 0.99), fposmod(tp[k] + n * 1.3 + q * 0.7, TAU), tv[k], 0))
+
+const LIMBER := PI                   # the mod draws it the other way round
+
+func make_band() -> void: # who carries the colours, the drum and the fife
+	if d.k == "art" and not recorded: return
+	for what in ["o"] if d.k == "art" else ["b", "t"] if is_cav() else ["b", "d", "d", "f", "o"] if not d.get("light", false) else ["b", "d", "o"]:
+		var id := Ntw.crew(key, what)
+		if id == "": continue
+		var m: Array = Ntw.models(id)
+		var cloth: Texture2D = game.flag_of(key.left(2), 2 if is_cav() else 1 if d.look == "gren" else 0).get_shader_parameter("cloth")
+		var paint := Ntw.crew_paint(id, Data.coat(key), Data.face(key, title if title != "" else str(num)), cloth)
+		Ntw.dress(paint, key)
+		if what == "t" and key.begins_with("fr"): # French trumpeters wore the colours of the regiment the other way round
+			paint.set_shader_parameter("coat", Data.face(key, title if title != "" else str(num)))
+			paint.set_shader_parameter("face", Data.coat(key))
+		paint.set_shader_parameter("mounted", 1.0 if is_cav() else 0.0)
+		var q := {"what": what, "man": -1, "mi": [], "mm": [], "mat": paint, "buf": PackedFloat32Array(), "does": 0, "at": -99.0, "next": game.now + randf_range(3.0, 12.0), "saw": 0}
+		q.buf.resize(16)
+		for i in 3:
+			q.mm.append(make_mm(m[i], 1))
+			q.mi.append(make_mi(q.mm[i], paint))
+		band.append(q)
+		if what == "b": flag.visible = false
+
+func pick_band() -> void: # when one falls, the next man takes the flag from him
+	var taken_ := {}
+	for q in band:
+		if q.man >= 0 and mf[q.man] < 0: q.man = -1
+		if q.man >= 0: taken_[q.man] = true
+	for q in band:
+		if q.man >= 0: continue
+		var want := Vector2(files * 0.5, 0.0) if q.what == "b" else Vector2(files * 0.5 + (3.0 if q.what == "f" else -2.0 if not taken_.has(-7) else -4.0), 0.0) # beside the flag, where they are seen and heard
+		if q.what == "o": want = Vector2(files / 2, 6.0) if d.k == "art" else Vector2(files * 0.5 + 6.0, 0.0)
+		elif q.what == "t": want = Vector2(files * 0.5 - 3.0, 0.0)
+		if form == "square": want.y = 2.0
+		if q.what == "d": taken_[-7] = true
+		var best := -1
+		var bd := 1e9
+		for i in n0:
+			if mf[i] < 0 or taken_.has(i): continue
+			var far := Vector2(mf[i], mr[i]).distance_squared_to(want)
+			if far < bd:
+				bd = far
+				best = i
+		q.man = best
+		if best >= 0: taken_[best] = true
+
+const GESTURE := {97: 6.5, 98: 4.0, 99: 4.0, 100: 4.0, 101: 4.0, 102: 4.0, 103: 3.0} # telescope, shouting, shouting and pointing, pointing left, right and ahead, a salute
+
+func gesture(q: Dictionary, i: int) -> void: # the officer does what an officer does: he points the way, shouts the word of command, looks through his glass
+	var now: float = game.now
+	if sa[i] not in [0, 1, 2, 8, 9, 10, 48, 57, 58, 59] or Vector2(vx[i], vz[i]).length() > 0.3 or state != "ready":
+		q.does = 0
+		return
+	if q.does > 0 and now - q.at > GESTURE[q.does]:
+		q.does = 0
+		q.next = now + randf_range(5.0, 14.0)
+	var told: float = maxf(told_at, volley_at if d.k == "inf" else gun_kick[clampi(mf[i], 0, gun_kick.size() - 1)] if gun_kick.size() > 0 else -99.0)
+	if q.does == 0 and (now > q.next or told > q.saw + 1.5 and now - told < 1.0):
+		if told > q.saw + 1.5 and now - told < 1.0:
+			q.does = 98 if told != told_at else 102
+			if order == "move":
+				var a := wrapf(atan2(goal.x - px[i], goal.y - pz[i]) - fy[i], -PI, PI)
+				q.does = 102 if absf(a) < 0.6 else 100 if a > 0.0 else 101
+		elif alert or not lost_log.is_empty() and now - lost_log[-1][0] < 8.0: q.does = [98, 99, 99, 102].pick_random()
+		elif d.k == "art": q.does = [97, 97, 102, 98].pick_random()
+		else: q.does = [97, 97, 102, 100, 101].pick_random()
+		q.at = now
+		q.saw = maxf(q.saw, told)
+	if q.does == 0: return
+	q.buf[12] = 128.0 * floorf(clampf((now - q.at) * 20.0, 0.0, 15.0)) + seeds[i]
+	q.buf[14] = 0.0
+	q.buf[15] = q.does * 1024.0 + fposmod(q.at, 1024.0)
+
+var volley_at := -99.0
+
+func show_band(lvl: int, box: AABB) -> void:
+	if band.is_empty(): return
+	if game.now - band_at > 0.7 or band_at < 0.0:
+		band_at = game.now
+		pick_band()
+	for q in band:
+		var i: int = q.man
+		var there: bool = i >= 0 and state != "gone" and men > 0
+		if there and absf(buf[i * 16 + 5]) > 0.5: # take him out of the ranks, he is drawn on his own
+			q.buf = buf.slice(i * 16, i * 16 + 16)
+			for k in [0, 2, 5, 8, 10]: buf[i * 16 + k] = 0.0
+			if q.what == "o": gesture(q, i)
+		for k in 3:
+			q.mi[k].visible = there and k == lvl
+			q.mi[k].custom_aabb = box
+		if there: RenderingServer.multimesh_set_buffer(q.mm[lvl].get_rid(), q.buf)
+
+func make_mi(mm: MultiMesh, m: Material) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = m
+	mi.top_level = true
+	mi.custom_aabb = AABB(Vector3(-900, -30, -900), Vector3(1800, 70, 1800))
+	add_child(mi)
+	return mi
+
+func make_mm(mesh: Mesh, n: int) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = n
+	return mm
+
+func show_men(eye: Vector3) -> void:
+	var next := near_point(Vector2(eye.x, eye.z)) # the nearest man, not the middle of the regiment: whoever stands at the end of a long line sees faces too
+	var away := eye.distance_to(Vector3(next.x, minf(eye.y, Land.h(next.x, next.y) + 1.6), next.y))
+	var lvl := 0 if away < maxf(34.0, game.detail * 0.3) else 1 if away < game.detail else 2
+	var box := AABB(Vector3(minf(mid.x, position.x) - 170, -40, minf(mid.y, position.z) - 170), Vector3(340 + absf(mid.x - position.x), 90, 340 + absf(mid.y - position.z)))
+	show_band(lvl, box)
+	var most := men_mm.size() - 1
+	if away > game.detail * 1.7: lvl = most
+	var dark := 2 if lvl == 0 else most if lvl == 1 else -1 # simple figures cast the shadows, the simplest a little way off
+	RenderingServer.multimesh_set_buffer(men_mm[lvl].get_rid(), buf)
+	if dark >= 0: RenderingServer.multimesh_set_buffer(men_mm[dark].get_rid(), buf)
+	for i in most + 1:
+		men_mi[i].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if i == dark else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		men_mi[i].visible = i == lvl or i == dark
+		men_mi[i].custom_aabb = box
+	param("told", game.now)
+	param("picked", 1.0 if picked else 0.0)
+	param("load_time", snappedf(reload_time(), 0.25) if d.k == "inf" else 10.0)
+	if gun_mm and irons[0]: show_guns(mini(lvl, 2))
+	elif gun_mm:
+		for k in d.guns:
+			gun_mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, gy[k]), Vector3(gx[k], 0, gz[k])))
+			gun_mm.set_instance_custom_data(k, Color(gun_kick[k], 0, 0, 0))
+			team_mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, ty[k]), Vector3(tx[k], 0, tz[k])))
+			team_mm.set_instance_custom_data(k, Color(seeds[k], tp[k], tv[k], 0))
+
+func param(k: String, v: float) -> void: # only tell the graphics card about changes
+	if shown.get(k) != v:
+		shown[k] = v
+		mat.set_shader_parameter(k, v)
+		for q in band: q.mat.set_shader_parameter(k, v)
+
+func place_flag() -> void: # the colour bearer stands in the middle of the front
+	var f := files / 2
+	var p := centre()
+	if form != "guns" and f < cnt.size() and cnt[f] > 0:
+		var m := grid[f * ranks + (1 if cnt[f] > 1 else 0)]
+		p = Vector2(px[m], pz[m])
+	flag.global_position = Vector3(p.x, Land.h(p.x, p.y), p.y)
