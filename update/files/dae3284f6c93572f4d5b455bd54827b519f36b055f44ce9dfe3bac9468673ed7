@@ -1,0 +1,587 @@
+class_name Kin
+extends RefCounted
+# v0.085: the peoples of a town, how far each trusts its ruler, and what a ruler can do about a people he does not want.
+# Only static functions. State: Realm.towns[i].kins (one entry for each people: n name, pop, loyal 0 to 100, stand, how),
+# towns[i].acts (measures that run), Realm.ire ("owner|people" -> anger of that people everywhere about what was done to its kin),
+# Realm.papers (news on its way to him). All numbers are ours, in Data.KIN. Old saves have none of it: it is made when first asked for.
+# The same rules for him and for every other ruler: see rulers().
+
+const STAND := ["Ruling", "Accepted", "Tolerated", "Unwanted"]
+const MEANS := ["Hold the offices, loyal from the first day", "Own courts and schools, pay and serve gladly", "Left alone, but no say. Trust comes slowly", "Measures against them are in force"]
+const ORDER := ["win", "pay", "sup", "rep", "dep"]
+const NAME := {"win": "Win over", "pay": "Pay to leave", "sup": "Suppress", "rep": "Repress", "dep": "Deport"}
+const SAYS := {"win": "Own church, judges, schools", "pay": "Soft. Slow. Costs money", "sup": "Garrison, curfew, papers banned", "rep": "Arrests, property seized", "dep": "Marched out under guard"}
+const HARD := {"win": 0, "pay": 1, "sup": 2, "rep": 3, "dep": 4}
+# Faith of each people: general knowledge, not checked against a source. Anything not listed goes by the country it lived in in 1805.
+const FAITH := {"Jews": "Jewish", "Irish": "Catholic", "Scots": "Presbyterian", "Ulster Scots": "Presbyterian", "Highland Scots": "Presbyterian", "Welsh": "Dissenting chapels", "English": "Anglican",
+	"Greeks": "Orthodox", "Serbs": "Orthodox", "Romanians": "Orthodox", "Bulgarians": "Orthodox", "Ukrainians": "Orthodox", "Belarusians": "Orthodox", "Russians": "Orthodox", "Ruthenians": "Greek Catholic", "Slavs": "Orthodox",
+	"Poles": "Catholic", "Lithuanians": "Catholic", "Croats": "Catholic", "Slovenes": "Catholic", "Slovenes and Croats": "Catholic", "Czechs": "Catholic", "Slovaks": "Catholic", "Hungarians": "Catholic", "Italians": "Catholic", "Venetians": "Catholic", "Piedmontese": "Catholic", "French": "Catholic", "Bretons": "Catholic", "Flemings": "Catholic", "Walloons": "Catholic", "Spaniards": "Catholic", "Catalans": "Catholic", "Basques": "Catholic", "Portuguese": "Catholic", "Tyrolean Germans": "Catholic", "Corsicans": "Catholic", "South Slavs": "Catholic",
+	"Latvians": "Lutheran", "Estonians": "Lutheran", "Finns": "Lutheran", "Baltic Germans": "Lutheran", "Saxon Germans": "Lutheran", "Swedes": "Lutheran", "Danes and Norwegians": "Lutheran", "Alsatian Germans": "Lutheran", "Dutch": "Reformed", "Swiss": "Reformed",
+	"Turks": "Muslim", "Tatars": "Muslim", "Turks and Tatars": "Muslim", "Bosnians": "Muslim", "Albanians": "Muslim", "Armenians": "Armenian church"}
+const LAND_FAITH := {"FR": "Catholic", "AT": "Catholic", "GB": "Anglican", "RU": "Orthodox", "PR": "Lutheran", "ES": "Catholic", "TR": "Muslim", "SE": "Lutheran", "DK": "Lutheran", "BA": "Reformed", "PT": "Catholic", "CH": "Reformed", "SX": "Lutheran", "HA": "Lutheran", "WU": "Lutheran", "BV": "Catholic"}
+const TINT := [Color("d9a63f"), Color("4f72d8"), Color("9aa3b8"), Color("9b6fd0"), Color("5fae7a"), Color("c96b4e"), Color("5bb3c4")]
+
+static func K(k: String): return Data.KIN[k]
+
+static func ruling(o: String) -> String: # the people whose language the offices speak
+	return City.KIN.get(o, [["Germans", 100]])[0][0]
+
+static func faith(r: Realm, i: int, n: String) -> String:
+	return FAITH.get(n, LAND_FAITH.get(r.born[i] if i < r.born.size() else r.towns[i].o, "Catholic"))
+
+static func state_faith(o: String) -> String: return FAITH.get(ruling(o), LAND_FAITH.get(o, "Catholic"))
+
+# ---------- who lives here ----------
+
+static func of(r: Realm, i: int) -> Array: # the peoples of this town, made the first time anybody asks
+	var t: Dictionary = r.towns[i]
+	if not t.has("pop"): City.open_up(r)
+	if not t.has("kins"):
+		var l := []
+		var all := 0.0
+		for q in City.kin(r, i): all += q[1]
+		for q in City.kin(r, i):
+			var e := {"n": q[0], "pop": roundf(t.pop * q[1] / maxf(1.0, all)), "loyal": 0.0, "stand": 2, "how": ""}
+			judge(r, i, e, q[1] * 100.0 / maxf(1.0, all))
+			l.append(e)
+		t.kins = l
+		t.kin_o = t.o
+	elif t.get("kin_o", t.o) != t.o: # the town has a new master: everybody is judged anew, and remembers a little of what he felt before
+		var sum := 0.0
+		for e in t.kins: sum += e.pop
+		for e in t.kins:
+			var was: float = e.loyal
+			var home_again: bool = i < r.born.size() and r.born[i] == t.o
+			judge(r, i, e, e.pop * 100.0 / maxf(1.0, sum))
+			if home_again: e.loyal = clampf(e.loyal + 6.0, 3.0, 95.0) # freed
+			elif e.stand == 2: e.loyal = minf(e.loyal, maxf(8.0, was * 0.5)) # who hated the old master does not love the new one for it
+		t.erase("acts")
+		t.kin_o = t.o
+	return t.kins
+
+static func judge(r: Realm, i: int, e: Dictionary, share: float) -> void: # where a people stands under the present ruler
+	var t: Dictionary = r.towns[i]
+	var home: String = r.born[i] if i < r.born.size() else t.o
+	var taken_: bool = home != t.o and not t.has("born")
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(r.map.towns[i].n + e.n + t.o) + 85
+	var ours: bool = e.n == ruling(t.o)
+	if t.has("born"):
+		e.loyal = K("settler"); e.stand = 0 if ours else 1; e.how = "came with you"
+	elif ours and not taken_:
+		e.loyal = K("ruling") + g.randf_range(-6.0, 6.0); e.stand = 0
+	elif ours:
+		e.loyal = K("cousins") + g.randf_range(-6.0, 6.0); e.stand = 1
+	elif not taken_:
+		e.loyal = K("home") + g.randf_range(-8.0, 8.0) - (10.0 if e.n == "Jews" else 0.0); e.stand = 1 if share >= 25.0 else 2
+	else:
+		e.loyal = g.randf_range(K("taken")[0], K("taken")[1]) + (6.0 if e.n != ruling(home) else 0.0); e.stand = 2
+	e.loyal = clampf(e.loyal + (t.get("calm", 0.5) - 0.5) * 12.0, 3.0, 95.0)
+
+static func sync(r: Realm, i: int) -> void: # the town has grown or shrunk since: the peoples follow
+	var t: Dictionary = r.towns[i]
+	var l := of(r, i)
+	var sum := 0.0
+	for e in l: sum += e.pop
+	if sum <= 0.0 or absf(sum - t.pop) < 1.0: return
+	if t.has("born") and t.pop > sum: # a new place draws neighbours
+		var who: String = City.KIN.get(r.region(i), City.KIN.get(t.o, [["Germans", 100]]))[0][0]
+		var e := group(r, i, who)
+		if e.is_empty():
+			e = {"n": who, "pop": 0.0, "loyal": K("neighbour"), "stand": 0 if who == ruling(t.o) else 2, "how": "neighbours who moved in"}
+			l.append(e)
+		e.pop += t.pop - sum
+		return
+	for e in l: e.pop = maxf(0.0, roundf(e.pop * t.pop / sum))
+
+static func group(r: Realm, i: int, n: String) -> Dictionary:
+	for e in of(r, i): if e.n == n: return e
+	return {}
+
+static func trust(r: Realm, i: int) -> float: # of the whole town, 0 to 100
+	var a := 0.0
+	var b := 0.0
+	for e in of(r, i):
+		a += e.loyal * e.pop
+		b += e.pop
+	return a / b if b > 0.0 else 50.0
+
+static func word(x: float) -> String:
+	return "Devoted" if x >= 75.0 else "Loyal" if x >= 60.0 else "Settling" if x >= 48.0 else "Uneasy" if x >= 35.0 else "Hostile" if x >= 18.0 else "Bitter"
+
+static func taken(r: Realm, i: int) -> bool: return i < r.born.size() and r.born[i] != r.towns[i].o and not r.towns[i].has("born")
+
+static func accepted(r: Realm, i: int) -> Array: # [how many peoples are ruling or accepted, how many there are]
+	var n := 0
+	for e in of(r, i): if e.stand <= 1: n += 1
+	return [n, of(r, i).size()]
+
+static func moving(r: Realm, i: int, e: Dictionary) -> String:
+	var a := act_on(r, i, e.n)
+	if not a.is_empty() and a.m in ["pay", "dep"]: return "Leaving"
+	if not a.is_empty() and a.m == "rep": return "Fleeing"
+	if r.towns[i].has("born") or e.how == "refugees": return "Arriving" if e.loyal >= 60.0 else "Settling in"
+	return "Staying"
+
+# ---------- what moves their trust, points a month ----------
+
+static func pull(r: Realm, i: int, e: Dictionary) -> Array: # [why, how much]
+	var t: Dictionary = r.towns[i]
+	var l := []
+	var held: bool = taken(r, i) and e.n != ruling(t.o)
+	if r.small[i] == 0:
+		var fed := Trade.bread_days(r, i)
+		if fed < 3.0: l.append(["Bread is short", K("hungry")])
+		elif fed >= 6.0: l.append(["Bread on the table", K("fed")])
+	if t.get("safe", 0.5) > 0.6: l.append(["Safe roads", K("safe") * (t.safe - 0.5) * 2.0])
+	elif t.get("safe", 0.5) < 0.35: l.append(["Robbers on the roads", -K("safe")])
+	if t.get("tax", 1) == 0: l.append(["Low taxes", K("tax_low")])
+	elif t.get("tax", 1) == 2: l.append(["High taxes", K("tax_high")])
+	if t.get("rich", 0.5) > 0.55: l.append(["Work and trade", K("work") * (t.rich - 0.4) * 2.0])
+	if e.stand <= 1: l.append(["Their own church and officials", K("own")])
+	if t.get("raids", 0.0) > 0.05: l.append(["Soldiers took their grain", K("raided") * minf(2.0, t.raids)])
+	if t.get("grudge", 0.0) > 0.05: l.append(["They remember what was taken", K("grudge")])
+	if t.get("scar", 0.0) > 0.15: l.append(["Burnt fields", K("burnt") * t.scar])
+	if t.get("siege", 0.0) > 0.5: l.append(["The siege", K("siege")])
+	var land: Dictionary = r.lands.get(t.o, {})
+	if land.has("men") and land.get("full", 0.0) > 0.0 and land.men / land.full < 0.4: l.append(["So many sons called up", K("drafted")])
+	var will: float = land.get("will", 0.6)
+	if r.war or r.east:
+		if held and will < 0.35: l.append(["They hope for their old masters", K("hope")])
+		elif held and will > 0.75: l.append(["Your victories: nobody is coming for them", K("no_hope")])
+		elif not held and will < 0.3: l.append(["The war goes badly", K("losing")])
+	var a := act_on(r, i, e.n)
+	if not a.is_empty(): l.append([NAME[a.m], K(a.m).drift])
+	for b in t.get("acts", []): if b.g != e.n and HARD[b.m] >= 3: l.append(["What is done to the %s beside them" % b.g, K("beside")])
+	var grief: float = r.ire.get(t.o + "|" + e.n, 0.0)
+	if grief > 0.05: l.append(["What was done to their kin elsewhere", -grief])
+	return l
+
+static func drift(r: Realm, i: int, e: Dictionary) -> float: # what a month does. Gains come more slowly the higher they stand
+	var x := 0.0
+	for q in pull(r, i, e): x += q[1]
+	if x > 0.0: x *= clampf(1.0 - (e.loyal - 50.0) / 90.0, 0.25, 1.0)
+	return x
+
+static func top(e: Dictionary) -> float: return [95.0, 90.0, K("cap"), 40.0][e.stand]
+
+static func town_drift(r: Realm, i: int) -> float:
+	var a := 0.0
+	var b := 0.0
+	for e in of(r, i):
+		a += drift(r, i, e) * e.pop
+		b += e.pop
+	return a / b if b > 0.0 else 0.0
+
+# ---------- measures ----------
+
+static func act_on(r: Realm, i: int, n: String) -> Dictionary:
+	for a in r.towns[i].get("acts", []): if a.g == n: return a
+	return {}
+
+static func his(r: Realm, i: int) -> bool: # does he decide here?
+	var t: Dictionary = r.towns[i]
+	if r.me.is_empty() or t.o != r.me.o: return false
+	return t.get("gov", "") == "me" or r.me.get("court", {}).get("ruler", false)
+
+static func may(r: Realm, i: int) -> String: # why he cannot give the order. Empty: he can
+	var t: Dictionary = r.towns[i]
+	if t.o != r.me.o: return "%s does not belong to %s" % [r.map.towns[i].n, Realm.LAND[r.me.o][0]]
+	if not his(r, i): return "You do not govern %s. Ask for the town at its town hall first" % r.map.towns[i].n
+	return ""
+
+static func troops(r: Realm, i: int) -> int: # soldiers at hand for it: the garrison, and his army if it stands there
+	var n: int = r.men(r.garrison(i))
+	if not r.me.is_empty() and r.towns[i].o == r.me.o and r.town_pos(i).distance_to(r.me.p) < 12.0: n += r.men(r.me.units)
+	for p in r.parties:
+		if p.kind == "army" and p.o == r.towns[i].o and not p.get("gone", false) and p.p.distance_to(r.town_pos(i)) < 12.0: n += r.men(p.units)
+	return n
+
+static func chest(r: Realm, i: int) -> float: # who pays: the town he governs and his own purse, or the state
+	var t: Dictionary = r.towns[i]
+	if his(r, i): return t.get("chest", 0.0) + r.me.gold
+	return maxf(0.0, r.lands.get(t.o, {}).get("gold", 0.0))
+
+static func take(r: Realm, i: int, x: float) -> void:
+	var t: Dictionary = r.towns[i]
+	if his(r, i):
+		var from: float = minf(maxf(0.0, t.get("chest", 0.0)), x)
+		t.chest = t.get("chest", 0.0) - from
+		r.me.gold -= x - from
+	else: Fair.pay(r, t.o, x, "people")
+
+static func refuge(r: Realm, i: int, n: String) -> int: # where people of this name go: the nearest town of another ruler where their own live, else the nearest across a border
+	var best := -1
+	var far := 1.0e9
+	var here: Vector2 = r.town_pos(i)
+	var o: String = r.towns[i].o
+	for j in r.towns.size():
+		if j == i or r.small[j] == 1 or r.isle[j] != r.isle[i]: continue
+		var d: float = r.town_pos(j).distance_to(here)
+		if d > 900.0 or d >= far: continue
+		var same: bool = r.towns[j].o == o
+		var kin_here := false
+		for q in City.kin(r, j): if q[0] == n: kin_here = true
+		var w := d * (1.0 if kin_here else 2.5) * (3.0 if same else 1.0)
+		if w < far:
+			far = w
+			best = j
+	return best
+
+static func quote(r: Realm, i: int, n: String, m: String, many := -1.0) -> Dictionary: # everything he is shown before he signs
+	var t: Dictionary = r.towns[i]
+	var e := group(r, i, n)
+	var k: Dictionary = K(m)
+	var q := {"m": m, "g": n, "n": 0.0, "order": [], "takes": [], "leads": [], "why": "", "cost": 0.0, "monthly": 0.0, "men": 0, "months": 0.0}
+	if e.is_empty(): q.why = "nobody of that name lives here"; return q
+	if e.stand == 0: q.why = "they are the ruling people here"; return q
+	var n_: float = e.pop if m in ["win", "sup", "rep"] else clampf(many if many > 0.0 else roundf(e.pop * k.share), 20.0, e.pop)
+	q.n = n_
+	var to := refuge(r, i, n) if m in ["pay", "dep", "rep"] else -1
+	var where: String = "%s, %s" % [r.map.towns[to].n, Realm.LAND[r.towns[to].o][0]] if to >= 0 else "wherever they find a roof"
+	var hands: float = n_ * 0.33
+	var tax_each: float = City.sum(City.income(r, i).slice(0, 2)) / maxf(1.0, t.pop)
+	var rest: String = "%s: %+.1f trust a month" % [word(e.loyal + k.drift * 6.0), k.drift]
+	match m:
+		"win":
+			q.monthly = roundf(maxf(4.0, e.pop / 1000.0 * k.cost))
+			q.months = ceilf(maxf(0.0, 60.0 - e.loyal) / maxf(0.2, drift(r, i, e) + k.drift))
+			q.order = [["Who", "All %s %s" % [City.people(e.pop), n]], ["What they get", "A church, judges and a school of their own"], ["Offices", "Open to them"]]
+			q.takes = [["From the town chest", "-%d francs a month" % q.monthly, true], ["Soldiers needed", "None", false], ["Time", "about %d months until they are accepted" % q.months if q.months < 90 else "years: other things weigh against it", false]]
+			q.leads = [["Their trust", "%+.1f a month" % k.drift, false], ["Standing", "Accepted once their trust reaches 60", false], ["Your own people", "Some grumble about favours", false], ["Your name abroad", "Unchanged", false]]
+		"pay":
+			q.cost = roundf(n_ * k.head)
+			q.months = 10.0
+			q.order = [["How many", "%s of %s" % [dots(int(n_)), dots(int(e.pop))]], ["Where to", "Wherever they choose"], ["Offer", "%d francs a family, and a cart" % int(k.head * 5.0)], ["Reason you give", "None needed"]]
+			q.takes = [["From the town chest", "-%s francs" % dots(int(q.cost)), true], ["Soldiers needed", "None", false], ["Time", "8 to 12 months", false], ["Who goes", "The poorest and the angriest first", false]]
+			q.leads = [["Working hands lost", "-%s" % dots(int(hands)), true], ["Taxes a month", "-%d francs" % roundi(n_ * tax_each), true], ["Deaths on the road", "Few", false], ["Those who stay", rest, true], ["Their kin in other towns", "Hardly notice", false], ["Your name abroad", "Unchanged", false], ["Who gains", "%s: about %s settlers" % [where, dots(int(n_ * (1.0 - k.back)))], false], ["Come back", "About one in %d takes the money and returns" % roundi(1.0 / k.back), false]]
+		"sup":
+			q.men = ceili(e.pop / k.guard)
+			q.monthly = roundf(maxf(3.0, e.pop / 1000.0 * k.cost))
+			q.order = [["Who", "All %s %s" % [City.people(e.pop), n]], ["What", "Curfew, patrols, their papers and meetings forbidden"], ["How long", "Until you lift it"]]
+			q.takes = [["From the town chest", "-%d francs a month" % q.monthly, true], ["Soldiers needed", "%s in the town, as long as it lasts" % dots(q.men), q.men > troops(r, i)], ["Time", "At once", false]]
+			q.leads = [["A rising", "Held down while the soldiers stay", false], ["Their trust", "%+.1f a month" % k.drift, true], ["Taxes a month", "-%d francs: shops shut early" % roundi(e.pop * tax_each * k.tax), true], ["Their kin in other towns", "Hear of it: -%.1f trust a month for a while" % k.ire, true], ["Your name abroad", "Hardly changed", false], ["When you lift it", "Their anger is still there", true]]
+		"rep":
+			q.men = ceili(e.pop / k.guard)
+			q.cost = -roundf(e.pop * k.loot)
+			q.order = [["Who", "All %s %s" % [City.people(e.pop), n]], ["What", "Their leaders arrested, property seized, churches and schools shut"], ["How long", "Until you lift it"]]
+			q.takes = [["To the town chest", "+%s francs, seized once" % dots(int(-q.cost)), false], ["Soldiers needed", "%s in the town, as long as it lasts" % dots(q.men), q.men > troops(r, i)], ["Time", "At once", false]]
+			q.leads = [["A rising", "Likely in the first weeks, then held down", true], ["They flee", "About %s a month, to %s" % [dots(int(e.pop * k.flee)), where], true], ["Their trust", "%+.1f a month" % k.drift, true], ["Taxes a month", "-%d francs" % roundi(e.pop * tax_each * k.tax), true], ["Their kin in other towns", "-%.1f trust a month for a long while" % k.ire, true], ["Your name", "-%d renown. It is spoken of abroad" % int(k.renown), true], ["Other rulers", "May do the same to your people", true]]
+		"dep":
+			q.men = ceili(n_ / k.guard)
+			q.cost = roundf(n_ * k.head)
+			q.months = 2.0
+			var dead: float = k.dead * (2.0 if Season.month(r) in [11, 12, 1, 2, 3] else 1.0)
+			q.dead = dead
+			q.order = [["How many", "%s of %s" % [dots(int(n_)), dots(int(e.pop))]], ["Where to", where], ["What they may take", "What they can carry"], ["Reason you give", "None will be believed"]]
+			q.takes = [["From the town chest", "-%s francs: carts, bread, guards" % dots(int(q.cost)), true], ["Soldiers needed", "%s for two months" % dots(q.men), q.men > troops(r, i)], ["Time", "About two months", false], ["Who goes", "Whole families, at bayonet point", true]]
+			q.leads = [["Working hands lost", "-%s" % dots(int(hands)), true], ["Taxes a month", "-%d francs" % roundi(n_ * tax_each), true], ["Deaths on the road", "About %s%s" % [dots(int(n_ * dead)), ": it is winter" if dead > k.dead else ""], true], ["Those who stay", "%s: %+.1f trust a month" % [word(e.loyal - 12.0), K("beside")], true], ["Their kin in other towns", "-%.1f trust a month for years" % k.ire, true], ["Your name", "-%d renown. Every court in Europe hears of it" % int(k.renown), true], ["Other rulers", "May do the same to your people", true], ["Who gains", "%s: about %s people who hate you" % [where, dots(int(n_ * (1.0 - dead)))], true]]
+	if q.why == "" and not act_on(r, i, n).is_empty() and act_on(r, i, n).m == m: q.why = "that order is already in force"
+	if q.why == "" and q.men > troops(r, i): q.why = "it takes %s soldiers in the town, and there are %s" % [dots(q.men), dots(troops(r, i))]
+	if q.why == "" and maxf(q.cost, q.monthly) > chest(r, i): q.why = "the chest holds only %s francs" % dots(int(chest(r, i)))
+	return q
+
+static func order(r: Realm, i: int, n: String, m: String, many := -1.0) -> String: # the order is given: by him, or by any other ruler
+	var q := quote(r, i, n, m, many)
+	if q.why != "": return "Not possible: %s." % q.why
+	var t: Dictionary = r.towns[i]
+	var e := group(r, i, n)
+	var k: Dictionary = K(m)
+	lift(r, i, n, true)
+	if not t.has("acts"): t.acts = []
+	var a := {"g": n, "m": m, "n": q.n, "left": q.n, "since": r.day, "to": refuge(r, i, n), "men": q.men, "monthly": q.monthly, "gone": 0.0, "dead": 0.0}
+	if q.cost > 0.0: take(r, i, q.cost)
+	var name_: String = r.map.towns[i].n
+	var mine := his(r, i)
+	match m:
+		"win": pass
+		"pay": a.until = r.day + 300.0
+		"sup":
+			e.stand = 3
+			anger(r, t.o, n, k.ire)
+		"rep":
+			e.stand = 3
+			if his(r, i): t.chest = t.get("chest", 0.0) - q.cost
+			elif r.lands.has(t.o) and r.lands[t.o].has("gold"): r.lands[t.o].gold -= q.cost
+			anger(r, t.o, n, k.ire)
+			t.raids = t.get("raids", 0.0) + k.heat
+			shame(r, i, k, "rep")
+		"dep":
+			e.stand = 3
+			a.until = r.day + 60.0
+			a.rate = q.get("dead", k.dead)
+			anger(r, t.o, n, k.ire)
+			shame(r, i, k, "dep")
+	t.acts.append(a)
+	if mine: if HARD[m] >= 3 or m == "win": People.act(r, "hard" if HARD[m] >= 3 else "kind", 1.0 if HARD[m] >= 3 else 0.3)
+	if not mine: paper(r, i, {"win": "%s gives the %s of %s their own church and judges.", "pay": "%s offers the %s of %s money to leave.", "sup": "%s puts the %s of %s under curfew and guard.", "rep": "%s has the leaders of the %s of %s arrested and their property seized.", "dep": "%s is driving the %s out of %s under guard."}[m] % [Realm.LAND[t.o][0], n, name_], HARD[m] >= 3)
+	return {"win": "The %s of %s get their own church, judges and school.", "pay": "The offer is posted: money and a cart for every family of the %s of %s that leaves.", "sup": "Curfew and patrols for the %s of %s.", "rep": "The arrests among the %s of %s have begun.", "dep": "The %s of %s are told to be on the road within the week."}[m] % [n, name_]
+
+static func shame(r: Realm, i: int, k: Dictionary, m: String) -> void: # what the harsh measures cost the one who orders them
+	var t: Dictionary = r.towns[i]
+	if his(r, i):
+		r.me.renown = maxf(0.0, r.me.renown - k.renown)
+		if not r.me.get("court", {}).get("ruler", false): Court.favour(r, k.favour)
+		People.count(r, "drove_out" if m == "dep" else "locked_up")
+	r.ire["#" + t.o] = r.ire.get("#" + t.o, 0.0) + (2.0 if m == "dep" else 1.0) # what the courts of Europe hold against this state
+
+static func anger(r: Realm, o: String, n: String, x: float) -> void:
+	r.ire[o + "|" + n] = minf(6.0, r.ire.get(o + "|" + n, 0.0) + x)
+
+static func lift(r: Realm, i: int, n: String, quiet := false) -> String:
+	var t: Dictionary = r.towns[i]
+	var e := group(r, i, n)
+	for a in t.get("acts", []).duplicate():
+		if a.g != n: continue
+		t.acts.erase(a)
+		if e.get("stand", 2) == 3: e.stand = 2
+		if not quiet: return "%s is lifted for the %s of %s." % [NAME[a.m], n, r.map.towns[i].n]
+	return ""
+
+static func leave(r: Realm, i: int, e: Dictionary, x: float, to: int, how: String, loyal: float) -> float: # so many go from here to there
+	var t: Dictionary = r.towns[i]
+	x = minf(roundf(x), maxf(0.0, e.pop - 1.0))
+	if x <= 0.0: return 0.0
+	e.pop -= x
+	t.pop = maxf(40.0, t.pop - x)
+	if to >= 0: arrive(r, to, e.n, x, how, loyal)
+	return x
+
+static func arrive(r: Realm, j: int, n: String, x: float, how: String, loyal: float) -> void:
+	var t: Dictionary = r.towns[j]
+	var e := group(r, j, n)
+	if e.is_empty():
+		e = {"n": n, "pop": 0.0, "loyal": loyal, "stand": 0 if n == ruling(t.o) else 2, "how": how}
+		of(r, j).append(e)
+	else: e.loyal = (e.loyal * e.pop + loyal * x) / maxf(1.0, e.pop + x)
+	e.pop += x
+	t.pop += x
+	t.came = t.get("came", 0.0) + x
+	if his(r, j) and x >= 40.0: r.say("%s %s have come to %s: %s." % [dots(int(x)), n, r.map.towns[j].n, how], true)
+
+static func run(r: Realm, i: int) -> void: # a month of the measures in this town
+	var t: Dictionary = r.towns[i]
+	for a in t.acts.duplicate():
+		var e := group(r, i, a.g)
+		var k: Dictionary = K(a.m)
+		var name_: String = r.map.towns[i].n
+		if e.is_empty() or e.pop < 2.0:
+			t.acts.erase(a)
+			continue
+		match a.m:
+			"win":
+				if chest(r, i) < a.monthly:
+					t.acts.erase(a)
+					if his(r, i): r.say("There is no money left for the church and school of the %s of %s." % [a.g, name_], true)
+					continue
+				take(r, i, a.monthly)
+				if e.loyal >= 60.0 and e.stand == 2:
+					e.stand = 1
+					t.acts.erase(a)
+					if his(r, i): Staff.file(r, "won%d%s" % [i, a.g], "The %s of %s are won" % [a.g, name_], "They send their sons to your schools and their complaints to your judges. It took %d months. From now on they count as an accepted people: they pay and serve gladly, and it costs the chest nothing more." % int((r.day - a.since) / 30.0))
+			"pay":
+				var go: float = minf(a.left, a.n / 10.0 * randf_range(0.7, 1.3))
+				var went := leave(r, i, e, go, a.to, "paid to leave " + name_, 45.0)
+				a.left -= went
+				a.gone += went
+				if a.left < 5.0 or r.day > a.until:
+					var back: float = roundf(a.gone * k.back)
+					e.pop += back
+					t.pop += back
+					if a.to >= 0:
+						var f := group(r, a.to, a.g)
+						if not f.is_empty():
+							f.pop = maxf(0.0, f.pop - back)
+							r.towns[a.to].pop = maxf(40.0, r.towns[a.to].pop - back)
+					t.acts.erase(a)
+					if his(r, i): Staff.file(r, "paid%d%s" % [i, a.g], "They have left %s" % name_, "%s %s took the money and went%s. About %s of them are back already, with the money spent." % [dots(int(a.gone)), a.g, "" if a.to < 0 else " to " + r.map.towns[a.to].n, dots(int(back))])
+			"sup", "rep":
+				if troops(r, i) < a.men * 0.6: # the soldiers have marched off
+					t.acts.erase(a)
+					e.stand = 2
+					t.raids = t.get("raids", 0.0) + k.heat + 0.8
+					if his(r, i): Staff.file(r, "nomen%d" % i, "%s: too few soldiers" % name_, "With the garrison gone nobody keeps the %s down any more. The curfew is a dead letter, and they have not forgotten a day of it." % a.g, [], true)
+					else: paper(r, i, "The %s of %s are in the streets again: the soldiers who held them down have marched off." % [a.g, name_], false)
+					continue
+				if a.monthly > 0.0: take(r, i, a.monthly)
+				anger(r, t.o, a.g, k.ire * 0.25)
+				if a.m == "rep":
+					var went := leave(r, i, e, e.pop * k.flee * randf_range(0.6, 1.4), a.to, "fled from " + name_, 30.0)
+					a.gone += went
+			"dep":
+				var go: float = minf(a.left, a.n * 0.55)
+				if troops(r, i) < a.men * 0.6: go = 0.0
+				var dead: float = roundf(go * a.get("rate", k.dead) * randf_range(0.6, 1.5))
+				e.pop = maxf(0.0, e.pop - dead)
+				t.pop = maxf(40.0, t.pop - dead)
+				a.dead += dead
+				var went := leave(r, i, e, go - dead, a.to, "driven out of " + name_, 8.0)
+				a.left -= went + dead
+				a.gone += went
+				if a.left < 5.0 or r.day > a.until + 30.0:
+					t.acts.erase(a)
+					if e.stand == 3: e.stand = 2
+					if his(r, i): Staff.file(r, "gone%d%s" % [i, a.g], "%s is emptied of them" % name_, "%s %s were marched out%s. %s died on the road. Their houses stand open, their fields lie fallow, and those who stayed look away when your officers pass." % [dots(int(a.gone + a.dead)), a.g, "" if a.to < 0 else " towards " + r.map.towns[a.to].n, dots(int(a.dead))])
+					else: paper(r, i, "%s %s have been driven out of %s%s. Some hundreds are said to have died on the road." % [dots(int(a.gone + a.dead)), a.g, name_, "" if a.to < 0 else ", towards " + r.map.towns[a.to].n], true)
+
+static func held_down(r: Realm, i: int) -> bool: # no rising while soldiers keep a people down
+	for a in r.towns[i].get("acts", []): if a.m in ["sup", "rep"] and r.day - a.since > 20.0: return true
+	return false
+
+# ---------- every month, for every town ----------
+
+static func monthly(r: Realm) -> void:
+	for k in r.ire.keys():
+		r.ire[k] *= K("forget")
+		if r.ire[k] < 0.03: r.ire.erase(k)
+	for i in r.towns.size():
+		var t: Dictionary = r.towns[i]
+		if not t.has("pop"): continue
+		sync(r, i)
+		var was: float = t.get("kin_pop", t.pop)
+		for e in of(r, i):
+			e.loyal = clampf(e.loyal + drift(r, i, e), 0.0, maxf(top(e), minf(e.loyal, 95.0)))
+			if e.stand == 2 and e.loyal >= K("accept") and act_on(r, i, e.n).is_empty() and not taken(r, i): e.stand = 1
+		if t.has("acts"):
+			run(r, i)
+			if t.acts.is_empty(): t.erase("acts")
+		t.kins = t.kins.filter(func(e): return e.pop >= 1.0)
+		var tr := trust(r, i)
+		t.calm = clampf(t.calm + (tr / 100.0 - t.calm) * K("calm"), 0.0, 1.0)
+		if tr < K("sour") and not held_down(r, i): t.sour = (K("sour") - tr) / K("sour") * K("sour_heat")
+		else: t.erase("sour")
+		if r.small[i] == 0 and not his(r, i) and was > 0.0 and absf(t.pop - was) / was > K("loud") and not r.me.is_empty():
+			paper(r, i, ("%s is emptying: about %s people fewer than a month ago." if t.pop < was else "%s is filling with strangers: about %s more than a month ago.") % [r.map.towns[i].n, dots(int(absf(t.pop - was)))], false)
+		t.kin_pop = t.pop
+		t.erase("came")
+	rulers(r)
+
+static func rulers(r: Realm) -> void: # other rulers use the same ladder, at the same prices, from their own chests
+	for i in r.towns.size():
+		var t: Dictionary = r.towns[i]
+		if r.small[i] == 1 or not t.has("kins") or his(r, i) or not r.lands.has(t.o) or not r.lands[t.o].has("gold"): continue
+		if t.get("gov", "") == "me": continue
+		for e in t.kins:
+			if e.stand != 2 or e.pop < 300.0 or not act_on(r, i, e.n).is_empty(): continue
+			var bad: float = (K("worry") - e.loyal) / K("worry")
+			if bad <= 0.0 or randf() > K("ruler_chance") * bad: continue
+			var hard: float = K("temper").get(t.o, 0.2) + (0.25 if r.ire.get("#" + e.n, 0.0) > 0.0 else 0.0) + minf(0.3, grudge_for(r, t.o, e.n))
+			var roll := randf()
+			var m := "win"
+			if roll < hard * 0.12: m = "dep"
+			elif roll < hard * 0.45: m = "rep"
+			elif roll < hard * 1.1: m = "sup"
+			elif roll < hard * 1.1 + 0.15: m = "pay"
+			var q := quote(r, i, e.n, m)
+			if q.why != "" or not Fair.can_pay(r, t.o, maxf(q.cost, q.monthly * 12.0)): continue
+			order(r, i, e.n, m)
+			break
+
+static func grudge_for(r: Realm, o: String, n: String) -> float: # has the state of this people done it to ours? Then we are readier to
+	for o2 in r.lands.keys():
+		if ruling(o2) == n and r.ire.get("#" + o2, 0.0) > 0.5: return r.ire["#" + o2] * 0.1
+	return 0.0
+
+# ---------- what he hears of it ----------
+
+static func paper(r: Realm, i: int, text: String, big: bool) -> void: # news travels: at once from close by or where he has eyes, else with the newspapers, late and not always right
+	if r.me.is_empty(): return
+	var d: float = r.town_pos(i).distance_to(r.me.p)
+	if d < K("hear") or his(r, i) or r.towns[i].o == r.me.o and r.towns[i].get("gov", "") == "me":
+		r.say(text, big)
+		return
+	if not big and randf() > K("print"): return # the papers do not print everything
+	if randf() < K("wrong"): text = garble(text)
+	r.papers.append({"d": r.day + d / K("post") + randf_range(4.0, 18.0), "t": "The newspapers: " + text, "big": big})
+
+static func garble(t: String) -> String: # a figure grows or shrinks on its way through three newspapers
+	var rx := RegEx.new()
+	rx.compile("\\d[\\d,]*")
+	var m := rx.search(t)
+	if m == null: return t
+	var x := float(m.get_string().replace(",", "")) * randf_range(0.5, 1.9)
+	return t.substr(0, m.get_start()) + dots(int(roundf(x / 100.0) * 100.0 if x > 300.0 else x)) + t.substr(m.get_end())
+
+static func daily(r: Realm) -> void:
+	if r.papers.is_empty(): return
+	for p in r.papers.duplicate():
+		if r.day >= p.d:
+			r.say(p.t, p.big)
+			r.papers.erase(p)
+
+# ---------- settlers: real people he has ----------
+
+static func settlers(r: Realm) -> Array: # [key, name, how many he could send, francs each, what it means]
+	var m: Dictionary = r.me
+	var old := 0
+	for u in m.units: if u.get("xp", 0.0) >= 50.0: old += int(int(u.men) * K("retire"))
+	var hurt := 0
+	for u in m.units: hurt += int(u.get("hurt", 0))
+	return [["vets", "Veterans who have earned their rest", old, 0, "Taken out of your veteran regiments. Each brings a wife or finds one: loyal to the bone, and they know how to hold a wall."],
+		["hurt", "Wounded who will not march again", hurt, 0, "Men in your hospital wagons. They stay behind for good and are glad of a roof."],
+		["camp", "Families who follow the army", int(r.men(m.units) / K("follow")), 0, "Sutlers, laundresses, soldiers' wives and children. They cost nothing and are used to hardship."],
+		["home", "Colonists from home", 400, int(K("colonist")), "Families from %s, paid to come. They arrive with carts and seed." % (m.life.town if m.has("life") and m.life.get("town", "") != "" else Realm.LAND[m.o][0])]]
+
+static func settle(r: Realm, i: int, who: Dictionary) -> float: # they move in. who: key -> how many. Returns the people the place begins with
+	var m: Dictionary = r.me
+	var t: Dictionary = r.towns[i]
+	var l := []
+	var all := 0.0
+	var mine := ruling(m.o)
+	for q in settlers(r):
+		var n: int = mini(int(who.get(q[0], 0)), q[2])
+		if n <= 0: continue
+		var souls: float = n * (K("family") if q[0] in ["vets", "home"] else 1.6 if q[0] == "hurt" else 1.0)
+		match q[0]:
+			"vets":
+				var left := n
+				var old: Array = m.units.filter(func(u): return u.get("xp", 0.0) >= 50.0)
+				for u in old:
+					var x: int = mini(left, int(int(u.men) * K("retire")))
+					u.men = int(u.men) - x
+					left -= x
+			"hurt":
+				var left := n
+				for u in m.units:
+					var x: int = mini(left, int(u.get("hurt", 0)))
+					if x > 0: u.hurt = int(u.hurt) - x
+					left -= x
+			"home": m.gold -= n * q[3]
+		l.append({"n": mine, "pop": souls, "loyal": K("settler") + (8.0 if q[0] == "vets" else 0.0), "stand": 0, "how": {"vets": "your veterans", "hurt": "your wounded", "camp": "came with the army", "home": "colonists from home"}[q[0]]})
+		all += souls
+	if all <= 0.0: return 0.0
+	var e := {"n": mine, "pop": all, "loyal": 0.0, "stand": 0, "how": "came with you"}
+	for q in l: e.loyal += q.loyal * q.pop / all
+	t.kins = [e]
+	t.kin = [[mine, 100]]
+	t.pop = all
+	t.kin_pop = all
+	return all
+
+# ---------- for the panel ----------
+
+static func faiths(r: Realm, i: int) -> Array: # [faith, people, trust, is it the state's]
+	var d := {}
+	for e in of(r, i):
+		var f := faith(r, i, e.n)
+		if not d.has(f): d[f] = [f, 0.0, 0.0, f == state_faith(r.towns[i].o)]
+		d[f][2] = (d[f][2] * d[f][1] + e.loyal * e.pop) / maxf(1.0, d[f][1] + e.pop)
+		d[f][1] += e.pop
+	var l: Array = d.values()
+	l.sort_custom(func(a, b): return a[1] > b[1])
+	return l
+
+static func risk(r: Realm, i: int) -> String:
+	var t: Dictionary = r.towns[i]
+	if t.has("un"): return "A rising"
+	if held_down(r, i): return "Held down"
+	var h: float = Unrest.heat(t) / Unrest.F("warn")
+	return "High" if h >= 1.0 else "Growing" if h >= 0.6 else "Low, growing" if h >= 0.3 and town_drift(r, i) < 0.0 else "Low"
+
+static func dots(n: int) -> String: # 12,076
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out

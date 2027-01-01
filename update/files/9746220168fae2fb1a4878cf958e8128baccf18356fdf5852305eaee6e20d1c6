@@ -1,0 +1,407 @@
+class_name Census
+extends RefCounted
+# v0.085: the panel of a town's peoples, faiths, people and work, and the page of measures. Only static; the rules are in kin.gd.
+# It stands at the left of the map, above the round buttons. Census.open(c, town), Census.measures(c, town, people, measure).
+
+const WIDE := 456
+const TABS := [["peoples", "Peoples"], ["faiths", "Faiths"], ["people", "People"], ["work", "Work"]]
+
+class Ring extends Control: # who lives here, as a ring
+	var parts := [] # [share, colour]
+	func _init(p: Array, d := 150.0) -> void:
+		parts = p
+		custom_minimum_size = Vector2(d, d)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 4.0
+		draw_circle(c, r + 3.0, Color(0, 0, 0, 0.55))
+		var a := -PI * 0.5
+		for p in parts:
+			var b: float = a + TAU * p[0]
+			var n := maxi(3, int(48.0 * p[0]))
+			var pts := PackedVector2Array()
+			for i in n + 1: pts.append(c + Vector2.from_angle(lerpf(a, b, float(i) / n)) * r)
+			for i in n + 1: pts.append(c + Vector2.from_angle(lerpf(b, a, float(i) / n)) * r * 0.62)
+			if p[0] > 0.004: draw_colored_polygon(pts, p[1])
+			draw_line(c + Vector2.from_angle(a) * r * 0.62, c + Vector2.from_angle(a) * r, Color(0.03, 0.05, 0.1), 2.0)
+			a = b
+		draw_circle(c, r * 0.58, Color(0.03, 0.045, 0.10))
+		draw_arc(c, r * 0.6, 0.0, TAU, 48, Color(0, 0, 0, 0.6), 2.0, true)
+		Paper.glyph(self, "army", c, r * 0.30, Paper.TITLE)
+
+class Ribbon extends Control: # the colour of a people at the left of its line
+	var col := Color.WHITE
+	func _init(c: Color) -> void:
+		col = c
+		custom_minimum_size = Vector2(12, 44)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(size.x, 0), Vector2(size.x, size.y), Vector2(size.x * 0.5, size.y - 7.0), Vector2(0, size.y)]), col)
+
+class Harsh extends Control: # how hard a measure is: red marks of four
+	var n := 0
+	func _init(k: int) -> void:
+		n = k
+		custom_minimum_size = Vector2(76, 8)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		for i in 4: draw_rect(Rect2(size.x * 0.5 - 38.0 + i * 20.0, 0, 16, 6), Paper.RED if i < n else Color(0.25, 0.32, 0.55))
+
+static func tone(x: float) -> Color:
+	return Paper.GREEN if x >= 60.0 else Paper.AMBER if x >= 35.0 else Paper.RED
+
+static func fact(head: String, big: String, note := "", col := Paper.INK, right := false) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", -2)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var a := Paper.text(head, 13, Paper.FADED, not right)
+	var b := Paper.text(big, 18, col, not right)
+	if right:
+		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(a)
+	v.add_child(b)
+	if note != "": v.tooltip_text = note
+	return v
+
+static func line(v: Control, a: String, b: String, bad := false, size := 16) -> void: # a name left, its value right, a thin rule under it
+	var h := HBoxContainer.new()
+	v.add_child(h)
+	var l := Paper.text(a, size, Paper.FADED)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	var x := Paper.text(b, size, Paper.RED if bad else Paper.INK, false)
+	x.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	x.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	x.custom_minimum_size.x = 215
+	h.add_child(x)
+	var s := HSeparator.new()
+	s.modulate = Color(1, 1, 1, 0.35)
+	v.add_child(s)
+
+static func room(c: Campaign) -> float: return maxf(260.0, c.ui_height() - 122.0 - 114.0 - 132.0) # what is left under the head of the panel
+
+static func frame(c: Campaign, i: int, title: String, back: Callable, widths := [WIDE]) -> Array: # the head of the panel: back, name, close, the national stripe
+	var cols: Array = c.open("kin", widths, "left")
+	var v: VBoxContainer = cols[0]
+	v.add_theme_constant_override("separation", 7)
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	top.add_child(Paper.button(" ‹ ", back, false, "Back"))
+	var t := Paper.title(title, 28)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(t)
+	top.add_child(Paper.button(" × ", c.close, false, "Close [Esc]"))
+	v.add_child(Paper.Stripe.new(Paper.skin(c.realm.me.o)))
+	return cols
+
+static func open(c: Campaign, i: int, tab := "") -> void:
+	var r := c.realm
+	if tab != "": c.kin_tab = tab
+	c.kin_town = i
+	var t: Dictionary = r.towns[i]
+	if not t.has("pop"): City.open_up(r)
+	Kin.sync(r, i)
+	var here: bool = r.town_pos(i).distance_to(r.me.p) <= 12.0
+	var back := func() -> void:
+		if here:
+			c.tab = "here"
+			c.open_town(i)
+		else: c.close()
+	var v: VBoxContainer = frame(c, i, r.map.towns[i].n, back)[0]
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	v.add_child(tabs)
+	for q in TABS:
+		var b: Button = Paper.cream(q[1], func(): pass) if c.kin_tab == q[0] else Paper.button(q[1], func(): open(c, i, q[0]))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(b)
+	var known: bool = t.o == r.me.o or here # abroad he knows only roughly
+	var body := c.scroll(v, room(c), "kin" + c.kin_tab)
+	body.add_theme_constant_override("separation", 6)
+	match c.kin_tab:
+		"faiths": faiths(c, body, i, known)
+		"people": people(c, body, i, known)
+		"work": work(c, body, i, known)
+		_: peoples(c, body, i, known)
+
+static func peoples(c: Campaign, v: VBoxContainer, i: int, known: bool) -> void:
+	var r := c.realm
+	var t: Dictionary = r.towns[i]
+	var l := Kin.of(r, i)
+	var two := HBoxContainer.new()
+	v.add_child(two)
+	two.add_child(fact("Ruling people", Kin.ruling(t.o)))
+	var both := l.any(func(e): return e.stand == 1 and e.n != Kin.ruling(t.o))
+	two.add_child(fact("Language of the courts", "Both" if both else Kin.ruling(t.o), "An accepted people has judges who speak its language.", Paper.INK, true))
+	# the ring and six facts
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", Paper.box(Color(0.03, 0.045, 0.10, 0.75), Paper.GOLD, 1, 14, 10))
+	v.add_child(box)
+	var h := HBoxContainer.new()
+	box.add_child(h)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 3)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 3)
+	var parts := []
+	for k in l.size(): parts.append([l[k].pop / maxf(1.0, t.pop), Kin.TINT[k % Kin.TINT.size()]])
+	h.add_child(left)
+	h.add_child(Ring.new(parts, 108.0))
+	h.add_child(right)
+	var tr := Kin.trust(r, i)
+	var d := Kin.town_drift(r, i)
+	left.add_child(fact("Trust" + ((", %+.1f a month" % d) if known else " in their ruler"), ("%d, %s" % [roundi(tr), Kin.word(tr).to_lower()]) if known else Kin.word(tr), "0 to 100, the average of everybody who lives here. Under 35 a town is close to a rising; from 60 a people pays and serves gladly.", tone(tr)))
+	var was: float = t.get("kin_pop", t.pop)
+	left.add_child(fact("People", City.people(t.pop), "Counted as well as anybody can."))
+	left.add_child(fact("Arrived this month", "+%s" % c.wrote(int(t.get("came", 0.0))) if t.get("came", 0.0) > 0.0 else "Nobody", "Settlers, refugees and people sent away from elsewhere.", Paper.GREEN if t.get("came", 0.0) > 0.0 else Paper.INK))
+	var acc := Kin.accepted(r, i)
+	right.add_child(fact("Accepted peoples", "%d of %d" % acc, "Ruling or accepted: they hold offices and have their own judges.", Paper.INK, true))
+	var risk := Kin.risk(r, i)
+	right.add_child(fact("Risk of a rising", risk, "From hunger, from soldiers who take their grain, and from a ruler they do not trust.", Paper.RED if risk in ["High", "A rising"] else Paper.AMBER if risk != "Low" else Paper.INK, true))
+	right.add_child(fact("Soldiers in the town", c.wrote(Kin.troops(r, i)), "The garrison, and any army of the ruler that stands here. Suppressing, repressing and deporting need them.", Paper.INK, true))
+	# who lives here
+	v.add_child(Paper.head("Who lives here"))
+	var may := Kin.may(r, i)
+	for k in l.size():
+		var e: Dictionary = l[k]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		v.add_child(row)
+		row.add_child(Ribbon.new(Kin.TINT[k % Kin.TINT.size()]))
+		var nm := VBoxContainer.new()
+		nm.add_theme_constant_override("separation", -3)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.add_child(Paper.text(e.n, 20, Paper.INK))
+		nm.add_child(Paper.text("%s%s · %s" % [Kin.faith(r, i, e.n), "" if e.how == "" else " · " + e.how, Kin.moving(r, i, e).to_lower()], 13, Paper.FADED))
+		row.add_child(nm)
+		var sh := Paper.text("%.1f%%" % (e.pop * 100.0 / maxf(1.0, t.pop)), 19, Paper.TITLE, false)
+		sh.custom_minimum_size.x = 60
+		sh.autowrap_mode = TextServer.AUTOWRAP_OFF
+		sh.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		sh.tooltip_text = "%s people" % c.wrote(int(e.pop))
+		row.add_child(sh)
+		var w := Paper.text(Kin.word(e.loyal) + (" %d" % roundi(e.loyal) if known else ""), 16, tone(e.loyal), false)
+		w.custom_minimum_size.x = 92
+		w.autowrap_mode = TextServer.AUTOWRAP_OFF
+		w.mouse_filter = Control.MOUSE_FILTER_STOP
+		var why := ""
+		for q in Kin.pull(r, i, e): why += "%s  %+.1f\n" % [q[0], q[1]]
+		w.tooltip_text = "Their trust, and what moves it each month:\n" + why
+		row.add_child(w)
+		var a := Kin.act_on(r, i, e.n)
+		var b := Paper.button(Kin.STAND[e.stand] if a.is_empty() else Kin.NAME[a.m], func(): measures(c, i, e.n, a.get("m", "win")), e.stand == 0, "They are the ruling people" if e.stand == 0 else "")
+		b.custom_minimum_size.x = 104
+		if e.stand == 1: b.add_theme_color_override("font_color", Paper.GREEN)
+		if e.stand == 3: b.add_theme_color_override("font_color", Paper.RED)
+		if e.stand != 0: b.tooltip_text = "%s: %s.\n%s" % [Kin.STAND[e.stand], Kin.MEANS[e.stand].to_lower(), "Click: what you can do about them." if may == "" else may + "."]
+		row.add_child(b)
+	# what moves the largest people that is not the ruling one
+	var pick := {}
+	for e in l: if e.stand != 0 and (pick.is_empty() or e.pop > pick.pop): pick = e
+	if pick.is_empty(): pick = l[0]
+	if known:
+		v.add_child(Paper.head("What moves the %s, a month" % pick.n))
+		var pulls := Kin.pull(r, i, pick)
+		if pulls.is_empty(): v.add_child(Paper.text("Nothing much. They wait and watch.", 15, Paper.FADED))
+		for q in pulls: line(v, q[0], "%+.1f" % q[1], q[1] < 0.0, 15)
+
+static func faiths(c: Campaign, v: VBoxContainer, i: int, known: bool) -> void:
+	var r := c.realm
+	var t: Dictionary = r.towns[i]
+	var l := Kin.faiths(r, i)
+	var two := HBoxContainer.new()
+	v.add_child(two)
+	two.add_child(fact("Church of the state", Kin.state_faith(t.o)))
+	two.add_child(fact("Faiths here", "%d" % l.size(), "", Paper.INK, true))
+	var parts := []
+	for k in l.size(): parts.append([l[k][1] / maxf(1.0, t.pop), Kin.TINT[k % Kin.TINT.size()]])
+	var mid := CenterContainer.new()
+	mid.add_child(Ring.new(parts, 130.0))
+	v.add_child(mid)
+	v.add_child(Paper.head("Who prays how"))
+	for k in l.size():
+		var q: Array = l[k]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		v.add_child(row)
+		row.add_child(Ribbon.new(Kin.TINT[k % Kin.TINT.size()]))
+		var nm := VBoxContainer.new()
+		nm.add_theme_constant_override("separation", -3)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.add_child(Paper.text(q[0], 20, Paper.INK))
+		var who := []
+		for e in Kin.of(r, i): if Kin.faith(r, i, e.n) == q[0]: who.append(e.n)
+		nm.add_child(Paper.text(", ".join(who), 14, Paper.FADED))
+		row.add_child(nm)
+		var sh := Paper.text("%.1f%%" % (q[1] * 100.0 / maxf(1.0, t.pop)), 19, Paper.TITLE, false)
+		sh.custom_minimum_size.x = 70
+		row.add_child(sh)
+		var w := Paper.text(Kin.word(q[2]), 16, tone(q[2]), false)
+		w.custom_minimum_size.x = 90
+		row.add_child(w)
+		var st := Paper.text("Church of the state" if q[3] else "Own church", 15, Paper.TITLE if q[3] else Paper.FADED, false)
+		st.custom_minimum_size.x = 140
+		row.add_child(st)
+	v.add_child(Paper.text("A people that is won over gets a church, judges and a school of its own: that is what \"Win them over\" pays for. Nothing else in the game turns on a man's faith yet.", 14, Paper.FADED))
+
+static func people(c: Campaign, v: VBoxContainer, i: int, known: bool) -> void:
+	var r := c.realm
+	var t: Dictionary = r.towns[i]
+	var g := City.growth(r, i)
+	var two := HBoxContainer.new()
+	v.add_child(two)
+	two.add_child(fact("People", City.people(t.pop)))
+	two.add_child(fact("Growing by", "%+.1f%% a year" % (City.sum(g) * 100.0), "", Paper.GREEN if City.sum(g) >= 0.0 else Paper.RED, true))
+	var calm: String = ["close to revolt", "discontented", "quiet", "content"][clampi(int(t.calm * 4.0), 0, 3)]
+	var two2 := HBoxContainer.new()
+	v.add_child(two2)
+	two2.add_child(fact("Mood", calm.capitalize(), "", Paper.RED if t.calm < 0.25 else Paper.INK))
+	two2.add_child(fact("Bread in the town", "for %d days" % int(Trade.bread_days(r, i)) if r.small[i] == 0 else "their own fields", "", Paper.RED if r.small[i] == 0 and Trade.bread_days(r, i) < 3.0 else Paper.INK, true))
+	v.add_child(Paper.head("Why it grows or shrinks, a year"))
+	for q in g: line(v, q[0], "%+.1f%%" % (q[1] * 100.0), q[1] < 0.0, 15)
+	v.add_child(Paper.head("Coming and going"))
+	line(v, "Arrived this month", c.wrote(int(t.get("came", 0.0))), false, 15)
+	var going := 0.0
+	for a in t.get("acts", []): if a.m in ["pay", "dep", "rep"]: going += a.get("left", 0.0) if a.m != "rep" else Kin.group(r, i, a.g).get("pop", 0.0) * Kin.K("rep").flee
+	line(v, "Leaving under an order", c.wrote(int(going)), going > 0.0, 15)
+	v.add_child(Paper.head("Unrest"))
+	line(v, "Risk of a rising", Kin.risk(r, i), Kin.risk(r, i) in ["High", "A rising"], 15)
+	if t.get("raids", 0.0) > 0.05: line(v, "Grain taken by soldiers", "remembered", true, 15)
+	if t.get("starv", 0.0) > 0.0: line(v, "Days without bread", "%d" % int(t.starv), true, 15)
+	if t.has("sour"): line(v, "They do not trust their ruler", "trust %d" % roundi(Kin.trust(r, i)), true, 15)
+	if Kin.held_down(r, i): line(v, "Soldiers keep them down", "while they stay", false, 15)
+
+static func work(c: Campaign, v: VBoxContainer, i: int, known: bool) -> void:
+	var r := c.realm
+	var t: Dictionary = r.towns[i]
+	var m: Dictionary = r.map.towns[i]
+	var two := HBoxContainer.new()
+	v.add_child(two)
+	two.add_child(fact("Known for", Trade.GOODS[m.g][0] if Trade.GOODS.has(m.g) else "farming"))
+	two.add_child(fact("Wealth", ["Poor", "Modest", "Comfortable", "Rich"][clampi(int(t.get("rich", 0.5) * 4.0), 0, 3)], "", Paper.INK, true))
+	v.add_child(Paper.head("Working hands"))
+	var hands: float = t.pop * 0.33
+	line(v, "Men and women at work", c.wrote(int(hands)), false, 15)
+	var away := 0.0
+	for a in t.get("acts", []): if a.m in ["pay", "dep"]: away += a.get("left", 0.0) * 0.33
+	if away > 0.0: line(v, "Will be lost to the order in force", "-%s" % c.wrote(int(away)), true, 15)
+	v.add_child(Paper.head("Buildings"))
+	var any := false
+	for b in t.get("b", {}):
+		if t.b[b] <= 0 or not City.BUILD.has(b): continue
+		any = true
+		line(v, City.BUILD[b][1][clampi(t.b[b] - 1, 0, City.BUILD[b][1].size() - 1)], "level %d" % t.b[b], false, 15)
+	if not any: v.add_child(Paper.text("Nothing but houses and barns.", 15, Paper.FADED))
+	if t.o == r.me.o:
+		v.add_child(Paper.head("The town's money, a month"))
+		for q in City.income(r, i): line(v, q[0], "%+d francs" % roundi(q[1]), q[1] < 0.0, 15)
+		line(v, "Left over", "%+d francs" % roundi(City.sum(City.income(r, i))), City.sum(City.income(r, i)) < 0.0, 16)
+	else:
+		v.add_child(Paper.text("What it earns and pays is known only to its own officials.", 15, Paper.FADED))
+
+# ---------- the measures ----------
+
+static func measures(c: Campaign, i: int, n: String, m: String, many := -1.0) -> void:
+	var r := c.realm
+	var t: Dictionary = r.towns[i]
+	var e := Kin.group(r, i, n)
+	if e.is_empty(): open(c, i); return
+	var cols := frame(c, i, "Measures", func(): open(c, i, "peoples"), [WIDE, 430])
+	var v: VBoxContainer = cols[0]
+	v = c.scroll(v, room(c) + 96.0, "kinm")
+	v.add_theme_constant_override("separation", 6)
+	var side: VBoxContainer = c.scroll(cols[1], room(c) + 150.0, "kinm2")
+	side.add_theme_constant_override("separation", 5)
+	var q := Kin.quote(r, i, n, m, many)
+	var now_ := Kin.act_on(r, i, n)
+	# whom
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", Paper.box(Color(0.03, 0.045, 0.10, 0.75), Paper.GOLD, 2, 14, 8))
+	v.add_child(box)
+	var h := HBoxContainer.new()
+	box.add_child(h)
+	var who := VBoxContainer.new()
+	who.add_theme_constant_override("separation", -2)
+	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	who.add_child(Paper.text(Kin.faith(r, i, n), 14, Paper.TITLE))
+	who.add_child(Paper.text("%s of %s" % [n, r.map.towns[i].n], 21, Paper.INK))
+	who.add_child(Paper.text("%s people. Trust %d, %s%s" % [c.wrote(int(e.pop)), roundi(e.loyal), Kin.word(e.loyal).to_lower(), "" if now_.is_empty() else ". In force: " + Kin.NAME[now_.m].to_lower()], 15, Paper.FADED))
+	h.add_child(who)
+	var st := Paper.text(Kin.STAND[e.stand], 17, Paper.RED if e.stand == 3 else Paper.GREEN if e.stand == 1 else Paper.INK, false)
+	st.autowrap_mode = TextServer.AUTOWRAP_OFF
+	h.add_child(st)
+	# how hard
+	v.add_child(Paper.head("How hard"))
+	var five := HBoxContainer.new()
+	five.add_theme_constant_override("separation", 5)
+	v.add_child(five)
+	for k in Kin.ORDER:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(0, 96)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_stylebox_override("normal", Paper.box(Color(0.03, 0.045, 0.10, 0.8), Paper.TITLE if k == m else Color(0.25, 0.32, 0.55), 2 if k == m else 1, 4, 4))
+		b.add_theme_stylebox_override("hover", Paper.box(Color(0.08, 0.11, 0.22, 0.9), Paper.TITLE, 1, 4, 4))
+		b.add_theme_stylebox_override("pressed", Paper.box(Color(0.08, 0.11, 0.22, 0.9), Paper.TITLE, 2, 4, 4))
+		b.pressed.connect(func(): measures(c, i, n, k))
+		var col := VBoxContainer.new()
+		col.set_anchors_preset(Control.PRESET_FULL_RECT)
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_theme_constant_override("separation", 1)
+		var a := Paper.text(Kin.NAME[k], 14, Paper.TITLE if k == m else Paper.INK, false)
+		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var s := Paper.text(Kin.SAYS[k], 11, Paper.FADED, false)
+		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(a)
+		col.add_child(s)
+		col.add_child(Harsh.new(Kin.HARD[k]))
+		Paper.still(col)
+		b.add_child(col)
+		five.add_child(b)
+	# the order
+	v.add_child(Paper.head("The order"))
+	for x in q.order: line(v, x[0], x[1], false, 15)
+	if m in ["pay", "dep"] and q.n > 0.0:
+		var hm := HBoxContainer.new()
+		hm.alignment = BoxContainer.ALIGNMENT_END
+		hm.add_theme_constant_override("separation", 6)
+		v.add_child(hm)
+		for step in [[-2000.0, "- 2,000"], [-500.0, "- 500"], [500.0, "+ 500"], [2000.0, "+ 2,000"]]:
+			hm.add_child(Paper.button(step[1], func(): measures(c, i, n, m, clampf(q.n + step[0], 20.0, e.pop)), (q.n + step[0] < 20.0 and step[0] < 0.0) or (q.n >= e.pop and step[0] > 0.0)))
+		hm.add_child(Paper.button("All", func(): measures(c, i, n, m, e.pop), q.n >= e.pop))
+	side.add_child(Paper.head("What it takes"))
+	for x in q.takes: line(side, x[0], x[1], x[2], 15)
+	side.add_child(Paper.head("What it leads to"))
+	for x in q.leads: line(side, x[0], x[1], x[2], 15)
+	var note: String = {"win": "It is slow, and it is the only road that ends with a people on your side.", "pay": "Some take the money and come back. Nobody can be made to go.", "sup": "It holds a town. It wins nobody.", "rep": "It breaks their leaders and fills your chest once. Their sons will remember whose soldiers came.", "dep": "It cannot be undone, and it will be done to your people in turn."}[m]
+	var nt := Paper.text(note, 15, Paper.INK)
+	nt.add_theme_font_override("font", Paper.serif())
+	v.add_child(nt)
+	var may := Kin.may(r, i)
+	var why: String = may if may != "" else q.why
+	var ends := HBoxContainer.new()
+	ends.add_theme_constant_override("separation", 8)
+	v.add_child(ends)
+	var go := Paper.cream({"win": "Begin", "pay": "Make the offer", "sup": "Give the order", "rep": "Give the order", "dep": "Give the order"}[m], func():
+		c.flash = Kin.order(r, i, n, m, q.n)
+		r.say(c.flash)
+		open(c, i, "peoples"), why != "", (why.capitalize() + ".") if why != "" else "")
+	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ends.add_child(go)
+	if not now_.is_empty() and may == "":
+		var off := Paper.button("Lift: %s" % Kin.NAME[now_.m].to_lower(), func():
+			c.flash = Kin.lift(r, i, n)
+			r.say(c.flash)
+			open(c, i, "peoples"))
+		off.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ends.add_child(off)
+	var no := Paper.button("Cancel", func(): open(c, i, "peoples"))
+	no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ends.add_child(no)
+	v.add_child(Paper.text(("Not possible now: %s." % why) if why != "" else "Nothing happens until you give the order. The red marks show how much anger each step costs. Other rulers use the same ladder, and may use it on your people.", 14, Paper.RED if why != "" else Paper.FADED))
