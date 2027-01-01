@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"5832375631c0ed13b87248ff5bd063b40dbbac3a37882197f8bf458e7c47e308",
-			13266
+			"f42eb0d5a143d3651ef4246284991dac4ef52241f0cda407ecf281cfdd535bf6",
+			13560
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"1d8e914197cc98b99101a49adca209e304dce306d2c488199ebd2362b10415d6",
-			4572
+			"91c449440b3de7c9b447a731cb4d35a8871e55d9e57cb92d05a03b2fd09561f8",
+			4622
 		],
 		"abreast.gd": [
 			"ba787cff0fa2159f7441107614af5392e543e65398e5d6bdf83f12ea8b289775",
@@ -305,8 +305,8 @@
 			20
 		],
 		"battle.gd": [
-			"682d417e7e53ac962f9f7f7c35fab9deda9930fc169fecd64f603ec2a223f897",
-			120600
+			"89ea3768c25db8ff9b94844126e15388cc236d4a20ee7bf7c1cc272c0f5bee78",
+			121225
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -329,8 +329,8 @@
 			20
 		],
 		"campaign.gd": [
-			"165b9c4c905e370b2c8436f20c3c8f72b70f5893ca35ba5bef986df67abf3298",
-			233296
+			"6d55df2be5c57e4bafd0228d372fadfa0207951fc0df05e6bb9f790e66208e57",
+			236900
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -361,8 +361,8 @@
 			20
 		],
 		"city.gd": [
-			"c05f38fe6283dc33d461c86e395c1eea847fc5cc79812ffce262494c3f62f7b8",
-			24884
+			"9e6ab359eeb15eddacc46352fc17e57ca5d2daeb0ae6ee36c749d5da415cc85b",
+			25107
 		],
 		"city.gd.uid": [
 			"d4a77e5d9c0e55a7073b3bf635dad4a98b3c2b9e0e3f2c86b5269ebe52ecd348",
@@ -409,8 +409,8 @@
 			20
 		],
 		"data.gd": [
-			"8aaa107d298c31c9e645e15e9bf82fff5cc3e5ddc19edcf18a241b8cc39a7ea4",
-			35532
+			"568476670d923c82b66eaf335b77ad0d7503a8156017506441b54e7d0846f909",
+			38567
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -425,8 +425,8 @@
 			19
 		],
 		"digging.gd": [
-			"b8aaf3581ad5664f11e42b7caefc39bb2883097401ad9b081910555395e4d9e8",
-			16327
+			"ebf5b6011743cfabb0b6346de406b64143f554dd868f8360823a845d17b250c0",
+			17482
 		],
 		"digging.gd.uid": [
 			"1ac2e237b97612a9dc218506720bf5e18e34944a86932360b5fd782f39f50a8b",
@@ -447,6 +447,14 @@
 		"dusk.gdshader.uid": [
 			"cb5aec543c2912d3958991600296f9304ec4230205c023dc0a100dfd2542ea76",
 			20
+		],
+		"fair.gd": [
+			"57687420a11c65fc9eff3c0e95511feffa3f9a355bf7e9d1c4b8c66590ad820f",
+			20330
+		],
+		"fair.gd.uid": [
+			"79ffb36802717b616a453fb4ed2742a6779d01e10a0ce03d74830307df8f6e77",
+			19
 		],
 		"falling.gdshader": [
 			"71971f697d234d0aff6a401acc60d6859409bae8237669f8fb6f74f621e870ae",
@@ -505,7 +513,7 @@
 			20
 		],
 		"fog.gd": [
-			"9b6def8a1fa4f7f694726c5be5c01964ae653d6e6ddc04dcf80b2b7af8ae3165",
+			"8cecadc3805ca3deb62afff5935f343e687fe83a1732da583014179bc31ec91e",
 			15885
 		],
 		"fog.gd.uid": [
@@ -521,8 +529,8 @@
 			20
 		],
 		"forts.gd": [
-			"ccbf74681a855cf484d7553121afd08cb51fc459b573b85ac4a1c4033c36caa4",
-			12580
+			"2336274d2d6183d6601e34559a9c8156596f55a12bd20fdc99a1d41596def393",
+			13407
 		],
 		"forts.gd.uid": [
 			"ef8cb58c7b0f70b60836f6d531abb3ab7281d106e02f4324e68d256ea26390f5",
@@ -545,7 +553,7 @@
 			19
 		],
 		"general.gd": [
-			"09cb826c02cecfec135bcae2ced721b9f5eb97ed6befbe8967dcbaaf8cd398da",
+			"ebbf667dd8cd40bcc484fdcb73f27b65c1919a6e0ad59d385a7e8b6d24fd43a7",
 			72922
 		],
 		"general.gd.uid": [
@@ -717,8 +725,8 @@
 			20
 		],
 		"lines.gd": [
-			"e569055d37213d0c3061b911cfe2bb243a4d6df5ac05589dd47568ae2a337f04",
-			11100
+			"5767b203ed8012f9f01c804e8be08523ff3572400a8d2e16ffd9c3d8be75d320",
+			12066
 		],
 		"lines.gd.uid": [
 			"416f10d69929160ef237b9eec434d7324623db6c85442cde180cfca2c36ad889",
@@ -733,7 +741,7 @@
 			19
 		],
 		"main.gd": [
-			"d3ee846106af091c0663d916e1d4bb273f30815ba081f8429ffd7b621d743f5a",
+			"353f1e4628ce89ecbca815f7956da3695138919e2dd455e949e33ded96f88a0a",
 			178840
 		],
 		"main.gd.uid": [
@@ -755,6 +763,10 @@
 		"map/relief.png.import": [
 			"5ac7c44381755caa49aa6c11b2f13a57d1380c27c36826af37f9158c082d023f",
 			1031
+		],
+		"map/rivers.json": [
+			"e4a0281a9b2a596aec44ea5d4f967fe10c7dc9d566e942304a18a93850fd1ef0",
+			46553
 		],
 		"map/zones.png": [
 			"97216d6a3405afc48710b3b387ea1c4f7ee85ef5f865a157b8c25b4ce44230db",
@@ -813,8 +825,8 @@
 			20
 		],
 		"navy.gd": [
-			"49af4ec3b794140c576a81350269bcbe6ad68400e2973760b17e6462adc75b48",
-			27306
+			"d13ccf78d72114acecefc6d11d16c3863268ff7ad114c830e62357c3b59f76c5",
+			27524
 		],
 		"navy.gd.uid": [
 			"d216f3a6d9d232db96f76b5ca0d9e0a050f54fabbd799ace9332125140df6ccb",
@@ -921,16 +933,16 @@
 			20
 		],
 		"ration.gd": [
-			"74cab863e63de80b85d74ee0ad16e04f87f04eda0fad4689cdf8c1bd6c97b703",
-			10830
+			"c0c645e3d99881f557c438d8f07b01278ce65f9e2660baad837ff1d20c714156",
+			11029
 		],
 		"ration.gd.uid": [
 			"6e5c4dd40eb04f5bdf12745511dc7ab809367be0015f5ca77b2e9c33b7cb5476",
 			20
 		],
 		"realm.gd": [
-			"848816ef7e26b409e5922fbe33932627a8a9c671b683bfa689699c52c43697b5",
-			116389
+			"9cea973311d224eac423dc137e7ec58c37f0177621c5bc5330b8ae214b758cb1",
+			119015
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -969,8 +981,8 @@
 			20
 		],
 		"rooms.gd": [
-			"a91af22abdf15eebbd2c40e22c380f7a29aa2ac657454dbb381bf1a3018bca88",
-			29789
+			"50b618e379b95ca25dc2e692ab26bff3d95c32dfa6bfcbc0587f0e0c58521c4f",
+			30278
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
@@ -985,8 +997,8 @@
 			20
 		],
 		"rules.gd": [
-			"2391dc0f0af691aab49b961fa9a7a8eb6ada8f73977fad15dfdbf452c5aeb04e",
-			99165
+			"8b5d59916b632ae5e8d0de4c5d63610d29e3198e35f470d4739a33abac15ee3d",
+			110405
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1057,16 +1069,16 @@
 			20
 		],
 		"siege.gd": [
-			"cb5a7ea39290caaec76f0ede18488498f2835388efb0d1e9b5b746bc250315e5",
-			13471
+			"7f67367f25c1893612d88e1b2f2ad0e7d8b99bfaead7ee898b74e6755c379def",
+			13800
 		],
 		"siege.gd.uid": [
 			"38477111e8030973376bf98bda965b2d985ca9ff0ca0971444dcad6de57c7f58",
 			20
 		],
 		"sites.gd": [
-			"0a7551baa567d53e628f3b8debbb4879707335a702dde6c5edddfd1d466a21b3",
-			13807
+			"edb548837efff8b47a1bc531f225c67dc10e7e61f19c9778f5946b27abdbbbe4",
+			17971
 		],
 		"sites.gd.uid": [
 			"302116027de6c666a73fb7ca1eecf2f812bab400934a08f947f5295c56ffaa31",
@@ -1369,8 +1381,8 @@
 			19
 		],
 		"stores.gd": [
-			"dd4bf3c6a94929c2239d9dc63fbc7099ad11436948f29d3e160511ef36c5b5c2",
-			41148
+			"09b5744615aeae564dac6ddfb8b2a7dffdeb7a5b94b4e0f2004e905db13b8736",
+			43381
 		],
 		"stores.gd.uid": [
 			"27a4206595c2f34aced51da972b3c5d6c2ac4347ba2c172a8945e0fb31d00200",
@@ -1477,8 +1489,8 @@
 			20
 		],
 		"van.gd": [
-			"3972382793c250c495ad0d06f6308e670eb5e4ea3c5f86dc5329db15a07689f9",
-			10055
+			"c9a890f513a8d6905251dc25bb8838c36e09074e2fec679f7d57aa3c559dfba5",
+			10320
 		],
 		"van.gd.uid": [
 			"8854fdfcf8294b3f188e7ad5225636a96bd0b6a31034d47828fe0c5789f50dcc",
@@ -1517,12 +1529,20 @@
 			20
 		],
 		"war.gd": [
-			"5f08f03d3533b0ac0aa3740e5a34945ed1ffbf3043681f6effd68ca1e42222a7",
-			23079
+			"171ccb92dc0d4e897cbf961c3949ee64ac9716eac7e26ee3a0d9a7f6952b3138",
+			23603
 		],
 		"war.gd.uid": [
 			"2d2a3556bfdbd4b87832b0f47107261cbf77950a6d87c8f1d0debc1e59e6a983",
 			20
+		],
+		"ways.gd": [
+			"4a4adf033ab05d68ac661a3abca8b8c4def9a52b01b8638ccfe1d93d05b9e893",
+			14836
+		],
+		"ways.gd.uid": [
+			"4fab7e225fd02794c3f7e4b403e32224ec6d68951c9d870394798cbc3dcdaece",
+			21
 		],
 		"weather.gd": [
 			"2c15fb803276a743664c58709c89abc195f40f48efd20e86d0a3d6923c9efd7a",
@@ -1562,6 +1582,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Huge battles hold together better\nThree battles of 25,000 men were measured to see where regiments end up standing inside each other, and the worst causes are repaired.\n\n# Lines keep their own ground\nA line on the march used to halt and fire the moment it came in range, even when it was inside another regiment just then, and then stood there. Now it steps clear first. Two idle regiments that stand in each other sort themselves out: the later one steps aside. Not the regiments you hold in your own hand.\n\n# Columns follow, they do not ride into each other\nA regiment behind a slower one keeps that pace. Of two columns that cross, one goes first. Formed infantry and cavalry go further round a friend before they pass through him.\n\n# A great battle is fought out\nComputer armies no longer give up the field in a lull when they have hardly fought. Before, a battle of 20,000 men could end after ten minutes with both armies at four fifths.\n\n# Faster in the thick of it\nThe rules of a great battle take about a fifth less time.\n\n# Jobs pay less\nWhat jobs pay is about a third of what it was. This is a trial and easy to put back.\n\n# People talk like people\nOver 1,200 new lines. What a mayor, a merchant, a priest or one of your officers says depends on who he is, what he thinks of you, and what is true that day: a victory, a bloody one, hunger, late pay, winter. Sometimes he asks you something and you choose your answer; he remembers it. No line comes back within a season.",
-	"version": "0.079"
+	"notes": "# The computer plays by your rules\nNothing comes free any more, for anybody. Every state has a chest. Its towns fill it; its armies, recruits, powder, cannon, forts, buildings and ships empty it. The same chest pays your regiments, so a state that is broke pays nobody, you neither.\n\n# Their armies get men the way you do\nAn enemy army no longer grows by itself near a town. It orders recruits from a town that has the coats and muskets, pays for them, waits days, and they march to it along the road, where they can be caught. A new regiment needs the buildings and comes raw. A destroyed army is raised again regiment by regiment.\n\n# Powder and cannon only where there are any\nAn enemy army fills its pouches only beside a town that has powder, and its wagons carry only what the town had. A lost cannon comes back only when one is cast and paid for. The camp behind an enemy army in battle holds what its wagons really hold.\n\n# They know only what they see\nEach side knows of an enemy only while its armies, detached horse, forts or towns see him, or a rider has brought the news. After that it has a mark where he was, with a count that may be wrong. Their war plans and attacks go by those marks. Their cavalry finds your wagons only when it has seen them. In battle their commander counts only what he has seen.\n\n# The same for both\nTheir forts take days of digging and money. Garrisons come out at night against their trenches too. Their wagons and recruits are raided as yours are. A beaten army has two days to get away, whoever it is, and then it can be caught.\n\n# Roads, rivers and bridges that matter\nEverybody marches by the roads now; across country is much slower. A great river is crossed only at a bridge. A bridge can be blown up, and then the way goes round by the next one. Your engineers can lay a bridge of boats (Dig in window). The computer does the same. Small rivers are waded and cost a few hours.",
+	"version": "0.080"
 }

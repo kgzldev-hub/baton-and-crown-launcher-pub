@@ -1,0 +1,888 @@
+class_name Stores
+extends RefCounted
+# What an army needs besides bread: cartridges, round shot, muskets, horses and cannon. They are real things: used up or lost in battle, bought
+# out of the stores of a town, carried by wagons that travel the roads, kept in depots, and taken by whoever catches them.
+# The quartermaster does the daily work by standing rules. Only static functions; numbers in Data.STORE, all of them ours.
+# On a regiment: shots (rounds a man or a gun), arms (muskets, or horses of the cavalry), guns. Without them it has everything.
+# On the player: store. A convoy or a depot is a party of kind "convoy" or "depot" with cargo; boss: whose it is, 0 the player.
+
+const WHAT := { # what it is, out of which goods, how much one load comes to
+	"shot": ["Musket shots", "powder"], "ball": ["Cannon shots", "powder"], "muskets": ["Muskets", "muskets"], "horses": ["Horses", "horses"], "guns": ["Cannon", "cannon"]}
+const PLENTY := ["Little", "Enough", "Plenty"]
+const ESCORT := ["Drivers and a few guards", "A company", "A strong guard"]
+
+static func S(k: String): return Data.STORE[k]
+
+static func set_up(r: Realm) -> void:
+	var m: Dictionary = r.me
+	if m.is_empty(): return
+	if not m.has("store"):
+		m.store = {"shot": 0.0, "ball": 0.0, "muskets": 0, "horses": 0, "guns": {}}
+		var n := need(r)
+		m.store.shot = n.foot * 20.0
+		m.store.ball = n.barrels * 25.0
+		m.store.muskets = int(n.foot * 0.03)
+	for q in [["qm", true], ["plenty", 1], ["escort", 1], ["depots", true], ["graze", 1]]: if m.has("stand") and not m.stand.has(q[0]): m.stand[q[0]] = q[1]
+
+# ---------- one regiment ----------
+
+static func kind(u: Dictionary) -> String: return Data.T[u.k].k
+
+static func full(u: Dictionary) -> float: return float(Data.T[u.k].get("ammo", 0)) if kind(u) != "cav" else 0.0
+
+static func shots(u: Dictionary) -> float: return u.get("shots", full(u))
+
+static func arms(u: Dictionary) -> int: return int(u.get("arms", Data.T[u.k].men))
+
+static func bare(u: Dictionary) -> int: return 0 if kind(u) == "art" else maxi(0, int(u.men) - arms(u)) # men without a musket, riders without a horse
+
+static func guns(u: Dictionary) -> int: return int(u.get("guns", Data.T[u.k].get("guns", 0)))
+
+static func ready(u: Dictionary) -> float: # what it can still do with what it has: 1 is everything
+	var s := 1.0
+	if u.has("shots"):
+		var k: float = clampf(u.shots / maxf(1.0, full(u)) * 2.0, 0.0, 1.0) # half a pouch is enough for most days
+		s *= 0.60 + 0.40 * k if kind(u) == "inf" else 0.25 + 0.75 * k
+	if u.has("arms") and u.men > 0: s *= 1.0 - 0.45 * float(bare(u)) / u.men
+	if u.has("guns"): s *= clampf(float(u.guns) / maxf(1.0, ceilf(Data.T[u.k].guns * float(u.men) / Data.T[u.k].men)), 0.05, 1.0)
+	return s
+
+static func fit(u: Dictionary, d: Dictionary) -> void: # what it brings to the field: d are its numbers there
+	if u.has("shots") and d.has("ammo") and d.k != "cav": d.ammo = maxi(0, roundi(u.shots))
+	var k := float(bare(u)) / maxf(1.0, u.men)
+	if k > 0.02:
+		if d.k == "inf": d.acc *= 1.0 - 0.8 * k
+		else: d.chg *= 1.0 - 0.7 * k
+		d.atk *= 1.0 - 0.4 * k
+
+static func can_fight(u: Dictionary) -> bool: return kind(u) != "art" or guns(u) > 0 # gunners without a gun stay with the wagons
+
+static func join(u: Dictionary, n: int, armed := 1.0) -> void: # n recruits fall in, with or without a musket
+	if u.has("arms"): u.arms = mini(Data.T[u.k].men, int(u.arms) + int(n * armed))
+	elif armed < 1.0: u.arms = maxi(0, int(Data.T[u.k].men - n * (1.0 - armed)))
+
+static func spend(units: Array, hard: float) -> void: # an army fought a battle nobody watched. hard: 0 a skirmish, 1 the whole day
+	for u in units:
+		if full(u) > 0.0: u.shots = maxf(0.0, shots(u) - full(u) * clampf(S("skirmish") + S("battle") * hard * randf_range(0.7, 1.3), 0.0, 1.0))
+
+static func lose_guns(units: Array, share: float) -> int:
+	var n := 0
+	for u in units:
+		if kind(u) != "art": continue
+		var x := mini(guns(u), int(guns(u) * share + randf()))
+		if x > 0: u.guns = guns(u) - x
+		n += x
+	return n
+
+# ---------- the whole army ----------
+
+static func need(r: Realm, units := []) -> Dictionary: # how many there are to be fed, armed and mounted
+	var o := {"men": 0, "foot": 0, "riders": 0, "barrels": 0, "guns": {}}
+	for u in (r.me.units if units.is_empty() else units):
+		o.men += int(u.men)
+		match kind(u):
+			"inf": o.foot += int(u.men)
+			"cav": o.riders += int(u.men)
+			"art":
+				o.barrels += int(Data.T[u.k].guns)
+				o.guns[u.k] = o.guns.get(u.k, 0) + int(Data.T[u.k].guns)
+	return o
+
+static func have(r: Realm) -> Dictionary: # all of it, in the pouches and on the wagons
+	var s: Dictionary = r.me.store
+	var o := {"shot": s.shot, "ball": s.ball, "muskets": s.muskets, "horses": s.horses, "guns": s.guns.duplicate()}
+	for u in r.me.units:
+		match kind(u):
+			"inf":
+				o.shot += shots(u) * u.men
+				o.muskets += mini(arms(u), int(u.men))
+			"cav": o.horses += mini(arms(u), int(u.men))
+			"art":
+				o.ball += shots(u) * guns(u)
+				o.guns[u.k] = o.guns.get(u.k, 0) + guns(u)
+	return o
+
+static func a_man(r: Realm) -> float: return have(r).shot / maxf(1.0, need(r).foot)
+
+static func a_gun(r: Realm) -> float: # by the guns he has, not by those he should have
+	var h := have(r)
+	return h.ball / maxf(1.0, h.guns.values().reduce(func(a, b): return a + b, 0))
+
+static func plenty(r: Realm) -> int: return clampi(int(r.me.get("stand", {}).get("plenty", 1)), 0, 2)
+
+static func days(r: Realm) -> float: return S("food")[plenty(r)]
+
+static func lacks(r: Realm, spare := true) -> Dictionary: # what is missing now, and with spare what he would like to have on the wagons too
+	var n := need(r)
+	var h := have(r)
+	var p := plenty(r)
+	var o := {"food": maxf(0.0, days(r) - r.me.food) if spare else maxf(0.0, 4.0 - r.me.food), "shot": 0.0, "ball": 0.0, "muskets": 0, "horses": 0, "guns": {}}
+	for u in r.me.units:
+		if kind(u) == "inf": o.shot += full(u) * u.men
+		elif kind(u) == "art": o.ball += full(u) * Data.T[u.k].guns
+	if spare:
+		o.shot += n.foot * S("spare_shot")[p]
+		o.ball += n.barrels * S("spare_ball")[p]
+	o.shot = maxf(0.0, o.shot - h.shot)
+	o.ball = maxf(0.0, o.ball - h.ball)
+	o.muskets = maxi(0, int(n.foot * (1.0 + (S("spare_arms")[p] if spare else 0.0))) - int(h.muskets))
+	o.horses = maxi(0, int(n.riders * (1.0 + (S("spare_arms")[p] if spare else 0.0))) - int(h.horses))
+	for k in n.guns: if n.guns[k] > h.guns.get(k, 0): o.guns[k] = n.guns[k] - h.guns.get(k, 0)
+	return o
+
+static func short(r: Realm) -> String: # the worst thing missing, "" if he can fight tomorrow
+	if not Ration.linked(r) and r.me.food < Ration.F("hungry"): return "food"
+	var n := need(r)
+	var h := have(r)
+	if n.foot > 0 and h.shot / n.foot < S("low_shot"): return "shot"
+	if n.barrels > 0 and h.ball / n.barrels < S("low_ball"): return "ball"
+	if n.foot > 0 and h.muskets < n.foot * 0.92: return "muskets"
+	if n.barrels > 0 and h.guns.values().reduce(func(a, b): return a + b, 0) < n.barrels * 0.7: return "guns"
+	if n.riders > 0 and h.horses < n.riders * 0.88: return "horses"
+	return ""
+
+static func deal(r: Realm) -> void: # out of the wagons into the ranks
+	var s: Dictionary = r.me.store
+	for q in [["inf", "shot"], ["art", "ball"]]: # everybody gets his share
+		var gap := 0.0
+		for u in r.me.units: if kind(u) == q[0]: gap += maxf(0.0, full(u) - shots(u)) * (u.men if q[0] == "inf" else guns(u))
+		if gap <= 0.5: continue
+		var k := minf(1.0, s[q[1]] / gap)
+		if k <= 0.0: continue
+		for u in r.me.units: if kind(u) == q[0]: u.shots = lerpf(shots(u), maxf(full(u), shots(u)), k)
+		s[q[1]] = maxf(0.0, s[q[1]] - gap * k)
+	for u in r.me.units:
+		var a := "muskets" if kind(u) == "inf" else "horses"
+		match kind(u):
+			"inf", "cav":
+				if not u.has("arms"): continue
+				var over: int = int(u.arms) - mini(Data.T[u.k].men, int(u.men) + int(u.get("lag", 0)) + int(u.get("hurt", 0)))
+				if over > 0: # more than hands: back on the wagons
+					u.arms -= over
+					s[a] += over
+				var x := mini(bare(u), int(s[a]))
+				u.arms += x
+				s[a] -= x
+			"art":
+				while guns(u) < Data.T[u.k].guns and s.guns.get(u.k, 0) > 0:
+					u.guns = guns(u) + 1
+					s.guns[u.k] -= 1
+
+# ---------- weight and price ----------
+
+static func cal(k: String) -> float: # a twelve-pounder is dearer than a four-pounder
+	return clampf(Data.T[k].bite / 8.0, 0.5, 2.2)
+
+static func loads(what: String, n: float, k := "") -> float: # how many loads of a town's store
+	return n * cal(k) if what == "guns" else n / S(what)
+
+static func weight(s: Dictionary) -> float: # on the wagons. Horses walk, and guns are drawn by their own
+	return s.get("shot", 0.0) / S("shot") + s.get("ball", 0.0) / S("ball") + s.get("muskets", 0) / S("muskets")
+
+static func his_man(r: Realm) -> Dictionary:
+	var o: Dictionary = r.me.get("posts", {}).get("supply", {})
+	return o if r.fit_to_lead(o) else {}
+
+static func honest(o: Dictionary) -> float: # 0 to 1, the same for the same man. Below a fifth he fills his own pockets
+	if not o.has("clean"):
+		var g := RandomNumberGenerator.new()
+		g.seed = hash(o.n + "purse")
+		o.clean = g.randf()
+	return o.clean
+
+static func crooked(o: Dictionary) -> bool: return not o.is_empty() and honest(o) < S("crooked")
+
+static func markup(r: Realm) -> float: # a good quartermaster pays what things are worth, a bad one what he is asked, a thief more
+	var o := his_man(r)
+	return 1.04 + S("clumsy") * (1.0 - Staff.level(r, "supply") / 10.0) + (S("skim") if crooked(o) else 0.0)
+
+static func price(r: Realm, i: int, what: String, n: float, k := "") -> float:
+	return Trade.price(r, i, WHAT[what][1]) * loads(what, n, k) * markup(r)
+
+static func there(r: Realm, i: int, what: String, k := "") -> int: # how many this town could give
+	if what == "guns" and r.nation(r.map.towns[i].o) != k.left(2): return 0 # every nation casts its own
+	return int(maxf(0.0, r.towns[i].stock.get(WHAT[what][1], 0.0) * S("share")) / loads(what, 1.0, k) + 0.001)
+
+static func pay(r: Realm, sum: float) -> void:
+	if Ration.linked(r): # v0.076: the routine is the state's bill while he is connected
+		r.me.state_paid = r.me.get("state_paid", 0.0) + sum
+		Fair.pay(r, r.me.o, sum, "his") # v0.080: and the state really pays it, from the chest its own armies live on
+		return
+	r.me.gold -= sum
+	if crooked(his_man(r)): r.me.skim = r.me.get("skim", 0.0) + sum * S("skim") / markup(r)
+
+static func buy(r: Realm, i: int, what: String, n: float, k := "", purse := -1.0) -> int: # returns how many he got
+	if r.is_village(i): return 0
+	n = minf(n, there(r, i, what, k))
+	if what in ["shot", "ball", "muskets"]: n = minf(n, maxf(0.0, r.capacity() - r.cargo_exact()) * S(what))
+	var one := price(r, i, what, 1.0, k)
+	if Ration.linked(r): purse = 1.0e9
+	n = floorf(minf(n, maxf(0.0, purse if purse >= 0.0 else r.me.gold) / maxf(0.0001, one)))
+	if n < 1.0: return 0
+	pay(r, one * n)
+	Trade.put(r, i, WHAT[what][1], -loads(what, n, k))
+	var s: Dictionary = r.me.store
+	if what == "guns": s.guns[k] = s.guns.get(k, 0) + int(n)
+	else: s[what] += n
+	return int(n)
+
+# ---------- the quartermaster ----------
+
+static func keep(r: Realm) -> float: # what the pay of the men will take: he does not touch it for spares
+	return maxf(0.0, Ration.own_cost(r) - Ration.my_pay(r))
+
+static func shop(r: Realm, i: int) -> void: # in a friendly town: first what is missing, then what would be good to have
+	var got := []
+	var hut := r.is_village(i)
+	while not Ration.linked(r) and r.me.food < Ration.F("reserve") and r.can_buy_bread(i) and (r.me.food < 6.0 or r.me.gold - r.bread_price(i) > keep(r) * 0.5): r.buy_bread(i) # only a cut off army buys bread
+	if hut: return
+	for spare in [false, true]:
+		var l := lacks(r, spare)
+		var purse := func() -> float: return maxf(0.0, r.me.gold - (keep(r) if spare else 0.0))
+		for what in ["shot", "ball", "muskets", "horses"]:
+			if l[what] < 1.0: continue
+			if what in ["muskets", "horses"] and not spare and not Ration.linked(r) and price(r, i, what, minf(l[what], there(r, i, what))) > maxf(S("ask"), r.me.gold * 0.4): # a large sum of his own money: he asks first
+				ask(r, i, what, mini(int(l[what]), there(r, i, what)))
+				continue
+			buy(r, i, what, l[what], "", purse.call() * (0.6 if spare else 0.9))
+			if what in ["shot", "ball"]: got.append(what)
+		for k in l.guns:
+			var n := mini(l.guns[k], there(r, i, "guns", k))
+			if n <= 0: continue
+			if not Ration.linked(r) and price(r, i, "guns", n, k) > maxf(S("ask"), r.me.gold * 0.4): ask(r, i, "guns", n, k)
+			else: buy(r, i, "guns", n, k, purse.call() * 0.9)
+		deal(r)
+
+static func ask(r: Realm, i: int, what: String, n: int, k := "") -> void: # he wants a word from the player
+	if n < 1 or r.me.get("wish", {}).get("no", -99.0) > r.day - 15.0: return
+	var old: Dictionary = r.me.get("wish", {})
+	r.me.wish = {"what": what, "n": n, "i": i, "k": k, "day": r.day}
+	if old.get("what", "") == what and old.get("i", -1) == i: return
+	Staff.file(r, "wish", "%s for %d francs?" % [first(count(n, thing(what, n, k))), int(price(r, i, what, n, k))], "We are short of them. %s has them. It is a large sum, so I ask before I pay." % r.map.towns[i].n, ["buy"])
+
+static func thing(what: String, n: int, k := "") -> String:
+	if what == "guns": return String(Data.T[k].arm if Data.T[k].has("arm") else "gun") + ("s" if n != 1 else "")
+	return {"muskets": "muskets", "horses": "horses", "shot": "musket shots", "ball": "cannon shots"}[what]
+
+static func wish(r: Realm) -> Dictionary: # still possible?
+	var w: Dictionary = r.me.get("wish", {})
+	if w.is_empty() or w.has("no") or r.town_pos(w.i).distance_to(r.me.p) > 9.0 or r.hostile(r.towns[w.i].o, r.me.o): return {}
+	return w
+
+static func grant(r: Realm) -> String:
+	var w := wish(r)
+	Staff.off(r, "wish")
+	if w.is_empty(): return "We have left that town. I will find them elsewhere."
+	var n := buy(r, w.i, w.what, w.n, w.k)
+	r.me.erase("wish")
+	deal(r)
+	return "%s bought." % first(count(n, thing(w.what, n, w.k))) if n > 0 else "You do not have the money."
+
+static func refuse(r: Realm) -> void:
+	if r.me.has("wish"): r.me.wish = {"no": r.day}
+	Staff.off(r, "wish")
+
+static func here(r: Realm) -> int: # the friendly place he stands beside, or -1
+	var i := r.nearest_town(r.me.p)
+	return i if r.town_pos(i).distance_to(r.me.p) < 9.0 and r.allied(r.towns[i].o, r.me.o) and r.towns[i].siege < 0.5 else -1
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	var m: Dictionary = r.me
+	if m.is_empty() or m.get("sail", false): return
+	for u in m.units: # wear of every day
+		if kind(u) == "cav" and m.get("weary", 0.0) > 0.5: u.arms = maxi(0, arms(u) - int(u.men * S("lame") * m.weary + randf()))
+	var d := depot_near(r, m.p)
+	if not d.is_empty(): draw_from(r, d)
+	deal(r)
+	var i := here(r)
+	if i >= 0 and m.stand.qm: shop(r, i)
+	books(r)
+	stock_depots(r)
+	var bad := short(r)
+	if bad == "" and (i >= 0 or m.food > 8.0):
+		Staff.off(r, "short")
+		return
+	if not m.stand.qm:
+		if bad != "" and r.day > m.get("nagged", -9.0) + 4.0:
+			m.nagged = r.day
+			Staff.file(r, "short", head(bad, r), "You see to the supplies yourself. Shall somebody fetch a convoy?", ["convoy"], bad == "food" and m.food < 3.0)
+		return
+	if i >= 0 and bad != "food" and source(r, bad) == i: return # nothing better to be had elsewhere today
+	if bad != "" and coming(r).is_empty() and r.day > m.get("sent", -9.0) + 2.0:
+		m.sent = r.day
+		var t := call_for(r)
+		if coming(r).is_empty() and bad != "": Staff.file(r, "short", head(bad, r), t, [], bad == "food" and m.food < 3.0)
+
+static func head(what: String, r: Realm) -> String:
+	return {"food": "The men are hungry", "shot": "%d shots a man" % int(a_man(r)), "ball": "%d shots a gun" % int(a_gun(r)), "muskets": "Muskets are missing", "guns": "Cannon are missing", "horses": "Riders without horses"}.get(what, "Supplies")
+
+static func books(r: Realm) -> void: # a thief is found out sooner or later, sooner by somebody who knows about supply
+	var o := his_man(r)
+	if not crooked(o) or r.me.get("skim", 0.0) < 60.0 or int(r.day) % 10 != 6: return
+	if randf() > 0.10 + 0.05 * Staff.own(r, "supply") / 10.0 + r.me.skim / 6000.0: return
+	Staff.file(r, "books", "The books do not add up", "%s has paid about %d francs more than things were worth, and the difference is not in your chest." % [o.n, int(r.me.skim)], ["caught", "wink"], true)
+
+static func caught(r: Realm, hard: bool) -> String:
+	var o := his_man(r)
+	Staff.off(r, "books")
+	if o.is_empty(): return "He is gone already."
+	if not hard:
+		r.me.skim = 0.0
+		return "He understands that you know. It will not stop."
+	var back := int(r.me.get("skim", 0.0) * 0.6)
+	r.me.gold += back
+	r.me.skim = 0.0
+	r.me.posts.erase("supply")
+	r.led()
+	return "%s leaves the army in disgrace. %d francs were found among his things." % [o.n, back]
+
+# ---------- convoys ----------
+
+static func coming(r: Realm, to := 0) -> Array: # convoys on their way to him, or to a depot
+	return r.parties.filter(func(p): return p.kind == "convoy" and p.boss == 0 and p.get("to", 0) == to and not p.get("gone", false))
+
+static func on_way(r: Realm) -> Dictionary: # what they carry together
+	var o := {}
+	for p in coming(r): add(o, p.cargo)
+	return o
+
+static func add(o: Dictionary, c: Dictionary) -> void:
+	for k in c:
+		if k == "guns":
+			if not o.has("guns"): o.guns = {}
+			for g in c.guns: o.guns[g] = o.guns.get(g, 0) + c.guns[g]
+		else: o[k] = o.get(k, 0) + c[k]
+
+static func source(r: Realm, what := "") -> int: # the nearest friendly town that has what is missing
+	var land := r.isle[r.nearest_town(r.me.p)]
+	var l := lacks(r)
+	return r.nearest_town(r.me.p, func(q):
+		if r.small[q] == 1 or r.isle[q] != land or not r.allied(r.towns[q].o, r.me.o) or r.towns[q].siege > 0.5: return false
+		match what:
+			"", "food": return r.towns[q].stock.get("flour", 0.0) >= minf(6.0, r.bread_loads())
+			"guns": return l.guns.keys().any(func(k): return there(r, q, "guns", k) > 0)
+		return there(r, q, what) >= minf(l[what], S(what) * 1.5))
+
+static func call_for(r: Realm) -> String: # somebody rides to a depot or a town, and wagons come back
+	if r.me.get("sail", false): return "Not at sea."
+	var bad := short(r)
+	var best := {}
+	for d in depots(r):
+		if holds(d.cargo, bad, r) and (best.is_empty() or d.p.distance_to(r.me.p) < best.p.distance_to(r.me.p)): best = d
+	var i := source(r, bad)
+	if i < 0 and bad != "food" and bad != "": i = source(r, "food") # at least bread
+	if i < 0 and best.is_empty(): return "No friendly town within reach can send us %s." % {"food": "bread", "shot": "powder", "ball": "powder"}.get(bad, bad)
+	var want_ := lacks(r)
+	want_.food = maxf(want_.food, 10.0)
+	var c := {}
+	var at := Vector2.ZERO
+	var from := ""
+	var cost := 0.0
+	if not best.is_empty() and (i < 0 or best.p.distance_to(r.me.p) < r.town_pos(i).distance_to(r.me.p) * 1.2):
+		c = take_out(best.cargo, want_, r)
+		at = best.p
+		from = best.n
+	else:
+		var q := load_up(r, i, want_, r.me.gold - (keep(r) * 0.5 if bad != "food" else 0.0))
+		if q.is_empty(): return "We have no money for a convoy."
+		c = q.cargo
+		cost = q.cost
+		at = r.town_pos(i)
+		from = r.map.towns[i].n
+	if c.is_empty(): return "There is nothing to be had."
+	var g := guard(r)
+	var p := spawn(r, r.me.o, "Convoy from " + from, at, c, g[0], 0, i)
+	p.paid = cost
+	if not r.send(p, r.me.p) and at.distance_to(r.me.p) > 6.0:
+		p.gone = true
+		r.me.gold += cost
+		return "No road leads from %s to us." % from
+	var t := "A convoy leaves %s with %s. About %d days." % [from, words(c, r), ceili(at.distance_to(r.me.p) * 1.2 / S("pace"))]
+	r.say(t)
+	return t
+
+static func guard(r: Realm) -> Array: # [men, francs]
+	var k := clampi(int(r.me.stand.get("escort", 1)), 0, 2)
+	return [S("escort")[k], S("escort_pay")[k]]
+
+static func load_up(r: Realm, i: int, want_: Dictionary, purse: float) -> Dictionary: # wagons are filled in a town. {cargo, cost}
+	var c := {}
+	var g := guard(r)
+	var free := Ration.linked(r) # v0.076: wagons that can reach him are sent at the state's cost
+	if free: purse = 1.0e9
+	purse -= g[1]
+	var cost: float = g[1]
+	var men_ := r.men(r.me.units)
+	if want_.get("food", 0.0) >= 1.0:
+		var d: float = minf(want_.food, 20.0)
+		var one := Trade.share(r, i, "flour") * men_ * 0.009 * markup(r) # a day
+		d = minf(minf(d, purse / maxf(0.01, one)), r.towns[i].stock.get("flour", 0.0) * 0.8 / maxf(0.0001, men_ * 0.00028))
+		if d >= 1.0:
+			c.food = d * men_ # rations
+			Trade.put(r, i, "flour", -men_ * 0.00028 * d)
+			purse -= d * one
+			cost += d * one
+	for what in ["shot", "ball", "muskets", "horses"]:
+		var n := minf(want_.get(what, 0), there(r, i, what))
+		var one := price(r, i, what, 1.0)
+		n = floorf(minf(n, maxf(0.0, purse) / maxf(0.0001, one)))
+		if n < 1.0: continue
+		c[what] = n if what in ["shot", "ball"] else int(n)
+		Trade.put(r, i, WHAT[what][1], -loads(what, n))
+		purse -= n * one
+		cost += n * one
+	for k in want_.get("guns", {}):
+		var one := price(r, i, "guns", 1.0, k)
+		var n := int(minf(minf(want_.guns[k], there(r, i, "guns", k)), maxf(0.0, purse) / one))
+		if n < 1: continue
+		if not c.has("guns"): c.guns = {}
+		c.guns[k] = n
+		Trade.put(r, i, "cannon", -loads("guns", n, k))
+		purse -= n * one
+		cost += n * one
+	if c.is_empty(): return {}
+	pay(r, cost)
+	return {"cargo": c, "cost": 0.0 if free else cost}
+
+static func spawn(r: Realm, o: String, n: String, at: Vector2, c: Dictionary, men_: int, boss: int, from := -1) -> Dictionary:
+	var k: String = r.nation(o) + "_guard"
+	return r.spawn({"kind": "convoy", "o": o, "n": n, "p": at, "cargo": c, "boss": boss, "from": from, "since": r.day, "full": men_,
+		"units": [{"k": k if Data.T.has(k) else "xx_band", "men": men_, "xp": 8.0, "n": "Convoy guards", "kills": 0, "fights": 0}]})
+
+static func holds(c: Dictionary, what: String, r: Realm) -> bool:
+	match what:
+		"", "food": return c.get("food", 0.0) >= r.men(r.me.units) * 3.0
+		"guns": return lacks(r).guns.keys().any(func(k): return c.get("guns", {}).get(k, 0) > 0)
+	return c.get(what, 0) >= minf(lacks(r)[what], S(what)) and c.get(what, 0) > 0
+
+static func take_out(c: Dictionary, want_: Dictionary, r: Realm) -> Dictionary: # out of a depot, as much as is wanted
+	var o := {}
+	var men_ := maxi(1, r.men(r.me.units))
+	var f := minf(c.get("food", 0.0), want_.get("food", 0.0) * men_)
+	if f >= men_ * 0.5:
+		o.food = f
+		c.food -= f
+	for what in ["shot", "ball", "muskets", "horses"]:
+		var n = minf(c.get(what, 0), want_.get(what, 0))
+		if n < 1.0: continue
+		o[what] = n if what in ["shot", "ball"] else int(n)
+		c[what] -= o[what]
+	for k in want_.get("guns", {}):
+		var n := mini(c.get("guns", {}).get(k, 0), want_.guns[k])
+		if n < 1: continue
+		if not o.has("guns"): o.guns = {}
+		o.guns[k] = n
+		c.guns[k] -= n
+	return o
+
+static func unload(r: Realm, c: Dictionary) -> void: # onto his own wagons
+	var s: Dictionary = r.me.store
+	r.me.food = minf(30.0, r.me.food + c.get("food", 0.0) / maxf(1.0, r.men(r.me.units)))
+	for what in ["shot", "ball", "muskets", "horses"]: s[what] += c.get(what, 0)
+	for k in c.get("guns", {}): s.guns[k] = s.guns.get(k, 0) + c.guns[k]
+	deal(r)
+
+static func rations(n: float) -> String:
+	return "%d rations" % (int(n / 100.0) * 100) if n >= 100.0 else "a little bread"
+
+static func first(t: String) -> String: return t.left(1).to_upper() + t.substr(1)
+
+static func words(c: Dictionary, r: Realm = null) -> String: # what is on the wagons
+	var l := []
+	if c.get("food", 0.0) > 0.5: l.append("bread for %d days" % maxi(1, int(c.food / maxf(1.0, r.men(r.me.units)))) if r and r.men(r.me.units) > 0 else rations(c.food))
+	if c.get("shot", 0.0) >= 100.0: l.append("%s musket shots" % big(c.shot))
+	if c.get("ball", 0.0) >= 1.0: l.append("%s cannon shots" % big(c.ball))
+	if c.get("muskets", 0) > 0: l.append("%s muskets" % big(c.muskets))
+	if c.get("horses", 0) > 0: l.append("%s horses" % big(c.horses))
+	var g := {}
+	for k in c.get("guns", {}): if c.guns[k] > 0: g[Data.T[k].arm] = g.get(Data.T[k].arm, 0) + c.guns[k]
+	for a in g: l.append(count(g[a], "%s%s" % [a, "s" if g[a] > 1 and not String(a).ends_with("s") else ""]))
+	if l.is_empty(): return "nothing"
+	return l[0] if l.size() == 1 else ", ".join(l.slice(0, -1)) + " and " + l[-1]
+
+static func count(n: int, t: String) -> String: # two numbers side by side are hard to read: one 8-pounder, two 12-pounders
+	return "%s %s" % [["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"][n] if n <= 12 and t.left(1).is_valid_int() else big(n), t]
+
+static func big(n: float) -> String: # 12,400
+	var x := int(n)
+	if x > 10000: x = int(x / 100.0) * 100
+	var t := str(x)
+	return t if x < 1000 else t.left(-3) + "," + t.right(3)
+
+static func think(r: Realm, p: Dictionary) -> void: # the wagons roll
+	if p.kind in ["depot", "fort"]: return
+	var to := {}
+	if p.get("to", 0) > 0: to = r.party(p.to)
+	elif p.boss == 0: to = r.me
+	else: to = r.party(p.boss)
+	if to.is_empty() or to.get("gone", false) or r.day - p.since > 45.0: # nobody left who waits for it
+		give_back(r, p)
+		return
+	if to.get("sail", false): return
+	if p.p.distance_to(to.p) < 7.0:
+		p.gone = true
+		if to.kind in ["depot", "fort"]: add(to.cargo, p.cargo)
+		elif p.boss == 0:
+			unload(r, p.cargo)
+			Staff.learn(r, "supply", 1.0)
+			Staff.off(r, "short")
+			r.say("The convoy is here: %s." % words(p.cargo, r))
+		else: serve(to, p.cargo)
+		return
+	if Lines.blocked(r, p): return
+	if p.path.is_empty() or p.path[-1].distance_to(to.p) > 6.0: if not r.send(p, to.p): p.p = p.p.move_toward(to.p, 3.0)
+
+static func give_back(r: Realm, p: Dictionary) -> void: # into the store of the nearest friendly town
+	p.gone = true
+	var i := r.near_town(p.p, p.o)
+	if i < 0: return
+	Trade.put(r, i, "flour", p.cargo.get("food", 0.0) * 0.00028)
+	for what in ["shot", "ball", "muskets", "horses"]: Trade.put(r, i, WHAT[what][1], loads(what, p.cargo.get(what, 0)))
+	if p.boss == 0: r.say("The %s turns back." % String(p.n).to_lower())
+
+static func goods_of(c: Dictionary) -> Dictionary: # as loads, for robbers
+	var o := {"flour": c.get("food", 0.0) * 0.00028, "powder": loads("shot", c.get("shot", 0.0)) + loads("ball", c.get("ball", 0.0)), "muskets": loads("muskets", c.get("muskets", 0)), "horses": loads("horses", c.get("horses", 0))}
+	for g in o.keys(): if o[g] < 0.3: o.erase(g)
+	return o
+
+static func lost(r: Realm, p: Dictionary, by: Dictionary) -> void: # wagons or a depot in the hands of the enemy
+	if p.kind == "forage":
+		if by.get("kind", "") != "me": Forage.lost(r, p, by)
+		return
+	var what: String = "depot" if p.kind == "depot" else "convoy"
+	if by.get("kind", "") == "me": return
+	if by.get("kind", "") in ["army", "van"]: serve(by if by.kind == "army" else r.party(by.get("boss", 0)), p.cargo)
+	else:
+		var loot: Dictionary = by.get("load", {})
+		var g := goods_of(p.cargo)
+		for k in g: loot[k] = loot.get(k, 0.0) + g[k]
+		by.load = loot
+	if p.boss != 0 or p.o != r.me.o: return
+	var near: String = r.map.towns[r.nearest_town(p.p)].n
+	if what == "depot": free_guard(r, p)
+	Staff.file(r, "lost%d" % p.id, "%s is taken" % (p.n if what == "depot" else "A convoy"), "%s fell upon the %s near %s. Gone: %s. %s" % [by.n, "depot" if what == "depot" else "wagons", near, words(p.cargo, r), "A stronger guard would have held them off." if r.men(p.units) < 300 else ""], [], true)
+
+static func serve(a: Dictionary, c: Dictionary) -> void: # a computer army eats and shoots what the wagons bring
+	if a.is_empty() or not a.has("units"): return
+	var men_ := 0
+	for u in a.units: men_ += int(u.men)
+	a.bread = minf(S("army_bread"), a.get("bread", 0.0) + c.get("food", 0.0) / maxf(1.0, men_))
+	var foot := 0.0
+	var ball := 0.0
+	for u in a.units:
+		if kind(u) == "inf": foot += maxf(0.0, full(u) - shots(u)) * u.men
+		elif kind(u) == "art": ball += maxf(0.0, full(u) - shots(u)) * guns(u)
+	for u in a.units:
+		if kind(u) == "inf" and foot > 0.0: u.shots = lerpf(shots(u), full(u), minf(1.0, c.get("shot", 0.0) / foot))
+		elif kind(u) == "art":
+			if ball > 0.0: u.shots = lerpf(shots(u), full(u), minf(1.0, c.get("ball", 0.0) / ball))
+			while guns(u) < Data.T[u.k].guns and c.get("guns", {}).get(u.k, 0) > 0:
+				u.guns = guns(u) + 1
+				c.guns[u.k] -= 1
+
+# ---------- the armies of the computer live by the same rules, in a simpler way ----------
+
+static func supplied(a: Dictionary) -> float: # rounds they still have, 0 to 1
+	var n := 0.0
+	var h := 0.0
+	for u in a.units:
+		if full(u) <= 0.0: continue
+		n += u.men
+		h += u.men * shots(u) / full(u)
+	return h / n if n > 0.0 else 1.0
+
+static func armies(r: Realm) -> void:
+	for p in r.parties.duplicate():
+		if p.kind != "army" or p.get("gone", false): continue
+		var i := r.near_town(p.p)
+		var by: bool = r.town_pos(i).distance_to(p.p) < 9.0 and r.towns[i].siege < 0.5 and not r.hostile(r.towns[i].o, p.o) # v0.080: as near as he has to be (was 30 km)
+		var rich: bool = Fair.gold(r, p.o) > 0.0 # powder and cannon are bought, and a state without money buys none
+		var s := supplied(p)
+		var men_ := r.men(p.units)
+		if by:
+			var left: float = r.towns[i].stock.get("powder", 0.0) * 0.5
+			var used_ := 0.0
+			for u in p.units:
+				if full(u) <= 0.0 or shots(u) >= full(u): continue
+				var gap := full(u) - shots(u)
+				var cost := loads("shot", gap * u.men) if kind(u) == "inf" else loads("ball", gap * guns(u))
+				var k := minf(1.0, (left - used_) / maxf(0.001, cost)) if left > used_ and rich else 0.0 # v0.080: only what the town really has (before, a tenth was always found)
+				if k <= 0.0: continue
+				u.shots = lerpf(shots(u), full(u), k)
+				used_ += minf(cost * k, maxf(0.0, left - used_))
+			if rich and p.get("spare", 1.0) < 1.0: # v0.080: the wagons behind the army are filled the same way
+				var all_ := 0.0
+				for u in p.units: all_ += loads("shot", full(u) * u.men) if kind(u) == "inf" else loads("ball", full(u) * guns(u)) if kind(u) == "art" else 0.0
+				all_ *= Data.PARK.spare
+				var k2 := clampf((left - used_) / maxf(0.001, all_ * (1.0 - p.spare)), 0.0, 1.0)
+				used_ += all_ * (1.0 - p.spare) * k2
+				p.spare = lerpf(p.spare, 1.0, k2)
+			Fair.pay(r, p.o, used_ * Trade.price(r, i, "powder"), "powder")
+			Trade.put(r, i, "powder", -used_)
+			for u in p.units: if u.has("guns") and u.guns < Data.T[u.k].guns:
+				var c := cal(u.k)
+				if rich and r.towns[i].stock.get("cannon", 0.0) >= c: # v0.080: a lost gun comes back only when one is cast and paid for (before, also by chance)
+					Fair.pay(r, p.o, c * Trade.price(r, i, "cannon"), "guns")
+					Trade.put(r, i, "cannon", -c)
+					u.guns += 1
+		if r.town_pos(i).distance_to(p.p) < 30.0 and r.towns[i].siege < 0.5 and not r.hostile(r.towns[i].o, p.o): # bread as before
+			var flour: float = r.towns[i].stock.get("flour", 0.0)
+			if p.get("bread", 0.0) < S("army_bread") and flour > Trade.want(r, i, "flour") * 0.5: # bread for the road
+				var x := minf(men_ * 0.00028, flour * 0.15)
+				Trade.put(r, i, "flour", -x)
+				p.bread = p.get("bread", 0.0) + x / maxf(0.001, men_ * 0.00028)
+		if not by and p.get("spare", 1.0) > 0.0 and s < 0.98: # v0.080: away from a town the pouches are filled from the wagons, as his are, until the wagons are empty
+			var give := minf(p.get("spare", 1.0) * Data.PARK.spare, 1.0 - s)
+			for u in p.units: if full(u) > 0.0: u.shots = minf(full(u), shots(u) + full(u) * give)
+			p.spare = maxf(0.0, p.get("spare", 1.0) - give / Data.PARK.spare)
+		if by: pass
+		elif p.get("fed", 1.0) < 0.9 and p.get("bread", 0.0) > 0.0: # they live off their wagons
+			var x := minf(p.bread, 1.0 - p.fed)
+			p.bread -= x
+			p.fed = minf(1.0, p.fed + x)
+		if false and p.get("fed", 1.0) < 0.5 and randf() < 0.5: # v0.077: hunger now follows Ration.armies, the same rule as for him
+			for u in p.units: u.men = maxi(1, int(u.men * (1.0 - S("starve"))))
+		if by or s > S("army_low") and (p.get("fed", 1.0) > 0.7 or p.get("bread", 0.0) > 2.0): continue
+		if p.get("line", {}).get("state", 0) == 2: continue # nothing gets through
+		if r.day < p.get("sent", -9.0) + 6.0 or r.parties.any(func(q): return q.kind == "convoy" and q.boss == p.id and not q.get("gone", false)): continue
+		var from := r.nearest_town(p.p, func(q): return r.small[q] == 0 and r.isle[q] == r.isle[i] and r.allied(r.towns[q].o, p.o) and r.towns[q].siege < 0.5 and r.towns[q].stock.get("flour", 0.0) > 3.0)
+		if from < 0: continue
+		p.sent = r.day
+		var c := {"food": minf(men_ * 6.0, r.towns[from].stock.flour * 0.4 / 0.00028), "shot": 0.0, "ball": 0.0}
+		Trade.put(r, from, "flour", -c.food * 0.00028)
+		for u in p.units:
+			if kind(u) == "inf": c.shot += (full(u) - shots(u)) * u.men
+			elif kind(u) == "art": c.ball += (full(u) - shots(u)) * guns(u)
+		var want_ := loads("shot", c.shot) + loads("ball", c.ball) # v0.080: the wagons carry what the town has and the chest can pay for, no more
+		var have_: float = r.towns[from].stock.get("powder", 0.0) * 0.5 if Fair.gold(r, p.o) > 0.0 else 0.0
+		var part_ := clampf(have_ / maxf(0.001, want_), 0.0, 1.0)
+		c.shot *= part_
+		c.ball *= part_
+		Fair.pay(r, p.o, want_ * part_ * Trade.price(r, from, "powder"), "powder")
+		Trade.put(r, from, "powder", -want_ * part_)
+		var q := spawn(r, p.o, "Convoy for " + p.n, r.town_pos(from), c, int(clampf(men_ * 0.02, 40, 160)), p.id, from)
+		if not r.send(q, p.p): q.gone = true
+
+# ---------- depots ----------
+
+static func depots(r: Realm) -> Array: return r.parties.filter(func(p): return p.kind in ["depot", "fort"] and p.boss == 0 and not p.get("gone", false))
+
+static func depot_near(r: Realm, at: Vector2, km := 10.0) -> Dictionary:
+	for d in depots(r): if d.p.distance_to(at) < km: return d
+	return {}
+
+static func can_dig(r: Realm) -> String: # why no depot can stand here
+	if r.me.get("sail", false) or not r.dry(r.me.p): return "there is no dry land"
+	if depots(r).filter(func(d): return d.kind == "depot").size() >= S("depots"): return "%d depots are as many as you can look after" % S("depots")
+	if not depot_near(r, r.me.p, 25.0).is_empty(): return "you have a depot near here already"
+	if r.me.gold < S("depot"): return "it costs %d francs" % S("depot")
+	if r.men(r.me.units) < 150: return "you cannot spare a guard"
+	return ""
+
+static func dig(r: Realm, regiment := {}) -> Dictionary: # tents and wagons, and somebody to guard them: a regiment, or sixty men drawn from all
+	if can_dig(r) != "": return {}
+	r.me.gold -= S("depot")
+	var units := []
+	if not regiment.is_empty() and r.me.units.size() > 1:
+		r.me.units.erase(regiment)
+		units = [regiment]
+	else: units = [detach(r, S("depot_guard"), "Guard of the depot")]
+	var near: String = r.map.towns[r.nearest_town(r.me.p)].n
+	var d := r.spawn({"kind": "depot", "o": r.me.o, "n": "Depot near " + near, "p": r.me.p + Vector2(4.5, 1.5) if r.dry(r.me.p + Vector2(4.5, 1.5)) else r.me.p, "units": units, "boss": 0, "cargo": {"food": 0.0, "shot": 0.0, "ball": 0.0, "muskets": 0, "horses": 0, "guns": {}}, "since": r.day, "full": r.men(units), "next": r.day})
+	r.say("You set up a depot near %s, guarded by %d men. Wagons will fill it." % [near, r.men(units)])
+	r.led()
+	return d
+
+static func detach(r: Realm, n: int, name_: String, horse := false) -> Dictionary: # some men from every regiment of foot, or of horse
+	var l: Array = r.me.units.filter(func(u): return kind(u) == ("cav" if horse else "inf"))
+	if l.is_empty(): l = r.me.units.filter(func(u): return kind(u) != "art")
+	if l.is_empty(): return {}
+	l.sort_custom(func(a, b): return a.men > b.men)
+	var all := r.men(l)
+	var got := 0
+	var from := {}
+	for u in l:
+		var x := mini(ceili(n * float(u.men) / all), maxi(0, int(u.men) - 30))
+		x = mini(x, n - got)
+		if x <= 0: continue
+		u.men -= x
+		if u.has("arms"): u.arms = maxi(0, int(u.arms) - x)
+		else: u.arms = Data.T[u.k].men - x
+		from[u.n] = x
+		got += x
+	return {"k": l[0].k, "n": name_, "men": got, "xp": l[0].xp, "kills": 0, "fights": 0, "det": true, "from": from, "had": got}
+
+static func attach(r: Realm, det: Dictionary) -> void: # they fall in again
+	var share := float(det.men) / maxf(1.0, det.get("had", det.men))
+	for u in r.me.units:
+		var x := int(round(det.get("from", {}).get(u.n, 0) * share))
+		if x <= 0: continue
+		x = mini(x, Data.T[u.k].men - int(u.men))
+		u.men += x
+		join(u, x)
+
+static func free_guard(r: Realm, d: Dictionary) -> void: # what is left of the guard finds its way back
+	for u in d.units:
+		if u.get("det", false):
+			attach(r, u)
+		elif u.men > Data.T[u.k].men * 0.12: r.me.units.append(u)
+		else: r.used.erase(u.n)
+	d.units = []
+	r.led()
+
+static func strike(r: Realm, d: Dictionary) -> void: # the depot is packed up
+	d.gone = true
+	unload(r, d.cargo)
+	free_guard(r, d)
+	r.say("%s is packed up." % d.n)
+
+static func draw_from(r: Realm, d: Dictionary) -> void:
+	var stays: float = minf(d.cargo.get("food", 0.0), r.men(d.units) * 15.0) if d.kind == "fort" else 0.0 # the garrison keeps its bread
+	d.cargo.food = d.cargo.get("food", 0.0) - stays
+	var c := take_out(d.cargo, lacks(r), r)
+	d.cargo.food += stays
+	if not c.is_empty(): unload(r, c)
+
+static func guard_more(r: Realm, d: Dictionary, u: Dictionary) -> void:
+	if r.me.units.size() < 2: return
+	r.me.units.erase(u)
+	d.units.append(u)
+	d.full = r.men(d.units)
+	r.led()
+
+static func guard_less(r: Realm, d: Dictionary, u: Dictionary) -> void:
+	d.units.erase(u)
+	r.me.units.append(u)
+	if d.units.is_empty(): d.units = [detach(r, S("depot_guard"), "Guard of the depot")]
+	d.full = r.men(d.units)
+	r.led()
+
+static func wanted(r: Realm, d: Dictionary) -> Dictionary: # what a depot should hold and does not
+	var n := need(r)
+	var c: Dictionary = d.cargo
+	var men_ := maxf(1.0, n.men)
+	if d.kind == "fort": return {"food": S("depot_food") if Forts.bread(r, d) < 12.0 and not d.has("sg") else 0.0, "shot": 0.0, "ball": 0.0, "muskets": 0, "horses": 0, "guns": {}}
+	return {"food": maxf(0.0, S("depot_food") - c.get("food", 0.0) / men_), "shot": maxf(0.0, n.foot * S("depot_shot") - c.get("shot", 0.0)), "ball": maxf(0.0, n.barrels * S("depot_ball") - c.get("ball", 0.0)),
+		"muskets": maxi(0, int(n.foot * 0.08) - int(c.get("muskets", 0))), "horses": maxi(0, int(n.riders * 0.08) - int(c.get("horses", 0))), "guns": {}}
+
+static func stock_depots(r: Realm) -> void: # wagons from the nearest town, as long as there is money
+	if not r.me.stand.get("depots", true): return
+	for d in depots(r):
+		if r.day < d.get("next", 0.0) or not coming(r, d.id).is_empty(): continue
+		var w := wanted(r, d)
+		if w.food < S("depot_food") * 0.3 and w.shot < need(r).foot * S("depot_shot") * 0.3: continue
+		var i := r.nearest_town(d.p, func(q): return r.small[q] == 0 and r.isle[q] == r.isle[r.nearest_town(d.p)] and r.allied(r.towns[q].o, r.me.o) and r.towns[q].siege < 0.5 and r.towns[q].stock.get("flour", 0.0) > 5.0)
+		d.next = r.day + 6.0
+		if i < 0: continue
+		var purse: float = 1.0e9 if Ration.linked(r) else r.me.gold - keep(r) * 1.5
+		if purse < 100.0: continue
+		if d.kind == "fort": w.food = minf(w.food, r.men(d.units) * Forts.F("bread") / maxf(1.0, r.men(r.me.units)))
+		var q := load_up(r, i, w, purse * 0.5)
+		if q.is_empty(): continue
+		var p := spawn(r, r.me.o, "Convoy for the " + String(d.n).to_lower().left(1) + String(d.n).substr(1), r.town_pos(i), q.cargo, guard(r)[0], 0, i)
+		p.to = d.id
+		if not r.send(p, d.p) and p.p.distance_to(d.p) > 6.0:
+			p.gone = true
+			r.me.gold += q.cost
+
+# ---------- after a battle ----------
+
+static func camp(r: Realm) -> float: # wagon loads behind his army when a battle begins
+	return r.me.store.shot / Data.PARK.shot + r.me.store.ball / Data.PARK.ball
+
+static func camp_of(r: Realm, units: Array, foe: Dictionary) -> float: # and behind theirs: they have spare powder while their wagons get through
+	var n := 0.0
+	for u in units: n += full(u) * (u.men / Data.PARK.shot if kind(u) == "inf" else guns(u) / Data.PARK.ball if kind(u) == "art" else 0.0)
+	return n * Data.PARK.spare * (1.0 if foe.get("kind", "") != "army" else clampf(foe.get("spare", 1.0), 0.0, 1.0)) # v0.080: what its wagons really hold: bought in a town, used up in battle, lost with the camp
+
+static func after(r: Realm, rep: Dictionary, won: bool, foe: Dictionary, theirs: int) -> Dictionary: # {lost, found} in words for the report
+	var gone := {"guns": 0, "muskets": 0, "horses": 0}
+	var s: Dictionary = r.me.store
+	var tents := ""
+	if rep.has("camp"):
+		var k: float = rep.camp.left if not rep.camp.lost else 0.0
+		s.shot *= k
+		s.ball *= k
+		if rep.camp.lost:
+			tents = "the camp with its wagons"
+			s.muskets = 0
+			s.horses = 0
+			r.me.food *= 1.0 - Data.PARK.lost_food
+	for i in r.me.units.size():
+		var u: Dictionary = r.me.units[i]
+		var m: Dictionary = rep.mine[i]
+		if m.get("out", false): continue
+		var lost_: int = int(m.lost)
+		var stay: int = maxi(0, int(u.men)) # after() has already taken the losses off
+		if full(u) > 0.0:
+			if m.has("shots"): u.shots = clampf(m.shots, 0.0, full(u))
+			else: spend([u], rep.get("hard", 0.6))
+		match kind(u):
+			"inf", "cav":
+				var a := arms(u)
+				var k: float = S("won_arms") if won else 1.0
+				if kind(u) == "cav": k = S("won_horses") if won else 1.0
+				var x := int(lost_ * k + stay * (S("broken") if won else S("thrown")))
+				u.arms = maxi(0, mini(a, stay + lost_) - x)
+				gone["muskets" if kind(u) == "inf" else "horses"] += mini(a, x)
+			"art":
+				var x: int = int(m.guns) if m.has("guns") else int(guns(u) * (0.08 if won else 0.55) + randf())
+				x = mini(x, guns(u))
+				if x > 0:
+					u.guns = guns(u) - x
+					gone.guns += x
+					u.where = r.map.towns[r.nearest_town(r.me.p)].n
+	var found := []
+	if won and foe.get("o", "") != "XX":
+		var x := int(theirs * S("found"))
+		if x > 0:
+			s.muskets += x
+			s.shot += x * 8.0
+			found.append("%d muskets" % x)
+		var g: int = lose_guns(foe.units, 0.6) if foe.get("units", []).size() > 0 else 0
+		if g > 0:
+			r.me.gold += g * S("prize")
+			found.append("%d cannon, sent to the arsenal for %d francs" % [g, g * S("prize")])
+	elif won: s.muskets += int(theirs * S("found") * 0.5)
+	if won and rep.has("their_camp") and rep.their_camp.lost:
+		var n := r.men(foe.get("units", []))
+		s.muskets += int(n * Data.PARK.loot_arms)
+		s.shot += n * 6.0 * rep.their_camp.left
+		r.me.food = minf(30.0, r.me.food + clampf(3.0 * n / maxf(1.0, r.men(r.me.units)), 0.5, 5.0))
+		found.append("their camp, with bread and powder")
+	if rep.has("their_camp") and foe.get("kind", "") == "army": # v0.080: what their camp used or lost is gone for them too
+		foe.spare = 0.0 if rep.their_camp.lost else foe.get("spare", 1.0) * rep.their_camp.left
+		if rep.their_camp.lost: foe.bread = foe.get("bread", 0.0) * (1.0 - Data.PARK.lost_food)
+	if won and foe.has("cargo"): # his wagons, now ours
+		var c: Dictionary = foe.cargo
+		for k in c.get("guns", {}).keys(): if not r.me.units.any(func(u): return u.k == k): c.guns.erase(k)
+		found.append(words(c, r))
+		unload(r, c)
+	deal(r)
+	var l := [tents] if tents != "" else []
+	if gone.guns > 0: l.append("%d cannon" % gone.guns)
+	if gone.muskets > 0: l.append("%d muskets" % gone.muskets)
+	if gone.horses > 0: l.append("%d horses" % gone.horses)
+	return {"lost": ", ".join(l), "found": ", ".join(found)}
+
+static func loot(r: Realm, load_: Dictionary) -> String: # what robbers or a village had: the army keeps what it needs, the rest is sold on the spot for half
+	var took := {}
+	var s: Dictionary = r.me.store
+	for g in load_:
+		var n: float = load_[g]
+		if n < 0.5: continue
+		match g:
+			"flour", "grain": r.me.food = minf(30.0, r.me.food + n * (10.0 / maxf(0.2, r.bread_loads())) * (1.0 if g == "flour" else 0.7))
+			"powder":
+				s.shot += n * 0.8 * S("shot")
+				s.ball += n * 0.2 * S("ball")
+			"muskets": s.muskets += int(n * S("muskets"))
+			"horses": s.horses += int(n * S("horses"))
+			"wine": r.me.goods.wine = r.me.goods.get("wine", 0) + roundi(n)
+			_:
+				r.me.gold += n * Trade.GOODS[g][1] * 0.5
+				continue
+		took[g] = n
+	deal(r)
+	return Trade.words(took)

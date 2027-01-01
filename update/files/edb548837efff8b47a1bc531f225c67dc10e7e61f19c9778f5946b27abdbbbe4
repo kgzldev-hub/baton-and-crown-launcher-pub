@@ -1,0 +1,343 @@
+class_name Sites
+extends RefCounted
+# Earthworks on the map of the campaign: where somebody has dug, and what stands there. They stay when the army leaves, fall into ruin when
+# nobody keeps them up, and stand on the battlefield when a fight happens there (works.gd). Numbers in Data.WORKS. Only static functions.
+# Realm.sites: [{id, p, yaw (the side the enemy should come from), o, mine, works {kind: how many}, todo [kinds], done, cond (0 to 1)}]; Realm.breaks: blown bridges [{p, o, till}]
+
+static func S(k: String): return Data.WORKS[k]
+const KINDS := ["redoubt", "fleche", "battery", "breast", "gabion", "abatis", "horses", "stakes", "pits"]
+
+# ---------- finding ----------
+
+static func at(r: Realm, p: Vector2, o := "") -> Dictionary: # the works around this spot; o: only those his side may use
+	var best := {}
+	var bd: float = S("near") + 0.01
+	for s in r.sites:
+		var d: float = s.p.distance_to(p)
+		if d < bd and (o == "" or r.allied(s.o, o)):
+			bd = d
+			best = s
+	return best
+
+static func many(s: Dictionary) -> int: return s.works.values().reduce(func(a, b): return a + b, 0) if s.has("works") else 0
+
+static func words(what: Dictionary) -> String:
+	var l := []
+	for k in KINDS: if what.get(k, 0) > 0: l.append("%s%s" % ["" if what[k] == 1 else "%d x " % what[k], S(k).n.to_lower()])
+	return ", ".join(l)
+
+static func state(s: Dictionary) -> String: return "in good order" if s.cond > 0.8 else "worn" if s.cond > 0.5 else "falling into ruin"
+
+static func toward(r: Realm, p: Vector2, o: String) -> float: # where the enemy is: the nearest army he knows of, else the nearest town of theirs
+	var best := Vector2.INF
+	var bd := 420.0
+	for q in r.parties:
+		if q.kind != "army" or q.get("gone", false) or not r.hostile(q.o, o): continue
+		var spot: Vector2 = q.p
+		if o == r.me.get("o", "") and not r.seen(q):
+			if not r.me.get("news", {}).has(q.id): continue
+			spot = r.me.news[q.id].p
+		if spot.distance_to(p) < bd:
+			bd = spot.distance_to(p)
+			best = spot
+	if best == Vector2.INF:
+		var i := r.nearest_town(p, func(t): return r.small[t] == 0 and r.hostile(r.towns[t].o, o))
+		if i >= 0: best = r.pos[i]
+	return atan2(best.x - p.x, best.y - p.y) if best != Vector2.INF else 0.0
+
+static func from_behind(s: Dictionary, p: Vector2, e: Vector2) -> bool:
+	return p.distance_to(e) > 0.5 and absf(angle_difference(s.yaw, atan2(e.x - p.x, e.y - p.y))) > S("behind")
+
+static func useful(s: Dictionary, p: Vector2, e: Vector2) -> Dictionary: # what helps against somebody who comes from there
+	if s.is_empty(): return {}
+	if not from_behind(s, p, e): return s.works.duplicate()
+	return {"redoubt": s.works.redoubt} if s.works.get("redoubt", 0) > 0 else {}
+
+static func help(r: Realm, p: Dictionary, e: Vector2) -> float: # 1.0: nothing. For battles nobody watches
+	if r.sites.is_empty() or not p.has("p"): return 1.0
+	var s := at(r, p.p, p.o)
+	var w := useful(s, p.p, e)
+	var x := 0.0
+	for k in w: x += S("worth").get(k, 0.0) * w[k]
+	var posts: int = w.get("redoubt", 0) + w.get("fleche", 0) + w.get("breast", 0) + w.get("battery", 0) + w.get("gabion", 0)
+	if posts > p.units.size(): x *= float(p.units.size()) / posts # nobody to stand in them
+	return 1.0 + minf(S("worth_most"), x * s.get("cond", 1.0))
+
+static func for_battle(r: Realm, foe: Dictionary) -> Dictionary: # what Works.lay() gets
+	for q in [[0, r.me, foe], [1, foe, r.me]]:
+		if not q[1].has("p") or not q[2].has("p"): continue
+		var s := at(r, q[1].p, q[1].o)
+		var w := useful(s, q[1].p, q[2].p)
+		if not w.is_empty(): return {"side": q[0], "what": w, "cond": s.cond, "id": s.id}
+	return {}
+
+# ---------- digging ----------
+
+static func engineers(units: Array) -> int:
+	var n := 0
+	for u in units: if Data.T[u.k].k != "cav": n += int(u.men)
+	return mini(n, maxi(S("least"), int(n * S("engineers"))))
+
+static func tools(units: Array) -> int: return units.filter(func(u): return Data.T[u.k].k == "inf").size() * S("tools")
+
+static func timber(r: Realm, p: Vector2) -> float: return clampf(r.field_at(p).woods * 2.2, 0.0, 1.0)
+
+static func rate(r: Realm, p: Dictionary) -> float: # work done in a day
+	return engineers(p.units) * S("hands") * (1.0 - 0.4 * clampf(p.get("weary", 0.0), 0.0, 1.0)) * (0.7 if r.winter() else 1.0)
+
+static func cost(r: Realm, k: String, at_: Vector2) -> float: # where there is no wood it has to be fetched
+	return S(k).work * (1.0 + 0.3 * S(k).wood * (1.0 - timber(r, at_)))
+
+static func days(r: Realm, k: String) -> float: return cost(r, k, r.me.p) / maxf(1.0, rate(r, r.me))
+
+static func can_dig(r: Realm, p: Dictionary) -> String:
+	if p.get("sail", false) or not r.dry(p.p): return "there is no dry land"
+	if tools(p.units) == 0: return "you have no foot soldiers to dig"
+	var i := r.nearest_town(p.p)
+	if r.pos[i].distance_to(p.p) < 4.0: return "%s is in the way. Go a few kilometres out" % r.map.towns[i].n
+	var s := at(r, p.p)
+	if not s.is_empty() and not r.allied(s.o, p.o): return "the works here belong to the enemy"
+	return ""
+
+static func site(r: Realm, p: Dictionary) -> Dictionary: # the one he works on: an old one, or a new one
+	var s := at(r, p.p, p.o)
+	if not s.is_empty(): return s
+	r.next_id += 1
+	s = {"id": r.next_id - 1, "p": p.p, "yaw": toward(r, p.p, p.o), "o": p.o, "mine": p.kind == "me", "works": {}, "todo": [], "done": 0.0, "cond": 1.0}
+	r.sites.append(s)
+	return s
+
+static func count(s: Dictionary, k: String) -> int: # standing and ordered
+	return s.works.get(k, 0) + s.todo.count(k) if not s.is_empty() else 0
+
+static func add(r: Realm, p: Dictionary, k: String) -> bool:
+	if can_dig(r, p) != "": return false
+	var s := site(r, p)
+	if count(s, k) >= S(k).most: return false
+	if k in ["fort", "star"]:
+		var price: int = Forts.F("price" if k == "fort" else "better")
+		if r.me.gold < price: return false
+		r.me.gold -= price
+	s.todo.append(k)
+	return true
+
+static func drop(r: Realm, s: Dictionary, k: String) -> void:
+	var i: int = s.todo.rfind(k)
+	if i < 0: return
+	if i == 0: s.done = 0.0
+	if k in ["fort", "star"]: r.me.gold += Forts.F("price" if k == "fort" else "better")
+	s.todo.remove_at(i)
+	if s.todo.is_empty() and many(s) == 0: r.sites.erase(s)
+
+static func left(r: Realm, s: Dictionary, p: Dictionary) -> float: # days until everything ordered stands
+	var x: float = -s.done
+	for k in s.todo: x += cost(r, k, s.p)
+	return maxf(0.0, x) / maxf(1.0, rate(r, p))
+
+static func work(r: Realm, s: Dictionary, p: Dictionary, dt: float) -> void:
+	if s.todo.is_empty():
+		s.cond = minf(1.0, s.cond + 0.06 * dt)
+		return
+	s.done += rate(r, p) * dt
+	while not s.todo.is_empty() and s.done >= cost(r, s.todo[0], s.p):
+		var k: String = s.todo.pop_front()
+		s.done -= cost(r, k, s.p)
+		var n := many(s)
+		s.cond = (s.cond * n + 1.0) / (n + 1.0)
+		if k == "fort":
+			var f := Forts.raise(r, p, s.p)
+			if p.kind == "me" and not f.is_empty(): Staff.file(r, "fort%d" % f.id, "%s is finished" % f.n, "%d men stay in it, with bread for %d days. In a war it holds the land %d km around." % [r.men(f.units), int(Forts.bread(r, f)), int(Forts.F("land"))])
+			for q in [["redoubt", 1], ["breast", 2]]: s.works[q[0]] = maxi(s.works.get(q[0], 0), q[1]) # whoever fights beside it has its outworks
+			if s.todo.is_empty(): s.done = 0.0
+			continue
+		if k == "star":
+			var f := Forts.near(r, s.p, 3.0)
+			if not f.is_empty(): f.grade = 3
+			if p.kind == "me": Staff.file(r, "star", "The bastions are finished", "%s has walls of earth and a deep ditch now." % f.get("n", "The fort"))
+			if s.todo.is_empty(): s.done = 0.0
+			continue
+		s.works[k] = s.works.get(k, 0) + 1
+		if p.kind == "me" and s.todo.is_empty():
+			s.done = 0.0
+			Staff.file(r, "works", "The works are finished", "Near %s stand now: %s. They wait for whoever comes from the %s." % [r.map.towns[r.nearest_town(s.p)].n, words(s.works), compass(s.yaw)])
+
+static func compass(yaw: float) -> String:
+	return ["south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west"][posmod(roundi(yaw / (PI / 4.0)), 8)]
+
+static func tick(r: Realm, dt: float) -> void: # his own men dig while he stands there
+	if r.sites.is_empty() or r.me.path.size() > 0 or r.me.get("sail", false) or r.me.get("siege", -1) >= 0: return
+	var s := at(r, r.me.p, r.me.o)
+	if not s.is_empty(): work(r, s, r.me, dt)
+
+# ---------- a bridge ----------
+
+static func river(r: Realm, p: Vector2) -> bool:
+	for y in range(-4, 5, 2): for x in range(-4, 5, 2):
+		if r.relief.get_pixel(clampi(int(p.x + x), 0, int(r.W) - 1), clampi(int(p.y + y), 0, int(r.H) - 1)).a > 0.45: return true
+	return false
+
+static func can_blow(r: Realm, p: Dictionary) -> String:
+	if r.ways.bridge_near(p.p, 8.0, false).is_empty(): return "no bridge near here"
+	if r.ways.bridge_near(p.p).is_empty(): return "it is broken already"
+	return ""
+
+static func blow(r: Realm, p: Dictionary) -> void:
+	if can_blow(r, p) != "": return
+	var b := r.ways.bridge_near(p.p)
+	r.breaks.append({"p": b.p, "o": p.o, "till": r.day + S("mend"), "n": b.n})
+	r.ways.sync()
+	Forts.gather(r)
+	if p.kind == "me": r.say("Your men blow up the bridge near %s." % r.map.towns[r.nearest_town(p.p)].n)
+
+static func can_float(r: Realm, p: Dictionary) -> String: # a bridge of boats where none stands
+	var k := r.ways.bank(p.p)
+	if k.is_empty(): return "no great river near here"
+	if r.wet(p.p): return "not from the water"
+	if engineers(p.units) < S("least"): return "too few engineers"
+	if tools(p.units) < Data.MARCH.pontoon_tools and p.get("store", {}).get("tools", 0.0) < Data.MARCH.pontoon_tools: return "too few tools"
+	if r.pontoons.any(func(q): return q.a.distance_to(p.p) < 10.0 or q.b.distance_to(p.p) < 10.0): return "there is one already"
+	if not r.ways.bridge_near(k[0], 4.0).is_empty(): return "a bridge stands here"
+	var far: Vector2 = k[0] + (k[0] - p.p).normalized() * 2.5
+	if r.wet(far) or not r.dry(far): return "no firm bank on the other side"
+	return ""
+
+static func float_(r: Realm, p: Dictionary) -> float: # days until it lies
+	if can_float(r, p) != "": return 0.0
+	var k := r.ways.bank(p.p)
+	var way: Vector2 = (k[0] - p.p).normalized()
+	var days: float = Data.MARCH.pontoon_days * (1.4 if r.winter() else 1.0)
+	r.pontoons.append({"a": k[0] - way * 2.5, "b": k[0] + way * 2.5, "o": p.o, "by": p.id, "n": k[1], "ready": r.day + days, "till": r.day + days + Data.MARCH.pontoon_keep})
+	if p.kind == "me": r.say("Your engineers gather boats and planks for a bridge over the %s." % k[1])
+	elif r.seen(p): r.say("%s is laying a bridge of boats over the %s." % [p.n, k[1]])
+	return days
+
+static func rivers(r: Realm, hosts: Array) -> void: # once a day: pontoons that are taken up or lost, and what computer armies do at a river
+	for q in r.pontoons.duplicate():
+		var friend := false
+		var foe := false
+		for p in hosts + [r.me]:
+			if p.get("sail", false) or p.p.distance_to((q.a + q.b) * 0.5) > 12.0 or r.men(p.units) < 60: continue
+			if r.allied(p.o, q.o): friend = true
+			elif r.hostile(p.o, q.o): foe = true
+		if friend: q.till = maxf(q.till, r.day + Data.MARCH.pontoon_keep)
+		if r.day > q.till or foe and not friend:
+			r.pontoons.erase(q)
+			if q.by == r.me.id: Staff.file(r, "works", "Our bridge of boats is gone", "The bridge over the %s is %s." % [q.n, "cut loose by the enemy" if foe else "taken up: nobody of ours was near it any more"])
+	r.ways.state = "?"
+	if not r.war: return
+	for p in hosts:
+		if p.kind != "army" or p.get("sail", false) or not r.campaigning(p.o): continue
+		# the enemy is stronger and on the far bank: the bridge between us goes up
+		var b: Dictionary = r.ways.bridge_near(p.p, 5.0)
+		if not b.is_empty() and b.hard:
+			for e in hosts + [r.me]:
+				if not r.hostile(e.o, p.o) or e.kind == "fort" or e.p.distance_to(p.p) > Data.MARCH.blow_flee or r.power(e.units) < r.power(p.units) * 1.25: continue
+				if r.ways.cross(p.p, e.p)[0] != 2: continue
+				r.breaks.append({"p": b.p, "o": p.o, "till": r.day + S("mend"), "n": b.n})
+				r.ways.sync()
+				if r.seen(p) or e.kind == "me": Staff.file(r, "works", "A bridge is blown up", "%s has blown up the bridge over the %s near %s. It will take %d days to mend. Another bridge, or your engineers with boats, will get you over." % [p.n, b.n, r.map.towns[r.nearest_town(b.p)].n, int(S("mend"))])
+				break
+		# no way to where he was sent: a bridge of boats
+		if p.has("barred"):
+			var mine := r.pontoons.filter(func(q): return q.by == p.id and q.a.distance_to(p.p) < 10.0)
+			if mine.size() > 0:
+				if r.day >= mine[0].ready: r.send(p, p.barred)
+				else: p.path = PackedVector2Array() # he waits for his engineers
+			elif can_float(r, p) == "":
+				float_(r, p)
+				p.path = PackedVector2Array()
+			elif r.ways.bank(p.p).is_empty() and p.p.distance_to(p.barred) < 160.0:
+				var k := r.ways.cross(p.p, p.barred)
+				if k[0] == 2:
+					var to: Vector2 = k[1] + (p.p - k[1]).normalized() * 3.0
+					var was: Vector2 = p.barred
+					r.send(p, to)
+					p.barred = was
+
+static func hold_up(r: Realm, p: Dictionary) -> float: # how much slower he gets over the river. Called for everybody who walks
+	for b in r.snags: if b[0].distance_squared_to(p.p) < b[2] and r.hostile(b[1], p.o): return b[3]
+	return 1.0
+
+# ---------- from day to day ----------
+
+static func daily(r: Realm) -> void:
+	r.breaks = r.breaks.filter(func(b): return r.day < b.till)
+	var hosts := r.parties.filter(func(p): return p.kind in ["army", "van", "fort"] and not p.get("gone", false) and not p.get("sail", false))
+	rivers(r, hosts)
+	if r.war: for p in hosts: if p.kind == "army": think(r, p)
+	for s in r.sites.duplicate():
+		var kept := false
+		var foe := {}
+		for p in hosts + [r.me]:
+			if p.p.distance_to(s.p) > S("near") * 2.0: continue
+			if r.allied(p.o, s.o): kept = true
+			elif r.hostile(p.o, s.o) and p.path.is_empty() and r.men(p.units) > 60: foe = p
+		if not foe.is_empty() and not kept: # they fill in what faces the wrong way and keep the closed works
+			var n: int = s.works.get("redoubt", 0)
+			if s.mine: Staff.file(r, "works", "Our earthworks are lost", "%s stands in the works we dug near %s." % [foe.n, r.map.towns[r.nearest_town(s.p)].n])
+			s.works = {"redoubt": n} if n > 0 else {}
+			s.o = foe.o
+			s.mine = foe.kind == "me"
+			s.yaw = wrapf(s.yaw + PI, -PI, PI)
+			s.todo = []
+			s.done = 0.0
+		elif not kept:
+			s.cond -= S("rot")
+			for k in ["abatis", "horses"]: if s.works.get(k, 0) > 0 and randf() < S("rot_trees") * s.works[k]: s.works[k] -= 1
+		if many(s) == 0 and (s.todo.is_empty() or not kept) or s.cond < 0.15: r.sites.erase(s)
+	warn(r)
+
+const HABIT := ["breast", "battery", "abatis", "fleche", "breast", "battery", "horses", "redoubt", "breast", "abatis"] # what others dig first
+
+static func think(r: Realm, p: Dictionary) -> void: # an army of the computer that waits for a stronger one digs in
+	if not p.path.is_empty() or p.get("trod", 0.0) > 0.3 or not r.campaigning(p.o) or p.get("sail", false): return
+	var plan: Dictionary = r.plans.get(r.bloc(p.o), {})
+	if not p.get("heal", false) and not (plan.get("stage", "") in ["guard", "gather"] and p.id in plan.get("who", [])): return
+	if can_dig(r, p) != "" and not "in the way" in can_dig(r, p): return
+	var near_ := false
+	for q in r.parties: if q.kind == "army" and r.hostile(q.o, p.o) and q.p.distance_to(p.p) < 190.0: near_ = true
+	if r.hostile(r.me.o, p.o) and r.me.p.distance_to(p.p) < 120.0 and r.men(r.me.units) > 800: near_ = true
+	if not near_: return
+	var s := site(r, p)
+	if s.todo.is_empty() and many(s) < mini(HABIT.size(), 2 + p.units.size() / 2):
+		for k in HABIT: if count(s, k) < mini(HABIT.count(k), S(k).most):
+			s.todo.append(k)
+			break
+	work(r, s, p, 1.0)
+
+# ---------- the warning ----------
+
+static func coming(r: Realm) -> Array: # [army, days]: enemies who march on him, as far as his scouts know
+	var o := []
+	for p in r.parties:
+		if p.kind != "army" or p.get("gone", false) or not r.hostile(p.o, r.me.o) or p.path.is_empty() or p.path[-1].distance_to(r.me.p) > 25.0: continue
+		if not r.seen(p) and r.day - r.me.get("news", {}).get(p.id, {"day": -99.0}).day > 3.0: continue
+		o.append([p, p.p.distance_to(r.me.p) * 1.15 / maxf(5.0, r.pace(p))])
+	o.sort_custom(func(a, b): return a[1] < b[1])
+	return o
+
+static func warn(r: Realm) -> void: # once for each army, while there is still time to do something
+	if not r.me.has("warned"): r.me.warned = {}
+	if r.men(r.me.units) < 200: return
+	for q in coming(r):
+		var p: Dictionary = q[0]
+		if q[1] < 0.6 or q[1] > 9.0 or r.day - r.me.warned.get(p.id, -99.0) < 16.0: continue
+		r.me.warned[p.id] = r.day
+		var d := maxi(1, roundi(q[1]))
+		Staff.file(r, "coming", "%s is marching on us" % p.n, "%s men, about %d day%s away. %s here. Your %d engineers could dig in and wait for them, or you march off in time." % [Staff.count(r, p).capitalize(), d, "" if d == 1 else "s", r.field_words(r.me.p), engineers(r.me.units)], ["works"] if can_dig(r, r.me) == "" else [], true)
+		return
+
+static func good_ground(r: Realm) -> Dictionary: # the best place to fight within a short march: heights, wood to build with, a river before it
+	var best := {}
+	var yaw := toward(r, r.me.p, r.me.o)
+	for i in 25:
+		var p: Vector2 = r.me.p + (Vector2.ZERO if i == 0 else Vector2.from_angle(i * TAU / 8.0) * (5.0 * ceilf(i / 8.0)))
+		if not r.dry(p) or r.pos[r.nearest_town(p)].distance_to(p) < 4.5: continue
+		var f := r.field_at(p)
+		var wet := river(r, p + Vector2(sin(yaw), cos(yaw)) * 5.0)
+		var x: float = minf(f.rough, 1.3) + 0.5 * minf(f.woods, 0.5) + (0.5 if wet else 0.0) - 0.012 * p.distance_to(r.me.p)
+		if best.is_empty() or x > best.x + 0.05: best = {"x": x, "p": p, "wet": wet, "words": r.field_words(p)}
+	return best
+
+static func after_battle(r: Realm, id: int, cond: float) -> void: # cannonballs have torn at it
+	for s in r.sites: if s.id == id: s.cond = minf(s.cond, maxf(0.16, cond))

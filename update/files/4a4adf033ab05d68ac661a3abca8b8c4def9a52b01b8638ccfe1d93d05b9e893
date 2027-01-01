@@ -1,0 +1,348 @@
+class_name Ways
+extends RefCounted
+# How everybody finds his way on the campaign map since v0.080: along the real roads where there are any, across country
+# where there are none, and over a river only by a bridge, a ferry or a pontoon bridge. Small rivers can be waded.
+# One net for the player, computer armies, wagons, recruits and scouts alike. All numbers are in Data.MARCH.
+# Rivers: map/rivers.json (tools/europe/rivers.py). Bridges: wherever a road as it is drawn crosses a river.
+
+var home: WeakRef                     # the Realm; not held fast, or the two would keep each other alive for ever
+var r: Realm:
+	get: return home.get_ref()
+var net := AStar2D.new()
+var built := false
+var lines := []                       # every road as it is drawn, in the order of Realm.map.roads
+var on_road := PackedByteArray()      # squares of two kilometres: 1 where a road runs through or beside
+var rw := 0
+var rh := 0
+var seg_a := PackedVector2Array()     # rivers, cut into short pieces
+var seg_b := PackedVector2Array()
+var seg_n := PackedInt32Array()       # which river
+var seg_hard := PackedByteArray()     # 1: only by a bridge
+var names := []
+var by_cell := {}                     # square of ten kilometres -> pieces of river in it
+var bridges := []                     # {p, n: river, id: its point in the net, hard, down: blown}
+var nodes := {}                       # square of ten kilometres -> points of roads in it
+var joints := {}                      # where roads share a point
+var next := 0
+var t0 := 0
+var t1 := 0
+var state := ""                       # which bridges were down when the net was last set
+var floats := []                      # points of the pontoon bridges in the net
+
+static func M(k: String) -> float: return Data.MARCH[k]
+
+func _init(realm: Realm) -> void:
+	home = weakref(realm)
+	rw = int(realm.W / 2.0) + 1
+	rh = int(realm.H / 2.0) + 1
+	var gw_ := realm.gw
+	var wade: Array = Data.MARCH.wade_rivers
+	for q in JSON.parse_string(FileAccess.get_file_as_string("res://map/rivers.json")):
+		if not names.has(q.n): names.append(q.n)
+		var k := names.find(q.n)
+		for i in range(1, q.p.size()):
+			var a := Vector2(q.p[i - 1][0], q.p[i - 1][1])
+			var b := Vector2(q.p[i][0], q.p[i][1])
+			var n := maxi(1, ceili(a.distance_to(b) / 6.0))
+			for s in n:
+				var u := a.lerp(b, float(s) / n)
+				var v := a.lerp(b, float(s + 1) / n)
+				var id := seg_a.size()
+				seg_a.append(u)
+				seg_b.append(v)
+				seg_n.append(k)
+				seg_hard.append(0 if q.n in wade or q.lake else 1)
+				var c0 := Vector2i((u.min(v) - Vector2.ONE) / 10.0)
+				var c1 := Vector2i((u.max(v) + Vector2.ONE) / 10.0)
+				for y in range(c0.y, c1.y + 1):
+					for x in range(c0.x, c1.x + 1):
+						var c := y * gw_ + x
+						if not by_cell.has(c): by_cell[c] = PackedInt32Array()
+						by_cell[c].append(id)
+
+# ---------- rivers ----------
+
+func cross(a: Vector2, b: Vector2) -> Array: # the river between two spots: [0 none, 1 to wade, 2 only by a bridge; where; its name]
+	var best := [0, Vector2.ZERO, ""]
+	var c0 := Vector2i(a.min(b) / 10.0)
+	var c1 := Vector2i(a.max(b) / 10.0)
+	var seen := {}
+	for y in range(c0.y, c1.y + 1):
+		for x in range(c0.x, c1.x + 1):
+			var l = by_cell.get(y * r.gw + x)
+			if l == null: continue
+			for id in l:
+				if seen.has(id): continue
+				seen[id] = true
+				var at = Geometry2D.segment_intersects_segment(a, b, seg_a[id], seg_b[id])
+				if at == null: continue
+				var k := 2 if seg_hard[id] else 1
+				if k > best[0]: best = [k, at, names[seg_n[id]]]
+				if k == 2: return best
+	return best
+
+func river_near(p: Vector2) -> bool:
+	return by_cell.has(r.cell(p))
+
+# ---------- roads ----------
+
+static func line_of(realm: Realm, rd: Dictionary) -> PackedVector2Array: # a road as it lies on the map: never quite straight, without corners
+	var pts := PackedVector2Array()
+	for i in range(1, rd.p.size()):
+		var a := Vector2(rd.p[i - 1][0], rd.p[i - 1][1])
+		var b := Vector2(rd.p[i][0], rd.p[i][1])
+		var n := maxi(1, int(a.distance_to(b) / 3.0))
+		for q in n: pts.append(a.lerp(b, float(q) / n))
+		if i == rd.p.size() - 1: pts.append(b)
+	for q in pts.size():
+		var k := minf(1.0, minf(q, pts.size() - 1 - q) / 4.0)
+		var v: Vector2 = pts[q] + Vector2(sin(pts[q].y * 0.13), cos(pts[q].x * 0.11)) * 1.6 * k
+		if not realm.wet(v): pts[q] = v
+	for z in 3:
+		for i in range(1, pts.size() - 1):
+			var v: Vector2 = (pts[i - 1] + pts[i] * 2.0 + pts[i + 1]) * 0.25
+			if not realm.wet(v) or realm.wet(pts[i]): pts[i] = v
+	# a road along a valley must not lie in the river itself: such a stretch goes onto the nearer bank
+	var img: Image = realm.relief
+	var riv := func(p: Vector2) -> bool: return img.get_pixel(clampi(int(p.x), 0, img.get_width() - 1), clampi(int(p.y), 0, img.get_height() - 1)).a > 0.3
+	var i := 1
+	var moved := false
+	while i < pts.size() - 1:
+		if not riv.call(pts[i]):
+			i += 1
+			continue
+		var j := i
+		while j < pts.size() - 1 and riv.call(pts[j]): j += 1
+		if j - i >= 4:
+			var side: Vector2 = (pts[j] - pts[i - 1]).orthogonal().normalized()
+			var best := []
+			var least := 1e9
+			for s in [1.0, -1.0]:
+				var ds := []
+				var sum := 0.0
+				for q in range(i, j):
+					var d := 0.5
+					while d < 6.0 and (riv.call(pts[q] + side * s * d) or realm.wet(pts[q] + side * s * d)): d += 0.5
+					ds.append(d)
+					sum += d
+				if sum < least:
+					least = sum
+					best = [s, ds]
+			if least < 5.5 * (j - i):
+				var far := 0.0
+				for d in best[1]: far = maxf(far, d)
+				for q in range(i, j): pts[q] += side * best[0] * (lerpf(best[1][q - i], far, 0.5) + 0.7)
+				moved = true
+		i = j + 1
+	if moved:
+		for z in 2:
+			for q in range(1, pts.size() - 1):
+				var v: Vector2 = (pts[q - 1] + pts[q] * 2.0 + pts[q + 1]) * 0.25
+				if not riv.call(v) or riv.call(pts[q]): pts[q] = v
+	return pts
+
+func road_at(p: Vector2) -> bool:
+	if not built: build()
+	var x := int(p.x / 2.0)
+	var y := int(p.y / 2.0)
+	return x >= 0 and y >= 0 and x < rw and y < rh and on_road[y * rw + x] == 1
+
+func pace_at(p: Vector2) -> float: # how fast one marches there, against the pace of his kind
+	if road_at(p): return M("road")
+	return [M("shore"), M("open"), M("wood"), M("hill")][r.kind[r.cell(p)]]
+
+func point(p: Vector2, keep := true) -> int: # a point of a road; roads that share a stretch share its points
+	var key := Vector2i(p * 8.0)
+	if keep and joints.has(key): return joints[key]
+	var id := next
+	next += 1
+	net.add_point(id, p, 1.0)
+	if keep:
+		joints[key] = id
+		var c := r.cell(p)
+		if not nodes.has(c): nodes[c] = PackedInt32Array()
+		nodes[c].append(id)
+		if r.kind[c] != 0 and net.has_point(c) and cross(p, net.get_point_position(c))[0] < 2: net.connect_points(id, c) # from the road into the country beside it
+	return id
+
+func lay(rd: Dictionary) -> void: # one road into the net
+	var pts := line_of(r, rd)
+	lines.append(pts)
+	var main: bool = rd.has("a") and rd.has("b") and maxf(r.map.towns[int(rd.a)].w, r.map.towns[int(rd.b)].w) >= 3 and minf(r.map.towns[int(rd.a)].w, r.map.towns[int(rd.b)].w) >= 2
+	var last := -1
+	for i in pts.size():
+		var p := pts[i]
+		var x := int(p.x / 2.0)
+		var y := int(p.y / 2.0)
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				if x + dx >= 0 and y + dy >= 0 and x + dx < rw and y + dy < rh: on_road[(y + dy) * rw + x + dx] = 1
+		var id := point(p)
+		if last >= 0 and last != id:
+			var k := cross(pts[i - 1], p) if river_near(p) or river_near(pts[i - 1]) else [0]
+			if k[0] > 0 and not r.wet(k[1]): # a bridge: a point of its own, which can be taken out
+				var key := Vector2i(k[1] * 2.0)
+				var b := -1
+				for q in bridges.size(): if Vector2i(bridges[q].p * 2.0) == key: b = q
+				if b < 0:
+					b = bridges.size()
+					bridges.append({"p": k[1], "n": k[2], "id": point(k[1], false), "hard": k[0] == 2, "down": false, "way": over(k[1], (p - pts[i - 1]).normalized()), "stone": false})
+				if main: bridges[b].stone = true
+				net.connect_points(last, bridges[b].id)
+				net.connect_points(bridges[b].id, id)
+			else: net.connect_points(last, id)
+		last = id
+
+func build() -> void: # only when somebody first asks for a way: tests that never march do not pay for it
+	if built: return
+	built = true
+	var t := Time.get_ticks_msec()
+	on_road.resize(rw * rh)
+	var gw := r.gw
+	var gh := r.gh
+	net.reserve_space(gw * gh / 2 + 40000)
+	for c in gw * gh:
+		if r.kind[c] != 0: net.add_point(c, Vector2(c % gw * 10.0 + 5.0, c / gw * 10.0 + 5.0), M("road") / [M("shore"), M("open"), M("wood"), M("hill")][r.kind[c]])
+	for y in gh:
+		for x in gw:
+			var c := y * gw + x
+			if r.kind[c] == 0: continue
+			var wet_here := by_cell.has(c)
+			for d in [[1, 0], [0, 1], [1, 1], [-1, 1]]:
+				var x2: int = x + d[0]
+				var y2: int = y + d[1]
+				if x2 < 0 or x2 >= gw or y2 >= gh: continue
+				var c2 := y2 * gw + x2
+				if r.kind[c2] == 0: continue
+				if d[0] != 0 and d[1] != 0 and (r.kind[y * gw + x2] == 0 or r.kind[y2 * gw + x] == 0): continue # not round the corner of a bay
+				if (wet_here or by_cell.has(c2)) and cross(net.get_point_position(c), net.get_point_position(c2))[0] == 2: continue
+				net.connect_points(c, c2)
+	if OS.get_environment("WAYS") != "": printerr("grid ", Time.get_ticks_msec() - t)
+	next = gw * gh
+	t0 = next
+	t1 = next + 1
+	next += 2
+	net.add_point(t0, Vector2.ZERO, 1.0)
+	net.add_point(t1, Vector2.ZERO, 1.0)
+	for rd in r.map.roads: lay(rd)
+	state = "?"
+	sync()
+	if OS.get_environment("WAYS") != "": print("ways: %d ms, %d points, %d bridges, %d pieces of river" % [Time.get_ticks_msec() - t, net.get_point_count(), bridges.size(), seg_a.size()])
+
+func sync() -> void: # blown bridges are out of the net until they are mended; pontoon bridges are in it while they lie
+	if not built: return
+	var now := "" if r.breaks.is_empty() and r.pontoons.is_empty() else str(r.breaks.map(func(b): return b.p), r.pontoons.map(func(q): return [q.a, r.day >= q.ready]))
+	if now == state: return
+	state = now
+	for b in bridges:
+		b.down = r.breaks.any(func(k): return k.p.distance_to(b.p) < 1.5)
+		net.set_point_disabled(b.id, b.down)
+	for id in floats: net.remove_point(id)
+	floats = []
+	for q in r.pontoons:
+		if r.day < q.ready: continue
+		var a := ends(q.a, false)
+		var b := ends(q.b, false)
+		if a.is_empty() or b.is_empty(): continue
+		var id := point((q.a + q.b) * 0.5, false)
+		net.connect_points(a[0], id)
+		net.connect_points(id, b[0])
+		floats.append(id)
+
+func over(p: Vector2, way: Vector2) -> Vector2: # a bridge goes straight over the water, not slanting along it as the road may
+	var c := Vector2i(p / 10.0)
+	var best := way
+	var bd := 4.0
+	for y in range(c.y - 1, c.y + 2):
+		for x in range(c.x - 1, c.x + 2):
+			for id in by_cell.get(y * r.gw + x, PackedInt32Array()):
+				var d: float = Geometry2D.get_closest_point_to_segment(p, seg_a[id], seg_b[id]).distance_to(p)
+				if d < bd:
+					bd = d
+					best = (seg_b[id] - seg_a[id]).orthogonal().normalized()
+	if best.dot(way) < 0.0: best = -best
+	return way if best.dot(way) > 0.9 else (best + way * 0.7).normalized()
+
+func bank(p: Vector2, within := 6.0) -> Array: # the nearest great river: [where on it, its name], or nothing
+	var best := []
+	var bd := within
+	var c := Vector2i(p / 10.0)
+	for y in range(c.y - 1, c.y + 2):
+		for x in range(c.x - 1, c.x + 2):
+			for id in by_cell.get(y * r.gw + x, PackedInt32Array()):
+				if not seg_hard[id]: continue
+				var q := Geometry2D.get_closest_point_to_segment(p, seg_a[id], seg_b[id])
+				if q.distance_to(p) < bd:
+					bd = q.distance_to(p)
+					best = [q, names[seg_n[id]]]
+	return best
+
+func bridge_near(p: Vector2, within := 8.0, standing := true) -> Dictionary:
+	if not built: build()
+	var best := {}
+	var bd := within
+	for b in bridges:
+		var d: float = b.p.distance_to(p)
+		if d < bd and not (standing and b.down):
+			bd = d
+			best = b
+	return best
+
+# ---------- the way ----------
+
+func ends(p: Vector2, all := true) -> Array: # where one can join the net from a spot, without a river or the sea between: the nearest first
+	var l := []
+	var c := Vector2i(p / 10.0)
+	var swims := r.wet(p)
+	for y in range(c.y - 1, c.y + 2):
+		for x in range(c.x - 1, c.x + 2):
+			if x < 0 or y < 0 or x >= r.gw or y >= r.gh: continue
+			var k := y * r.gw + x
+			var some: Array = Array(nodes.get(k, PackedInt32Array()))
+			if r.kind[k] != 0: some.append(k)
+			for id in some:
+				var q := net.get_point_position(id)
+				var d := p.distance_to(q) * (1.0 if id >= r.gw * r.gh else 1.6) # a road is worth a little way round
+				if d > 16.0 or cross(p, q)[0] == 2: continue
+				if not swims and (r.wet(p.lerp(q, 0.33)) or r.wet(p.lerp(q, 0.67))): continue
+				l.append([d, id])
+	l.sort_custom(func(a, b): return a[0] < b[0])
+	return l.slice(0, 5 if all else 1).map(func(q): return q[1])
+
+func path(a: Vector2, b: Vector2) -> PackedVector2Array:
+	if not built: build()
+	sync()
+	var o := PackedVector2Array()
+	if a.distance_to(b) < 12.0 and cross(a, b)[0] < 2 and not r.wet(a.lerp(b, 0.5)): # next door
+		o.append(b)
+		return o
+	if r.shore(Vector2i(clampi(int(a.x / 10), 0, r.gw - 1), clampi(int(a.y / 10), 0, r.gh - 1))) != r.shore(Vector2i(clampi(int(b.x / 10), 0, r.gw - 1), clampi(int(b.y / 10), 0, r.gh - 1))): return o # another shore: no need to search the whole continent for a way
+	var from := ends(a)
+	var to := ends(b)
+	if from.is_empty() or to.is_empty(): return r.path_old(a, b)
+	net.set_point_position(t0, a)
+	net.set_point_position(t1, b)
+	for id in from: net.connect_points(t0, id, false)
+	for id in to: net.connect_points(id, t1, false)
+	var ids := net.get_id_path(t0, t1)
+	var cut := false
+	if ids.is_empty() and r.breaks.size() > 0: # is it the blown bridges that stop him? Then he is stopped
+		for q in bridges: if q.down: net.set_point_disabled(q.id, false)
+		cut = not net.get_id_path(t0, t1).is_empty()
+		for q in bridges: if q.down: net.set_point_disabled(q.id, true)
+	for id in from: net.disconnect_points(t0, id, false)
+	for id in to: net.disconnect_points(id, t1, false)
+	if cut: return o
+	if ids.is_empty(): return r.path_old(a, b) # a corner of land no road leads to: he finds boats, which costs him time (see Realm.walk)
+	var land := r.gw * r.gh
+	for i in range(1, ids.size() - 1): o.append(net.get_point_position(ids[i]))
+	for pass_ in 2: # across country the corners are rounded off, where no river is near
+		for i in range(1, o.size() - 1):
+			if ids[i + 1] < land and ids[i] < land and ids[i + 2] < land and not by_cell.has(ids[i + 1]): o[i] = (o[i - 1] + o[i] * 2.0 + o[i + 1]) * 0.25
+	o.append(b)
+	for z in 2: # nobody first steps back to reach a road that he can join further on
+		if o.size() > 1 and (o[0] - a).dot(o[1] - o[0]) < 0.0 and a.distance_to(o[1]) < 16.0 and cross(a, o[1])[0] == 0 and not r.wet(a.lerp(o[1], 0.5)): o.remove_at(0)
+	for z in 2: # nor walks past his goal and back
+		var n := o.size()
+		if n > 2 and (o[n - 2] - o[n - 3]).dot(b - o[n - 2]) < 0.0 and b.distance_to(o[n - 3]) < 16.0 and cross(o[n - 3], b)[0] == 0 and not r.wet(b.lerp(o[n - 3], 0.5)): o.remove_at(n - 2)
+	return o

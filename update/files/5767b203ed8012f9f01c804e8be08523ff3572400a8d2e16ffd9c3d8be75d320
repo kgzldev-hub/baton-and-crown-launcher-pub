@@ -1,0 +1,243 @@
+class_name Lines
+extends RefCounted
+# Lines of communication: the road from an army to its depots and home. Wagons, recruits and letters use it. It is worked out once a day and kept on
+# the army: line {from: name, pts, st (one state for each stretch: 0 safe, 1 in danger, 2 cut), at, by, state, since}. Numbers in Data.ROAD
+
+static func F(k: String): return Data.ROAD[k]
+
+static func base(r: Realm, p: Dictionary) -> int: # the nearest town of his own country, or of an ally if none can be reached
+	var land := r.isle[r.nearest_town(p.p)]
+	var ok := func(i: int, own: bool) -> bool: return r.small[i] == 0 and r.map.towns[i].w >= 2 and r.isle[i] == land and r.towns[i].siege < 0.5 and r.allied(r.towns[i].o, p.o) and (not own or r.allied(r.born[i], p.o))
+	var i := r.nearest_town(p.p, ok.bind(true))
+	return i if i >= 0 else r.nearest_town(p.p, ok.bind(false))
+
+static func threats(r: Realm, p: Dictionary, known: bool) -> Array: # [where, how close it cuts, how close it is a danger, who]
+	var l := []
+	for q in r.parties + ([r.me] if p.kind != "me" else []):
+		if q.get("gone", false) or q.get("sail", false) or not q.kind in ["army", "van", "fort", "band", "me"] or not r.hostile(q.o, p.o): continue
+		if q.kind == "me" and Fate.gone(r): continue
+		var at: Vector2 = q.p
+		if known and not r.seen(q):
+			var n: Dictionary = r.me.get("news", {}).get(q.id, {})
+			if n.is_empty() or r.day - n.day > 6.0: continue
+			at = n.p
+		var many := r.men(q.units)
+		if q.kind == "band":
+			if many >= 25: l.append([at, 0.0, F("band"), q.n, q.id])
+		elif many >= F("least"): l.append([at, F("cut"), F("danger") if q.kind != "fort" else F("cut") * 1.6, q.n, q.id])
+	return l
+
+static func trace(r: Realm, p: Dictionary) -> Dictionary: # the road as it is today
+	var i := base(r, p)
+	if i < 0: return {}
+	var out := {"town": i, "from": r.map.towns[i].n, "pts": PackedVector2Array([p.p]), "st": [], "state": 0, "at": p.p, "by": ""}
+	var goal := r.town_pos(i)
+	var stops := []
+	if p.kind == "me": # over the depots and forts that lie on the way
+		for d in Stores.depots(r): if d.p.distance_to(p.p) > 8.0 and d.p.distance_to(p.p) + d.p.distance_to(goal) < p.p.distance_to(goal) * 1.35 + 10.0: stops.append(d.p)
+		stops.sort_custom(func(a, b): return a.distance_to(p.p) < b.distance_to(p.p))
+	for q in stops + [goal]:
+		var from: Vector2 = out.pts[-1]
+		if from.distance_to(q) < 1.0: continue
+		var way := r.path(from, q)
+		if way.is_empty(): way = PackedVector2Array([q])
+		out.pts.append_array(way)
+	return judge(r, p, out)
+
+static func judge(r: Realm, p: Dictionary, out: Dictionary) -> Dictionary: # which stretch is safe
+	var l := threats(r, p, p.kind == "me")
+	out.st = []
+	out.state = 0
+	for k in out.pts.size() - 1:
+		var s := 0
+		var mid: Vector2 = (out.pts[k] + out.pts[k + 1]) * 0.5
+		var near_army: bool = mid.distance_to(p.p) < 10.0 # there he fights them himself
+		for q in l:
+			var d := Geometry2D.get_closest_point_to_segment(q[0], out.pts[k], out.pts[k + 1]).distance_to(q[0])
+			var x := 2 if d < q[1] and not near_army else 1 if d < q[2] else 0
+			if x > s:
+				s = x
+				if x > out.state:
+					out.state = x
+					out.at = mid
+					out.by = q[3]
+					out.id = q[4]
+		if s == 0:
+			var i := r.nearest_town(mid)
+			if r.pos[i].distance_to(mid) < 7.0 and r.hostile(r.towns[i].o, p.o) and r.small[i] == 0 and Siege.walls(r, i) > 0:
+				s = 1
+				if out.state == 0:
+					out.state = 1
+					out.at = r.pos[i]
+					out.by = r.map.towns[i].n
+		out.st.append(s)
+	return out
+
+static func long(l: Dictionary) -> float:
+	var d := 0.0
+	for k in l.get("pts", PackedVector2Array()).size() - 1: d += l.pts[k].distance_to(l.pts[k + 1])
+	return d
+
+static func daily(r: Realm) -> void:
+	for p in r.parties: if p.kind == "army" and not p.get("gone", false):
+		if r.campaigning(p.o): keep(r, p)
+		else: p.erase("line")
+	var m: Dictionary = r.me
+	if m.is_empty() or m.get("sail", false) or m.units.is_empty(): return
+	keep(r, m)
+	if m.line.is_empty(): return
+	if m.line.state < 2 or m.line.since > r.day - F("wait"): # one clear warning, and none for a rider who is gone tomorrow
+		if m.line.state < 2: Staff.off(r, "road")
+		return
+	if r.day < m.get("told_road", -99.0) + F("quiet"): return
+	m.told_road = r.day
+	Staff.file(r, "road", "The road home is cut", "%s stands on our road near %s. Wagons, recruits and letters from %s wait until it is open again. Drive them off, send a brigade, or march another way." % [m.line.by, r.map.towns[r.nearest_town(m.line.at)].n, m.line.from], ["road"])
+
+static func keep(r: Realm, p: Dictionary) -> void:
+	var was: Dictionary = p.get("line", {})
+	var now := trace(r, p)
+	if not now.is_empty(): now.since = was.get("since", r.day) if was.get("state", 0) == now.state else r.day
+	p.line = now
+
+static func cut(r: Realm, p: Dictionary) -> float: # for how many days it has been cut
+	var l: Dictionary = p.get("line", {})
+	return maxf(0.0, r.day - l.since) if l.get("state", 0) == 2 else 0.0
+
+static func word(l: Dictionary) -> String:
+	if l.is_empty(): return "No road leads home from here."
+	var who := String(l.by)
+	if who.begins_with("The "): who = "the " + who.substr(4)
+	var km := int(long(l))
+	match l.state:
+		0: return "Safe. %d km to %s." % [km, l.from]
+		1: return "In danger from %s. %d km to %s." % [who, km, l.from]
+	return "Cut by %s. %d km to %s." % [who, km, l.from]
+
+static func blocked(r: Realm, p: Dictionary) -> bool: # wagons and recruits do not walk into the enemy if they hear of him in time
+	if p.get("halt", 0.0) > r.day: return true
+	if hash(p.id * 131 + int(r.day / 3.0)) % 100 >= F("heard") * 100 or p.path.is_empty(): return false
+	var l := []
+	for q in r.parties + [r.me]: if q.kind in ["army", "van", "fort", "me"] and not q.get("gone", false) and r.hostile(q.o, p.o) and q.p.distance_to(p.p) < 60.0 and r.men(q.units) >= F("least"): l.append(q.p)
+	if l.is_empty(): return false
+	var at: Vector2 = p.p
+	var left: float = 32.0
+	for to in p.path:
+		for q in l: if Geometry2D.get_closest_point_to_segment(q, at, to).distance_to(q) < F("cut") + 1.0 and p.p.distance_to(q) > 9.0:
+			p.halt = r.day + 0.7
+			p.path = PackedVector2Array()
+			return true
+		left -= at.distance_to(to)
+		if left < 0.0: break
+		at = to
+	return false
+
+static func spot(r: Realm, prey: Dictionary, km: float) -> Vector2: # a place on his road, so far behind him
+	var l: Dictionary = prey.get("line", {})
+	if l.is_empty(): l = trace(r, prey)
+	if l.is_empty(): return Vector2.ZERO
+	km = minf(km, long(l) * 0.6)
+	for k in l.pts.size() - 1:
+		var d: float = l.pts[k].distance_to(l.pts[k + 1])
+		if d >= km: return l.pts[k].move_toward(l.pts[k + 1], km)
+		km -= d
+	return l.pts[-1]
+
+static func sit(r: Realm, p: Dictionary, prey: Dictionary) -> void: # a brigade that holds the enemy's road
+	if prey.is_empty() or prey.get("gone", false) or prey.get("sail", false) or not r.hostile(prey.o, p.o) or r.day - p.since > 25.0:
+		p.goal = "home"
+		return
+	for q in r.parties:
+		if q.kind in ["convoy", "draft"] and not q.get("gone", false) and r.hostile(q.o, p.o) and q.p.distance_to(p.p) < 22.0 and r.power(q.units) < r.power(p.units):
+			r.send(p, q.p)
+			return
+	for q in r.parties + [r.me]: # it does not wait to be crushed
+		if q.kind in ["army", "van", "me"] and not q.get("gone", false) and r.hostile(q.o, p.o) and q.p.distance_to(p.p) < 10.0 and r.power(q.units) > r.power(p.units) * 0.9:
+			var to: Vector2 = p.p + (p.p - q.p).normalized() * 20.0
+			if r.dry(to) and r.send(p, to): return
+	if r.day > p.get("look", 0.0):
+		p.look = r.day + 2.0
+		p.spot = spot(r, prey, F("behind"))
+	if p.get("spot", Vector2.ZERO) == Vector2.ZERO: p.goal = "home"
+	elif p.p.distance_to(p.spot) > 3.0:
+		if p.path.is_empty() or p.path[-1].distance_to(p.spot) > 2.0:
+			r.send(p, p.spot)
+			if r.power(prey.units) > r.power(p.units) * 0.9 and p.p.distance_to(prey.p) > 10.0 and Array(p.path).any(func(v): return v.distance_to(prey.p) < 12.0): # the road there leads through him: round him, across the fields
+				var side: Vector2 = (p.spot - p.p).orthogonal().normalized() * 17.0
+				for s in [1.0, -1.0]:
+					var by: Vector2 = prey.p + side * s
+					if not r.dry(by): continue
+					var one := r.path(p.p, by)
+					var two := r.path_old(by, p.spot)
+					if one.is_empty() or two.is_empty() or Array(one).any(func(v): return v.distance_to(prey.p) < 12.0): continue
+					one.append_array(two)
+					p.path = one
+					break
+	else: p.path = PackedVector2Array()
+
+static func from_army(r: Realm, a: Dictionary) -> void: # a computer general sends his horsemen onto the player's road
+	var l: Dictionary = r.me.get("line", {})
+	if Fair.known(r, a.o, 0, 6.0).is_empty(): return # v0.080: they must know where he is
+	if l.is_empty() or l.state == 2 or long(l) < F("long") or a.p.distance_to(r.me.p) > 120.0 or randf() > F("habit") * (2.0 if Spies.eyed(r) else 1.0): return
+	var h: Array = a.units.filter(func(u): return Data.T[u.k].k == "cav")
+	if h.is_empty() or a.units.size() - h.size() < 3 or r.men(h) < F("least"): return
+	for u in h: a.units.erase(u)
+	r.spawn({"kind": "van", "o": a.o, "n": "The cavalry of " + a.n, "p": a.p, "units": h, "boss": a.id, "prey": 0, "goal": "cut", "bold": 1.0, "full": r.men(h), "since": r.day, "weary": 0.0})
+
+# ---------- on the map ----------
+
+const INK := [Color(0.42, 0.86, 0.38), Color(1.0, 0.80, 0.22), Color(1.0, 0.28, 0.22)]
+const SAY := ["Safe", "In danger", "Cut"]
+
+static func draw(c: Campaign, f: Font, tight: Array) -> void:
+	var l: Dictionary = c.realm.me.get("line", {})
+	if not c.road_on or l.is_empty() or c.panel != null and c.panel_what != "road": return
+	var at := PackedVector2Array()
+	for k in l.st.size():
+		var a: Vector2 = l.pts[k]
+		var b: Vector2 = l.pts[k + 1]
+		var n := maxi(1, int(a.distance_to(b) / 4.0))
+		var row := PackedVector2Array()
+		for i in n + 1:
+			var v := c.on(a.lerp(b, float(i) / n), 0.5)
+			if c.cam.is_position_behind(v): continue
+			row.append(c.cam.unproject_position(v))
+		if row.size() < 2: continue
+		c.over.draw_polyline(row, Color(0, 0, 0, 0.55), 9.0, true)
+		c.over.draw_polyline(row, INK[l.st[k]], 5.0, true)
+	if l.state > 0:
+		var v := c.on(l.at, 1.0)
+		if not c.cam.is_position_behind(v):
+			var px := c.cam.unproject_position(v)
+			var t := "%s the road" % (("%s cuts" if l.state == 2 else "%s threatens") % l.by)
+			var r := Rect2(px + Vector2(12, -34), Vector2(f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 22, 25))
+			for up in [0, -28, 30, -56, 58]:
+				var q := Rect2(r.position + Vector2(0, up), r.size)
+				if tight.any(func(o): return o.intersects(q)): continue
+				r = q
+				break
+			tight.append(r)
+			c.over.draw_circle(px, 6.0, INK[l.state])
+			c.over.draw_rect(r, Color(0.05, 0.05, 0.07, 0.92))
+			c.over.draw_rect(Rect2(r.position, Vector2(3, r.size.y)), INK[l.state])
+			c.over.draw_string(f, r.position + Vector2(12, 18), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 0.95, 0.85))
+	var w := 330.0 # what the colours mean
+	var box := Rect2(Vector2(c.over.size.x * 0.5 - w * 0.5, c.over.size.y - 78), Vector2(w, 54))
+	c.over.draw_rect(box, Color(0.05, 0.07, 0.14, 0.92))
+	c.over.draw_rect(box, Paper.GOLD, false, 1.2)
+	c.over.draw_string(f, box.position + Vector2(0, 20), word(l).get_slice(". ", 1) if l.state == 0 else "The road home: %d km to %s" % [int(long(l)), l.from], HORIZONTAL_ALIGNMENT_CENTER, w, 15, Color(1, 0.95, 0.85))
+	for i in 3:
+		var p := box.position + Vector2(24 + i * 100, 38)
+		c.over.draw_line(p, p + Vector2(22, 0), INK[i], 5.0)
+		c.over.draw_string(f, p + Vector2(28, 5), SAY[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.88, 0.8))
+
+static func show(c: Campaign, on_ := true) -> void:
+	c.road_on = on_
+	if not on_: return
+	keep(c.realm, c.realm.me)
+	var l: Dictionary = c.realm.me.line
+	c.close()
+	c.road_on = true
+	if l.is_empty(): return
+	c.follow = false
+	c.look = (c.realm.me.p + l.pts[-1]) * 0.5
+	c.zoom = clampf(c.realm.me.p.distance_to(l.pts[-1]) * 1.5, 90.0, 900.0)
