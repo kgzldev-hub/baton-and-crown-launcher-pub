@@ -1,0 +1,39 @@
+class_name Hail
+extends RefCounted
+# v0.072: what soldiers call when they cheer their general, in their own tongue (only static). %s is his name.
+# The calls are common acclamations of the time from general knowledge, not checked one by one against a source.
+
+const CALLS := {
+	"fr": ["Vive %s !", "Vive %s !", "Vive notre général !"],
+	"ge": ["Vivat %s!", "Hoch %s!", "Es lebe %s!"],
+	"uk": ["Huzzah for %s!", "Three cheers for %s!", "Huzzah! Huzzah!"],
+	"ru": ["Ura! %s!", "Ura! Ura!"],
+	"sp": ["¡Viva %s!", "¡Viva %s!", "¡Viva nuestro general!"],
+	"po": ["Viva %s!", "Viva %s!", "Viva o nosso general!"],
+	"it": ["Viva %s!", "Evviva %s!", "Evviva il generale!"],
+	"du": ["Leve %s!", "Leve de generaal!"],
+	"sw": ["Leve %s!", "Hurra! Hurra!"],
+	"tu": ["Yaşa %s! Çok yaşa!", "Çok yaşa!"],
+}
+const PLAIN := {"tu": ["Yasha %s! Chok yasha!", "Chok yasha!"]} # where the letters are missing in the font
+const PRINCES := {"Archduke Charles": "Erzherzog Karl", "Archduke John": "Erzherzog Johann", "Archduke Ferdinand": "Erzherzog Ferdinand"}
+const GREAT := {"fr": ["Napoleon", "Vive l'Empereur !"]} # for him the call everybody knows
+
+static func name_of(title: String) -> String:
+	if PRINCES.has(title): return PRINCES[title]
+	var t := title
+	for p in ["General ", "Marshal ", "Colonel ", "Archduke ", "Prince ", "Duke of ", "Count ", "Baron ", "Sir ", "Lord "]: t = t.trim_prefix(p)
+	var parts := t.split(" ", false)
+	if parts.size() >= 2 and parts[parts.size() - 2].to_lower() in ["de", "von", "van", "di", "del", "la", "le"]: return parts[parts.size() - 2] + " " + parts[parts.size() - 1]
+	return parts[parts.size() - 1] if parts.size() > 0 else title
+
+static func words(nat: String, title: String, pick: int, font: Font = null) -> String:
+	if GREAT.has(nat) and title.contains(GREAT[nat][0]): return GREAT[nat][1]
+	var tongue: String = SoundBox.TONGUE.get(nat, "")
+	if not CALLS.has(tongue): return ""
+	var l: Array = CALLS[tongue]
+	if PLAIN.has(tongue) and font != null and not font.has_char("ş".unicode_at(0)): l = PLAIN[tongue]
+	var s: String = l[absi(pick) % l.size()]
+	if title == "" or title == "The general" or title == "You": s = l[l.size() - 1] # no name to call: the call without one
+	if s.contains("%s") and (title == "" or title == "The general" or title == "You"): return ""
+	return s % name_of(title) if s.contains("%s") else s

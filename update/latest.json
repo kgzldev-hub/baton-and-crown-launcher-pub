@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"1cdd7d8f116079fc296476b6d217e538bad97cb6087822b48185cfc9dbf2c9eb",
-			11778
+			"daadce0d7008b1e12fdfc0a1833644d57f55f2dece922205c0402d2cadac7737",
+			12072
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"0ce55f69ee59f40df0ba0fb114159653f56ade7066c860f3f40f0a9821a302f0",
-			4313
+			"1cb2055a4b972a245fdc1154fd3ed3a93fbc0aee81e5d67a7f84267d5f3f531e",
+			4363
 		],
 		"abreast.gd": [
 			"6169c5526f7efe264fab302401d895f154b710051a8396128753f452c934121b",
@@ -289,16 +289,16 @@
 			20
 		],
 		"battalion.gd": [
-			"ce1092bd6e70ab5c34a7fdb22ce73c88a29775935400ff5be7cd146154f9dfe7",
-			166309
+			"075be1ff02fe8feb5d73bb44c54aa8f83a6d86a79bd89b03a2631b9c7b6ad761",
+			167410
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
 			20
 		],
 		"battle.gd": [
-			"5ebd851ed183275eafec52f62b0943625739ded68631b84ce885cf2ede91985e",
-			118874
+			"1591e3b4780dcedb8c4309c6ab0d236215f08d5fd66b8adf59a19d098f13a4d0",
+			120052
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -401,8 +401,8 @@
 			20
 		],
 		"data.gd": [
-			"ecf158bf1a7285624f0fb70773818b9285b5ba15876a84316b28c67853ac5ea3",
-			29970
+			"5e489cee86217060213faef7b77fe7fe16700a6c21f92ec298d903f7e7687f4f",
+			30225
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -537,16 +537,16 @@
 			19
 		],
 		"general.gd": [
-			"b1a206c42c68a1af9eb6757699e785a14368728e4256945aed6681329badc3d1",
-			62363
+			"5ea868848b14ae388047468e91f075c9bd6ada0b2fe5cf11cf7170fff3248971",
+			62467
 		],
 		"general.gd.uid": [
 			"78eafe854c84af755a868370c047450e8095f233de333c5e13e90f74f8dcebe7",
 			20
 		],
 		"gilt.gd": [
-			"b4d36c0147e47533e1d45db66a375eafe10077b5b72f24d6508345b98669dceb",
-			13315
+			"730ed5a0d6f3973c5e9a6fe997404052bb1475e3fa4a7f72e61236da5f1aa3fc",
+			14217
 		],
 		"gilt.gd.uid": [
 			"49fe23402e42c2c717e6d95c0291832863f2f6528e043ee1f610d83b71670cb0",
@@ -592,6 +592,14 @@
 			"577dbee997666b0189048120dd29b05c43611699641929c656ac42e051fcc458",
 			20
 		],
+		"hail.gd": [
+			"f0886e86bca7dd9028641d0c72953149cf1129787c117a99c3d9a61c44a17509",
+			2354
+		],
+		"hail.gd.uid": [
+			"2ae2fb9f448a00b62ab31cc26527b7545407270f0d6340a5c90f239e33ceec13",
+			19
+		],
 		"hearth.gd": [
 			"f3d8ff43b1bf09e831ce60709c4b51b92afd737c1cc8b661b47c274b4e7e9677",
 			8736
@@ -617,8 +625,8 @@
 			19
 		],
 		"hud.gd": [
-			"f64d9c99e9bc7e762619a2e27f19c73dd9945fcf4b484a4070e946949117a638",
-			68717
+			"32f9386f62353478348a3f4008232fd2792d701d546f97c699ae18be1cb2261d",
+			77191
 		],
 		"hud.gd.uid": [
 			"98158fb98f5356f4933d4c3602420cbc90c6a142b77d19bddca8590f080e36f5",
@@ -701,8 +709,8 @@
 			19
 		],
 		"main.gd": [
-			"feddce4d0daa020b2416e3e93438b7f495117f21bb8a25ee40dd3ecb438dfa78",
-			173315
+			"c880f30488e0cb77c20bb8d33be045b6f4646820f2a5e821a14bed447dbab8ab",
+			176318
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -853,8 +861,8 @@
 			20
 		],
 		"presence.gd": [
-			"be7706fcd3bc3d2917a629003da52a0aa12fed79bc4eba0799f422e5f57ffa8c",
-			4385
+			"6b39090713a7ce4b901ad383ac4f4abda17d719c76251314a3bf2872683d2a33",
+			4460
 		],
 		"presence.gd.uid": [
 			"2e17853cbd8e63d69019db8adc5d4d321eb27e0b846ec19de5447d236951a1d3",
@@ -1344,6 +1352,14 @@
 			"0f4980aee1816e300a91dafc4e95e2d462b6335fb094efec211a60fb8481fee4",
 			20
 		],
+		"tale.gd": [
+			"a9624c588f1437923cf106ccf5ec07e46b822d06f37c1c7afd00b23df14a96c0",
+			20816
+		],
+		"tale.gd.uid": [
+			"db1458b47bfa250af93f06e7e1eb23a9cfa2db7a0d20cb761e365830c9ffa011",
+			20
+		],
 		"tools/ntw/build.gd": [
 			"4b1558f06453a728bbdedc93f3d5a37126a8daba02d035f5f467d446a4b69f4b",
 			90462
@@ -1482,6 +1498,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# A test range\nUnder Single battle, beside the stress test. Pick what you want to see: infantry firing at infantry or at cavalry, skirmishers, guns on a target, cavalry charging a line or a square, cavalry against cavalry, a bayonet fight. Choose the regiments, one to three a side, how far apart they start, and whether the others fight back or only stand and take it. It starts at once. At the end you see how many men each volley brought down, how many shots hit, and when each side was shaken, wavering and running. Once more repeats it.\n\n# Muskets are less sure far off\nAt the end of their reach muskets now hit about a third as often as before, close up about two thirds. A firefight at long range wears a regiment down slowly instead of breaking it in two minutes. Closing in is what decides it.\n\n# The volley rolls, and men fall after it\nA volley runs along the line for about a second and a half instead of going off in one crack. A man who is hit goes down a moment after the ball arrives, some stagger first and fall a second or two later, and the men beside him start. Two lines that fire at the same time now both get their volley off.\n\n# Morale reworked\nLosses weigh more and more with every man instead of in one great step at a fifth of the regiment, and the same men are no longer counted twice. Fire alone wears spirits down more slowly. A charge, a flank or cavalry in the ranks breaks a regiment as fast as ever.\nNew: a regiment can waver. It stays, but fires raggedly and slowly and will not go in with the bayonet. Your own regiments hold their ground; the enemy's give way a few paces when you come close. If nobody fires at them for half a minute they steady again.\nRussians and British stand losses better, militia and garrison troops worse, grenadiers and cuirassiers better than the line. Men who ran come back sooner near a general or steady friends, and are not the same for some minutes.\n\n# Recruits for single regiments\nOrder recruits on the Army screen now opens a list: tick the regiments that should get them. Before you send, you see the men, the cost, the town, the days, and what the new men do to each regiment's experience. A regiment's own card has the same order for that regiment alone, from anywhere. Leave alone keeps recruits away from a regiment for good, so that its veterans stay what they are.",
-	"version": "0.071"
+	"notes": "# A new battle screen\nSmaller and tidier, so that more of the battle shows. Every order button now carries its name and its key, all on one slim dark panel. The regiment cards are smaller and show three thin bars: men, cartridges and breath. With a big army each corps has one panel with its general, what he is doing, how it goes for him and every regiment as a sign; a corps that is losing gets a red edge.\n\n# What you have in hand\nA new card at the bottom left for the regiment, the regiments or the corps you have picked: what they are doing, whom they shoot at, and four bars with words for men, spirits, cartridges and breath. Your own card stands above it.\n\n# A report after the battle\nThe result is a large window with four pages. How it went: the key moments in order with their time, a curve of both armies' strength, guns lost, prisoners, and who distinguished himself. Your regiments and the enemy's: every regiment with what it began with, what it lost, its prisoners, how many enemies it put out of the fight and how it ended. The field: a map with where each regiment began, its way, and where it stood at the end.\n\n# Men cheer their general\nWhen you ride up and say a word to a regiment or rally it, and when confident men drive an enemy off with a general close by, they call his name in their own language: Vive Davout, Vivat Erzherzog Karl, Huzzah, Ura.\n\n# Smaller things\nNames and portraits over the field no longer show through the banner and the clock, and the line that says the game is paused has its own plate.\n\n# Buttons that answer\nLimber and Unlimber now work on the first click, in battle and while you place your army, and a line tells you what the guns are doing. Before, every further click made the crews start again. The Detach button did nothing and now works. A second click on a formation takes the regiment back to its usual one, and every switch (fire at will, melee, guard, run, initiative) goes off again on the second click. The whole button takes the click: picture, name and key.",
+	"version": "0.072"
 }
