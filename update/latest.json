@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"99c5ccc15ab81dcc2a6ba92e0371355751384f2b90b857e559e97a6b33e3ba1d",
-			11625
+			"1cdd7d8f116079fc296476b6d217e538bad97cb6087822b48185cfc9dbf2c9eb",
+			11778
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"a192e9dec9cb794e593aab4cbb7cd02d289f9170b048c890cb5a65eb903d4c91",
-			4285
+			"0ce55f69ee59f40df0ba0fb114159653f56ade7066c860f3f40f0a9821a302f0",
+			4313
 		],
 		"abreast.gd": [
 			"6169c5526f7efe264fab302401d895f154b710051a8396128753f452c934121b",
@@ -289,16 +289,16 @@
 			20
 		],
 		"battalion.gd": [
-			"703382b08513f27f14720652cc98379fcbcd4a212d342b18f08b61c7b54556ab",
-			162085
+			"ce1092bd6e70ab5c34a7fdb22ce73c88a29775935400ff5be7cd146154f9dfe7",
+			166309
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
 			20
 		],
 		"battle.gd": [
-			"7e2093d401e9844b5859dbc9f468e7aff2c2c26db02c3b813e411c062d3cdba5",
-			117648
+			"5ebd851ed183275eafec52f62b0943625739ded68631b84ce885cf2ede91985e",
+			118874
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -313,8 +313,8 @@
 			20
 		],
 		"camp.gd": [
-			"a03219a44aa88fbf39066aa83c4f3f89feb62e7b277be1a29e20535242b2cf44",
-			23439
+			"5e65e29b2c1044f5800eba761a69b6fc2b0c419add183c08c646af06ff0733b9",
+			27240
 		],
 		"camp.gd.uid": [
 			"9f77a41f1fe6a9884851ab975a797434f117430faa88e410117389de56c1272a",
@@ -401,8 +401,8 @@
 			20
 		],
 		"data.gd": [
-			"1d55d56b1a13ded55ef4e5d72e7807f9f70543f98dfbff858d06e483e94785e1",
-			27525
+			"ecf158bf1a7285624f0fb70773818b9285b5ba15876a84316b28c67853ac5ea3",
+			29970
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -425,8 +425,8 @@
 			20
 		],
 		"drafts.gd": [
-			"38fa40febdd32f14e796a6bfb5176442538d546d041e80d480eb10f757722085",
-			8323
+			"1716e5a13070656d455cbd4ec9c4b7fa7484cbf6af463b7413685206a7ef54c1",
+			9594
 		],
 		"drafts.gd.uid": [
 			"b589620fe794b36c8b1bb89a1bc4eeed69fd353dd3c4401962cb68970b57c151",
@@ -701,8 +701,8 @@
 			19
 		],
 		"main.gd": [
-			"00798a069adebc1e47a0e0941230d874198c360aeae639548a2b1bfe972fe875",
-			170147
+			"feddce4d0daa020b2416e3e93438b7f495117f21bb8a25ee40dd3ecb438dfa78",
+			173315
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -864,6 +864,14 @@
 			"b9fc62da809398ac7d29ffb1aa5920e456ecac325d395c11f0ad5c84bf8aa895",
 			1341
 		],
+		"proving.gd": [
+			"6734a17d6cdb6abc0f8a8122da898166b4769d87ff25d8cdd2da63325a5e7248",
+			6728
+		],
+		"proving.gd.uid": [
+			"c9a57e9564e2485aa45b283a6f90e07d4e6ffe0ffac5a88c9a038ba1f28b9c69",
+			20
+		],
 		"quarter.gd": [
 			"d49f4f3efbf7f3b0c0aa3830849e3a0ddc0c3f05b12240a610748439abdf874f",
 			32467
@@ -929,8 +937,8 @@
 			20
 		],
 		"rules.gd": [
-			"54793ae4f494dfc916ad7e21a869d95c2e1daf3d3106f2a60e0f3ca8fce2d3bf",
-			77328
+			"e00efc2766ef486d16d0460fb6d0991e03ed64ebda15bb45fb8ed58315431e6a",
+			78681
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1474,6 +1482,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Going round a flank, properly\nAttack left and Attack right no longer send the whole corps slanting across the enemy's front. Your general keeps their front busy with fire and sends a part of his men round: a few battalions in column with cavalry beside them, wide, out of musket range, and they turn in only when they are past the end of the enemy line. If another corps already holds that front, he goes round with everything, on the same wide way. If the enemy turns a line to face the column, it halts and holds, and comes back if nothing opens. The computer's generals do the same.\n\n# Generals who tell you what they intend\nBefore he does it, your general says so: who holds the front and who goes round, that he stands and fires as long as his line can shoot, that his horse goes in and at whom, that the column is faced or turns in. With the corps in hand you see the way of the column in gold, and its panel says where it is.\n\n# Cavalry out of the way\nCavalry that finds no opening goes back to its own place behind the flank. Before, it gathered behind the middle of the corps, inside the second line. A worn out regiment of the first line now changes places with the fresh one that takes over, so the two no longer stand in each other.\n\n# A wide line, two targets\nWhen a regiment has two enemies before it, the part of the line that faces the second one fires at him, instead of everybody turning to the first. If you order a target yourself, everyone who can bring his musket to bear still fires at that one.\n\n# Howitzers close up\nHowitzers no longer fall silent when the enemy comes inside 200 metres. They keep throwing shells down to canister range, close by with a small charge and a steep arc. They still fire over your own men, and hold their fire when the shell would pass too low over somebody or burst too near your own troops.",
-	"version": "0.070"
+	"notes": "# A test range\nUnder Single battle, beside the stress test. Pick what you want to see: infantry firing at infantry or at cavalry, skirmishers, guns on a target, cavalry charging a line or a square, cavalry against cavalry, a bayonet fight. Choose the regiments, one to three a side, how far apart they start, and whether the others fight back or only stand and take it. It starts at once. At the end you see how many men each volley brought down, how many shots hit, and when each side was shaken, wavering and running. Once more repeats it.\n\n# Muskets are less sure far off\nAt the end of their reach muskets now hit about a third as often as before, close up about two thirds. A firefight at long range wears a regiment down slowly instead of breaking it in two minutes. Closing in is what decides it.\n\n# The volley rolls, and men fall after it\nA volley runs along the line for about a second and a half instead of going off in one crack. A man who is hit goes down a moment after the ball arrives, some stagger first and fall a second or two later, and the men beside him start. Two lines that fire at the same time now both get their volley off.\n\n# Morale reworked\nLosses weigh more and more with every man instead of in one great step at a fifth of the regiment, and the same men are no longer counted twice. Fire alone wears spirits down more slowly. A charge, a flank or cavalry in the ranks breaks a regiment as fast as ever.\nNew: a regiment can waver. It stays, but fires raggedly and slowly and will not go in with the bayonet. Your own regiments hold their ground; the enemy's give way a few paces when you come close. If nobody fires at them for half a minute they steady again.\nRussians and British stand losses better, militia and garrison troops worse, grenadiers and cuirassiers better than the line. Men who ran come back sooner near a general or steady friends, and are not the same for some minutes.\n\n# Recruits for single regiments\nOrder recruits on the Army screen now opens a list: tick the regiments that should get them. Before you send, you see the men, the cost, the town, the days, and what the new men do to each regiment's experience. A regiment's own card has the same order for that regiment alone, from anywhere. Leave alone keeps recruits away from a regiment for good, so that its veterans stay what they are.",
+	"version": "0.071"
 }
