@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"616cf4586ebc28dfe9f922bd2bb9f1f23309850f58fc3631417890c32e069d27",
-			13711
+			"83112697b47ae2bc4ff5f3559d0d91d2bec394e4bf0aad782cb21758f1a10685",
+			13858
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"1ddf0606ef28dd6d4e269b2bcf4d0d13823670fd7b2f630b695d6c62e7514ec6",
-			4649
+			"79f39c23f40ddc0dc2c2398ec01e800b2db75342475ac672793f7cebcd6b1135",
+			4674
 		],
 		"abreast.gd": [
 			"ba787cff0fa2159f7441107614af5392e543e65398e5d6bdf83f12ea8b289775",
@@ -329,8 +329,8 @@
 			20
 		],
 		"campaign.gd": [
-			"48f3772cbd265ae9f9211eaa83667f8fb3dbc1bc3cabdea3b9a777a1232e2c89",
-			251218
+			"8d723808fd327b88f27bd4740ce9abc201933436263772834385998972e59df9",
+			256359
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -393,8 +393,8 @@
 			19
 		],
 		"crown.gd": [
-			"db8954fc43493aa7be739f4395b0c5f47b0e79ba9d071b483efccc58b4706f4d",
-			9622
+			"568074b99e490c8a6476b36907ef8cb7932615c3828253f59f6174949e66f4d1",
+			9877
 		],
 		"crown.gd.uid": [
 			"000d9e6042efc23b56a5cfffef5d173de6a88cdad88552a041203a3d1338f3d5",
@@ -409,8 +409,8 @@
 			20
 		],
 		"data.gd": [
-			"522d178e676e456b6e1ba249b44422006212f768711c9b55690f16547136edd3",
-			40677
+			"f1a9222004f7e1dab7756b557cfea1c184b33d5587b9511d34280c2d4ddaeed8",
+			42024
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -449,8 +449,8 @@
 			20
 		],
 		"fair.gd": [
-			"57687420a11c65fc9eff3c0e95511feffa3f9a355bf7e9d1c4b8c66590ad820f",
-			20330
+			"2548442090258cdb8c933592c49ccd3e2b6087ea990f18daa14d4627bd5cbdcb",
+			20338
 		],
 		"fair.gd.uid": [
 			"79ffb36802717b616a453fb4ed2742a6779d01e10a0ce03d74830307df8f6e77",
@@ -733,8 +733,8 @@
 			20
 		],
 		"lines.gd": [
-			"5767b203ed8012f9f01c804e8be08523ff3572400a8d2e16ffd9c3d8be75d320",
-			12066
+			"b4142e1531444be99b7e8e53c3b81191fceb4d312ad499f2772dd09109cd74d7",
+			11831
 		],
 		"lines.gd.uid": [
 			"416f10d69929160ef237b9eec434d7324623db6c85442cde180cfca2c36ad889",
@@ -749,7 +749,7 @@
 			19
 		],
 		"main.gd": [
-			"da528b4e1ed15bb39fa5b9ee24dbde40ac4cc01bcecaab67776edc0e293ee223",
+			"2a74e70482b3e3106c066352fec6d6cd5fe7d8e76a7c958cdae0e4e507b58e86",
 			180484
 		],
 		"main.gd.uid": [
@@ -912,6 +912,14 @@
 			"fa62dafad63980504bac96b5d195eff224a1ffb2f3fc43974e4325f4e7fd2a3b",
 			19
 		],
+		"pows.gd": [
+			"70210b7874edcba4d2b734ba33c8052bb8d6b68b8556fa96f08024d5d229bce0",
+			22727
+		],
+		"pows.gd.uid": [
+			"6341061bf76ca04381128b6fde863a9e7ebe0a0f21e4cf4c36b5805db72e803d",
+			20
+		],
 		"presence.gd": [
 			"6b39090713a7ce4b901ad383ac4f4abda17d719c76251314a3bf2872683d2a33",
 			4460
@@ -949,8 +957,8 @@
 			20
 		],
 		"realm.gd": [
-			"9cea973311d224eac423dc137e7ec58c37f0177621c5bc5330b8ae214b758cb1",
-			119015
+			"9d946d0c0c729c2aaed3331b4cfbe6e460c44d228a21f36b99ebacd3b998d0ce",
+			119793
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -989,8 +997,8 @@
 			20
 		],
 		"rooms.gd": [
-			"50b618e379b95ca25dc2e692ab26bff3d95c32dfa6bfcbc0587f0e0c58521c4f",
-			30278
+			"ab3835261d67dad8a0004367cca618ab83a4efe7ffab614ec5db0bf3b3d1b532",
+			29894
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
@@ -1005,8 +1013,8 @@
 			20
 		],
 		"rules.gd": [
-			"8b5d59916b632ae5e8d0de4c5d63610d29e3198e35f470d4739a33abac15ee3d",
-			110405
+			"a486660fea5ec155dc145289b088e7c0918796fbbf46c7cf97cbca511bc8ef86",
+			118120
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1085,8 +1093,8 @@
 			20
 		],
 		"sites.gd": [
-			"edb548837efff8b47a1bc531f225c67dc10e7e61f19c9778f5946b27abdbbbe4",
-			17971
+			"669318956f4c3479c0d56b7ad95ae42a7182413a857ac7ce4febe525483de295",
+			17649
 		],
 		"sites.gd.uid": [
 			"302116027de6c666a73fb7ca1eecf2f812bab400934a08f947f5295c56ffaa31",
@@ -1373,8 +1381,8 @@
 			19
 		],
 		"staff.gd": [
-			"903dde6d623de12679c9b79d074afd79c7b09d76feb9864ee26ce9de8a7b9683",
-			19390
+			"fbaf040c6e8fb6bd0568d5376e7e2614ec3f227426ab477397d1bdaf273e8e19",
+			19622
 		],
 		"staff.gd.uid": [
 			"5f46d05adbd815cc71c16e0ae9f6ee9a3558c23f48e8f651ebfcce1dda86eeb3",
@@ -1497,8 +1505,8 @@
 			20
 		],
 		"van.gd": [
-			"c9a890f513a8d6905251dc25bb8838c36e09074e2fec679f7d57aa3c559dfba5",
-			10320
+			"17cad5680be545c73b2f752e727db39c96bd4b268b9fd853d3c110d2291592b4",
+			10328
 		],
 		"van.gd.uid": [
 			"8854fdfcf8294b3f188e7ad5225636a96bd0b6a31034d47828fe0c5789f50dcc",
@@ -1590,6 +1598,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Enemy generals fight to a plan\nIn battles large enough to have corps, the enemy commander now weighs the ground, the numbers and his own character and picks a plan: a grand battery that shoots a hole before the line goes in; pin and flank; a refused flank; a bait that falls back to draw you on; waiting behind a ridge; a mass of cavalry; an assault in columns; holding until help arrives; or a fighting retreat. A good general drops a plan that fails, a poor one sticks to it. He knows only what his scouts see and gets nothing for free. Computer generals on your own side of a battle do the same.\n\n# Your generals tell you what they see\nWhen your men can see it, a corps general reports signs of what the enemy is up to: batteries drawn up in one row, battalions coming on in columns, a column marching wide round a flank, a line that hangs back on one side, a body that comes forward alone, or an enemy who shows only guns and skirmishers. He says what it looks like, not what it is: a feint looks like an attack.\n\n# Smaller things\nLong reports at the top left are written on two lines instead of being cut off. On the campaign map an army's ribbon no longer lies under the line with your superior's order.",
-	"version": "0.083"
+	"notes": "# Prisoners\nA Prisoners window, reached from Camp (H). Prisoners eat from your wagons when you are cut off and some slip away each night. March them to a depot under an escort of your own men: they really walk there and enemy horse can free them on the road. Propose an exchange, or answer the enemy's offer on your desk. Give them spades and they dig with your engineers. Men of the small states take your coat far more easily than men of a great power, and desert again more easily too.\n\n# How prisoners are treated is remembered\nYou can have prisoners shot or order no quarter, at a heavy price to your name, your standing at court and your men's spirits; the enemy then stops yielding to you and does the same to yours. If they did it to your men first, your army sees it as justice and your aide asks what you order. It is forgotten slowly.\n\n# The computer does it too\nA winning computer army leads its prisoners along, is slowed by them, hands them over in its own towns, and sometimes gives no quarter. Beat an army that leads your men along and they are free. The governments exchange prisoners every month.\n\n# Prisoners march with you\nPrisoners march inside your army and slow it, the more of them for each of your men the slower, up to a quarter. The top bar shows them. Or send them off: the escort takes them to the nearest depot town. Computer armies with many prisoners send such columns too, and your cavalry can free your men from them on the road.",
+	"version": "0.084"
 }

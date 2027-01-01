@@ -1,0 +1,397 @@
+class_name Fair
+extends RefCounted
+# v0.080: the computer plays by his rules ("I hate it when the ai doesn't play by the same rules", "nothing comes free everything is at a cost").
+# Only static. State: r.lands[o].gold (the chest of each state), r.lands[o].levies (recruits being raised), r.intel (what each side knows).
+# - Every state has a chest. Its towns fill it, its armies, recruits, powder, guns, forts and buildings empty it. The player's state pays his bills from the same chest.
+# - Armies of the computer get men only as he does: ordered from a town that has the buildings, the coats, the muskets and the horses, paid for, raised in days, marched to the army, and they can be caught on the road.
+# - A destroyed army is raised again regiment by regiment.
+# - Each side knows of the enemy only what its own eyes and reports show, with errors.
+
+static func F(k: String): return Data.FAIR[k]
+
+# ---------- the chest ----------
+
+static func land(r: Realm, o: String) -> Dictionary: return r.lands.get(o, {})
+
+static func cost_of(units: Array) -> float: # a month's pay and keep, as for his own regiments
+	var s := 0.0
+	for u in units: s += Realm.COST[u.k][1] * (0.4 + 0.6 * float(u.men) / Data.T[u.k].men)
+	return s
+
+static func armies(r: Realm, o: String) -> Array: return r.parties.filter(func(p): return p.o == o and p.kind in ["army", "van", "fort"] and p.get("boss", -1) != 0 and not p.get("gone", false))
+
+static func bill(r: Realm, o: String) -> float: # what the state pays every month: its own armies, and the player's regiments if he serves it
+	var s := 0.0
+	for p in armies(r, o): s += cost_of(p.units)
+	if r.me.get("o", "") == o: s += Ration.state_cost(r)
+	return s
+
+static func revenue(r: Realm, o: String) -> float: # a month's taxes: the towns it holds, richer or poorer, besieged or not
+	var l := land(r, o)
+	if l.is_empty() or not l.has("rate"): return 0.0
+	return War.income(r, o) * l.rate
+
+static func set_up(r: Realm) -> void: # once, also for a campaign of an older version: every state can just pay for the army it has
+	for o in r.lands:
+		var l: Dictionary = r.lands[o]
+		if l.has("gold"): continue
+		var b := maxf(200.0, bill(r, o))
+		l.rate = b * F("margin") / maxf(1.0, War.income(r, o))
+		l.gold = b * F("start")
+		l.levies = []
+		l.spent = {}
+	if not r.intel is Dictionary or r.intel.is_empty(): r.intel = {"fr": {}, "at": {}, "post": []}
+
+static func gold(r: Realm, o: String) -> float: return land(r, o).get("gold", 0.0)
+
+static func can_pay(r: Realm, o: String, sum: float) -> bool: # a month of pay is kept back before anything new is bought
+	var l := land(r, o)
+	return not l.is_empty() and l.get("gold", 0.0) - sum > bill(r, o) * F("reserve")
+
+static func pay(r: Realm, o: String, sum: float, what := "other") -> void:
+	var l := land(r, o)
+	if l.is_empty() or not l.has("gold"): return
+	l.gold -= sum
+	l.spent[what] = l.spent.get(what, 0.0) + sum
+
+static func broke(r: Realm, o: String) -> bool: return land(r, o).get("owed", 0) > 0
+
+static func monthly(r: Realm) -> void: # pay day for every state. A state that cannot pay leaves its soldiers waiting, his too
+	for o in r.lands:
+		var l: Dictionary = r.lands[o]
+		if not l.has("gold"): continue
+		l.gold += revenue(r, o)
+		var b := bill(r, o)
+		if l.gold >= b or b <= 0.0:
+			l.gold -= b
+			l.spent["pay"] = l.spent.get("pay", 0.0) + b
+			l.owed = 0
+		else: # the chest is empty: nobody is paid this month
+			l.owed = l.get("owed", 0) + 1
+			if l.owed == 1 and (o == r.me.get("o", "") or r.hostile(o, r.me.get("o", ""))): r.say("%s cannot pay its armies this month." % Realm.LAND[o][0], o == r.me.get("o", ""))
+		for p in armies(r, o):
+			if p.kind != "army": continue
+			if l.owed > 0:
+				p.late = p.get("late", 0) + 1
+				if p.late >= 2: for u in p.units: u.men = maxi(1, int(u.men * (1.0 - Ration.F("late"))))
+			elif Ration.linked_army(r, p): p.late = 0
+			if l.owed > 0 and not Ration.linked_army(r, p): p.late -= 1 # a cut-off army is already counted by Ration.armies_pay()
+
+# ---------- recruits for the armies of the computer ----------
+
+static func gap(p: Dictionary) -> int:
+	var n := 0
+	for u in p.units: n += maxi(0, Data.T[u.k].men - int(u.men) - int(u.get("hurt", 0)))
+	return n
+
+static func own_town(r: Realm, q: int, o: String) -> bool: return r.small[q] == 0 and r.towns[q].o == o and r.map.towns[q].o == o and r.towns[q].siege < 0.5 and r.towns[q].get("grudge", 0.0) <= 0.5
+
+static func place(r: Realm, p: Dictionary, need: Dictionary) -> int: # as Draft.place() for him: the nearest town of its own that has all of it, or at least most
+	var land_: int = r.isle[r.nearest_town(p.p)]
+	for q_ in [[0.95, 90.0], [0.5, 90.0], [0.95, F("far")], [0.5, F("far")], [0.0, F("far")]]:
+		var part: float = q_[0]
+		var i := r.nearest_town(p.p, func(q): return own_town(r, q, p.o) and r.isle[q] == land_ and r.town_pos(q).distance_to(p.p) <= q_[1] and need.keys().all(func(g): return r.towns[q].stock.get(g, 0.0) >= need[g] * part))
+		if i >= 0: return i
+	return -1
+
+static func waiting(r: Realm, p: Dictionary) -> bool: # somebody is already seeing to it
+	return land(r, p.o).get("levies", []).any(func(q): return q.to is int and q.to == p.id) or r.parties.any(func(q): return q.kind == "draft" and q.get("boss", 0) == p.id and not q.get("gone", false))
+
+static func fill(r: Realm, p: Dictionary) -> bool: # recruits for the gaps: men of the country, coats and muskets of a town, money of the chest, days to raise them
+	var n := gap(p)
+	if n < maxi(30, int(p.full * F("gap"))): return false
+	var need := {}
+	var cost := 0.0
+	for u in p.units:
+		var g := maxi(0, Data.T[u.k].men - int(u.men) - int(u.get("hurt", 0)))
+		if g <= 0: continue
+		var kit := Trade.kit(u.k)
+		for k in kit: need[k] = need.get(k, 0.0) + kit[k] * float(g) / Data.T[u.k].men
+		cost += Realm.COST[u.k][0] * 0.8 * float(g) / Data.T[u.k].men * Crown.dear(r, p.o)
+	cost *= 1.1
+	var i := place(r, p, need)
+	if i < 0: return false
+	var part := 1.0 # what the chest allows
+	if not can_pay(r, p.o, cost):
+		part = clampf((gold(r, p.o) - bill(r, p.o) * F("reserve")) / maxf(1.0, cost), 0.0, 1.0)
+		if part < 0.25: return false
+	n = Crown.draw(r, p.o, int(n * part))
+	if n < 20:
+		land(r, p.o).men += n
+		return false
+	var ok := 1.0
+	for g in need: if g in ["muskets", "horses"]: ok = minf(ok, r.towns[i].stock.get(g, 0.0) / maxf(0.01, need[g] * part))
+	for g in need: Trade.put(r, i, g, -minf(need[g] * part, r.towns[i].stock.get(g, 0.0)))
+	pay(r, p.o, cost * part, "recruits")
+	land(r, p.o).levies.append({"what": "fill", "to": p.id, "i": i, "men": n, "armed": clampf(ok, 0.3, 1.0), "till": r.day + Draft.D("days") + n / Draft.D("a_day"), "cost": cost * part})
+	return true
+
+static func where_for(r: Realm, at: Vector2, o: String, k: String) -> int: # the nearest town of the state that has the buildings and the goods for such a regiment
+	var land_: int = r.isle[r.nearest_town(at)]
+	var guard := k.ends_with("_guard") # national guards and garrison troops need no barracks, as with him
+	return r.nearest_town(at, func(q): return own_town(r, q, o) and r.isle[q] == land_ and r.town_pos(q).distance_to(at) <= F("far") and (guard or k in Muster.folk(r, q) and Muster.lacks(r, q, k).is_empty()) and Trade.short(r, q, k).is_empty())
+
+static func raise(r: Realm, o: String, to, at: Vector2, k: String) -> bool: # a new regiment, as he orders one: buildings, goods, money, men, days
+	if not Data.T.has(k) or not Realm.COST.has(k): return false
+	var cost: float = Realm.COST[k][0] * Crown.dear(r, o) * 1.1
+	if not can_pay(r, o, cost): return false
+	var i := where_for(r, at, o, k)
+	if i < 0: return false
+	if Crown.land(r, o).men - Crown.land(r, o).full * 0.04 < Data.T[k].men: return false
+	Crown.draw(r, o, Data.T[k].men)
+	Trade.hand_out(r, i, k)
+	pay(r, o, cost, "regiments")
+	var u := r.plain(k)
+	u.xp = 0.0 # raw men, as his new regiments are
+	land(r, o).levies.append({"what": "new", "to": to, "i": i, "u": u, "men": u.men, "till": r.day + Draft.D("new") + u.men / Draft.D("a_day"), "cost": cost})
+	return true
+
+static func recruit(r: Realm, p: Dictionary) -> void: # once a day for each army: does it send for men?
+	if p.get("gone", false) or r.day < p.get("asked", -99.0) + F("again") or waiting(r, p) or not War.may_grow(r, p.o): return
+	if p.get("line", {}).get("state", 0) == 2: return # nothing gets through to it
+	if fill(r, p):
+		p.asked = r.day
+		return
+	if r.men(p.units) + gap(p) < p.full * 0.92 and gap(p) < p.full * F("gap"): # regiments are gone for good: a new one
+		if raise(r, p.o, p.id, p.p, War.next_kind(r, p)): p.asked = r.day
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	watch(r)
+	for p in r.parties:
+		if p.kind != "army" or p.get("gone", false): continue
+		recruit(r, p)
+		heal(r, p)
+	for o in r.lands:
+		var l: Dictionary = r.lands[o]
+		for q in l.get("levies", []).duplicate():
+			if r.day < q.till: continue
+			l.levies.erase(q)
+			if r.towns[q.i].o != o or r.towns[q.i].siege > 0.5: # the town fell before they were ready: half of the money comes back, as for him
+				l.gold += q.cost * 0.5
+				continue
+			march(r, o, q)
+	rebuild(r)
+
+static func march(r: Realm, o: String, q: Dictionary) -> void: # they leave the town and march to their army
+	if q.to is String: # a regiment for an army that is being raised again: it waits in the town
+		for b in r.reborn: if b.n == q.to:
+			b.units.append(q.u)
+			return
+		return
+	var a := r.party(q.to)
+	if a.is_empty() or a.get("gone", false): # their army is no more: the men go home
+		Crown.land(r, o).men += q.men
+		return
+	var units := []
+	if q.what == "new": units = [q.u]
+	else:
+		var k: String = r.role(o)[0]
+		var n: int = q.men
+		while n > 0:
+			var x := mini(n, Data.T[k].men)
+			units.append({"k": k, "men": x, "xp": 0.0, "n": "Recruits", "kills": 0, "fights": 0, "shots": 20.0})
+			n -= x
+	var p := r.spawn({"kind": "draft", "o": o, "n": "Recruits for " + a.n, "p": r.town_pos(q.i), "units": units, "boss": a.id, "what": q.what, "armed": q.get("armed", 1.0), "from": q.i, "since": r.day, "full": q.men})
+	if not r.send(p, a.p): p.gone = true
+
+static func draft_think(r: Realm, p: Dictionary) -> void: # recruits of the computer on the road
+	var a := r.party(p.boss)
+	if a.is_empty() or a.get("gone", false) or r.day > p.since + 90.0:
+		p.gone = true
+		Crown.land(r, p.o).men += r.men(p.units)
+		return
+	if p.p.distance_to(a.p) < 6.0: return draft_join(r, p, a)
+	if p.path.is_empty() or p.path[-1].distance_to(a.p) > 6.0: if not r.send(p, a.p): p.p = p.p.move_toward(a.p, 3.0)
+
+static func draft_join(r: Realm, p: Dictionary, a: Dictionary) -> void: # as Draft.join() for him: recruits thin out the experience of the old soldiers
+	p.gone = true
+	if p.what == "new":
+		for u in p.units: a.units.append(u)
+		return
+	var left := r.men(p.units)
+	for u in a.units:
+		var x := mini(maxi(0, Data.T[u.k].men - int(u.men) - int(u.get("hurt", 0))), left)
+		if x <= 0: continue
+		u.xp *= float(u.men) / (u.men + x)
+		u.men += x
+		Stores.join(u, x, p.get("armed", 1.0))
+		left -= x
+	Crown.land(r, p.o).men += left
+
+static func draft_hit(r: Realm, p: Dictionary) -> void: # caught on the road, as his can be
+	if r.men(p.units) > p.full * Draft.D("hold"): return
+	p.gone = true
+
+# ---------- the wounded ----------
+
+static func wounded(p: Dictionary, before: Array, won: bool) -> void: # after a fight nobody watched: some of the lost are only hurt, as with him (0.55 of the losses of a victory, 0.25 of a defeat)
+	if p.get("kind", "") != "army": return
+	var k: float = F("back_won") if won else F("back_lost")
+	for b in before:
+		for u in p.units:
+			if is_same(u, b[0]): u.hurt = int(u.get("hurt", 0)) + int(maxi(0, b[1] - int(u.men)) * k)
+
+static func counted(p: Dictionary) -> Array: return p.units.map(func(u): return [u, int(u.men)])
+
+static func heal(r: Realm, p: Dictionary) -> void: # they come back in a friendly town, a few a day, more where there is a hospital
+	if not p.units.any(func(u): return int(u.get("hurt", 0)) > 0): return
+	var i := r.nearest_town(p.p)
+	if not r.allied(r.towns[i].o, p.o) or r.town_pos(i).distance_to(p.p) > 9.0: return
+	var n := 2 + City.lv(r, i, "hospital")
+	for u in p.units:
+		var x := mini(n, int(u.get("hurt", 0)))
+		if x <= 0: continue
+		u.men = mini(Data.T[u.k].men, int(u.men) + x)
+		u.hurt = int(u.hurt) - x
+
+# ---------- an army that was destroyed ----------
+
+static func lost_army(r: Realm, p: Dictionary) -> void: # it will be raised again, but regiment by regiment, as he would have to
+	if r.reborn.any(func(b): return b.n == p.n) or r.parties.any(func(q): return q.kind == "army" and q.n == p.n and q.id != p.id and not q.get("gone", false)): return
+	r.reborn.append({"d": r.day + F("reborn"), "o": p.o, "n": p.n, "units": [], "want": clampi(int(p.get("full", 3000) / 330.0), F("first"), 14), "home": p.get("home", -1)})
+
+static func rebuild(r: Realm) -> void:
+	for b in r.reborn.duplicate():
+		if r.day < b.d: continue
+		if not b.has("units"): # booked by an older version
+			b.units = []
+			b.want = 10
+			b.home = -1
+		var cap: String = {"FR": "Paris", "AT": "Pest", "RU": "Kiev", "GB": "London", "PR": "Berlin", "ES": "Madrid", "TR": "Constantinople"}.get(b.o, "")
+		var i: int = b.home if b.home >= 0 and r.towns[b.home].o == b.o else -1
+		if i < 0 and cap != "": i = r.nearest_town(r.town_pos(r.town_id(cap)), func(q): return r.towns[q].o == b.o and r.small[q] == 0)
+		if i < 0:
+			b.d = r.day + 30.0
+			continue
+		b.home = i
+		var l := land(r, b.o)
+		var coming: int = l.get("levies", []).filter(func(q): return q.to is String and q.to == b.n).size()
+		if b.units.size() + coming < b.want and coming < 2 and r.day >= b.get("next", 0.0) and War.may_grow(r, b.o):
+			var n: int = b.units.size() + coming
+			var k: String = (r.nation(b.o) + "_guard") if n in [1, 3] and Realm.COST.has(r.nation(b.o) + "_guard") else r.role(b.o)[[0, 0, 0, 0, 1, 5, 2, 7, 4, 0, 0, 3, 0, 7][n % 14]]
+			if not raise(r, b.o, b.n, r.town_pos(i), k): b.next = r.day + 10.0
+		if b.units.size() >= mini(F("first"), b.want) and (b.units.size() >= b.want or r.day > b.d + 120.0):
+			r.reborn.erase(b)
+			r.spawn({"kind": "army", "o": b.o, "n": b.n, "p": r.town_pos(i), "units": b.units, "home": i, "full": maxi(r.men(b.units), int(b.want * 330.0)), "goal": -1})
+			r.say("%s raises %s again at %s, raw men." % [Realm.LAND[b.o][0], b.n, r.map.towns[i].n], true)
+
+# ---------- what each side knows of the other ----------
+# As for him: an enemy is known while somebody's eyes are on him (an army, detached horse, a fort, the people of a town), and for some days after
+# as a mark where he was last seen, with a count that may be wrong. What is seen far from any army comes by rider.
+
+static func side(r: Realm, o: String) -> String:
+	var b := r.bloc(o)
+	return b if b in ["fr", "at"] else o
+
+static func eyes(r: Realm, s: String) -> Array: # [where, how far, is an army] for everything of this side that sees
+	var out := []
+	for p in r.parties:
+		if p.get("gone", false) or p.get("sail", false) or side(r, p.o) != s: continue
+		match p.kind:
+			"army": out.append([p.p, F("sight") + (F("horse") if p.units.any(func(u): return Data.T[u.k].k == "cav") else 0.0), true])
+			"van": out.append([p.p, F("van"), true])
+			"fort": out.append([p.p, F("fort"), false])
+	if r.me.has("o") and side(r, r.me.o) == s and not r.me.get("sail", false): out.append([r.me.p, r.sight(), true])
+	for i in r.towns.size():
+		if r.small[i] == 0 and r.towns[i].siege < 0.5 and side(r, r.towns[i].o) == s: out.append([r.pos[i], F("town"), false])
+	return out
+
+static func guess(r: Realm, id: int) -> float: # how far off their count of him is: the same for some days
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(id * 7919 + int(r.day / 4.0) + 77)
+	return 1.0 + F("error") * g.randf_range(-1.0, 1.0)
+
+static func watch(r: Realm) -> void: # once a day
+	if not r.intel.has("post"): r.intel = {"post": []}
+	var sides := {}
+	for p in r.parties: if p.kind == "army" and not p.get("gone", false):
+		var s := side(r, p.o)
+		if not sides.has(s): sides[s] = []
+		if not p.o in sides[s]: sides[s].append(p.o)
+	var marks: Array = r.parties.filter(func(q): return q.kind in ["army", "van", "fort", "convoy", "depot", "forage", "draft", "pows"] and not q.get("gone", false) and not q.get("sail", false))
+	if r.me.has("o") and not r.me.get("sail", false) and not Fate.gone(r): marks.append(r.me)
+	for s in sides:
+		if not r.intel.has(s): r.intel[s] = {}
+		var book: Dictionary = r.intel[s]
+		var e := eyes(r, s)
+		for q in marks:
+			if side(r, q.o) == s or not sides[s].any(func(o): return r.hostile(o, q.o)): continue
+			var id: int = q.get("id", 0)
+			var seen := false
+			var far := 1e9 # how far the nearest army of theirs is from whoever saw him
+			for a in e:
+				if a[0].distance_to(q.p) < a[1]:
+					seen = true
+					if a[2]: far = 0.0
+					elif far > 0.0: for b in e: if b[2]: far = minf(far, b[0].distance_to(a[0]))
+					if far <= 0.0: break
+			if not seen and id == 0 and Spies.eyed(r): # their spy in his camp writes home
+				seen = true
+				far = 200.0
+			if not seen: continue
+			var note := {"p": q.p, "d": r.day, "k": guess(r, id), "o": q.o, "kind": q.get("kind", "me")}
+			if far < F("near"): book[id] = note
+			else: r.intel.post.append({"s": s, "id": id, "at": r.day + far / F("rider"), "e": note})
+		for id in book.keys(): # forgotten in time; and a place they can see where he no longer is tells them he has gone
+			var n: Dictionary = book[id]
+			if r.day - n.d > F("stale"): book.erase(id)
+			elif r.day - n.d > 1.5 and e.any(func(a): return a[2] and a[0].distance_to(n.p) < a[1] * 0.8): book.erase(id)
+	for m in r.intel.post.duplicate(): # the riders come in
+		if r.day < m.at: continue
+		r.intel.post.erase(m)
+		if not r.intel.has(m.s): continue
+		if not r.intel[m.s].has(m.id) or r.intel[m.s][m.id].d < m.e.d: r.intel[m.s][m.id] = m.e
+
+static func known(r: Realm, o: String, id: int, fresh := -1.0) -> Dictionary: # what the side of this state knows of him: {} or {p, d, k, o, kind}
+	var n: Dictionary = r.intel.get(side(r, o), {}).get(id, {})
+	if n.is_empty() or fresh > 0.0 and r.day - n.d > fresh: return {}
+	return n
+
+static func ghost(r: Realm, q: Dictionary, n: Dictionary, s: String) -> Dictionary: # the enemy as they believe him to be: where he was seen, as strong as he was counted
+	var g := q.duplicate()
+	g.p = n.p
+	g.ghost = s
+	g.units = q.units.map(func(u):
+		var c: Dictionary = u.duplicate()
+		c.men = maxi(1, int(u.men * n.k))
+		return c)
+	return g
+
+static func ghosts(r: Realm, o: String, kinds := ["army"]) -> Array: # every enemy of this state that its side knows of
+	var s := side(r, o)
+	var out := []
+	var book: Dictionary = r.intel.get(s, {})
+	for id in book:
+		if id == 0: continue
+		var q := r.party(id)
+		if q.is_empty() or q.get("gone", false) or not q.kind in kinds or not r.hostile(o, q.o): continue
+		out.append(ghost(r, q, book[id], s))
+	return out
+
+static func ghost_might(r: Realm, g: Dictionary, km: float) -> float: # he and the friends they know to be near him
+	var x := r.power(g.units)
+	var rep: String = {"fr": "FR", "at": "GB"}.get(g.ghost, g.ghost)
+	for h in ghosts(r, rep): if h.id != g.id and r.allied(h.o, g.o) and h.p.distance_to(g.p) < km: x += r.power(h.units) * 0.85
+	var me_ := known(r, rep, 0, 6.0)
+	if not me_.is_empty() and r.allied(r.me.o, g.o) and me_.p.distance_to(g.p) < km: x += r.power(r.me.units) * me_.k
+	return x
+
+# ---------- forts ----------
+
+static func feed_fort(r: Realm, f: Dictionary, men_: int) -> void: # bread for a fort of the computer: from the nearest town its side holds, paid for
+	var want: float = men_ * Forts.F("bread") - f.cargo.food
+	if want <= 0.0 or gold(r, f.o) <= 0.0: return
+	var i := r.nearest_town(f.p, func(q): return r.small[q] == 0 and r.allied(r.towns[q].o, f.o) and r.towns[q].siege < 0.5 and r.pos[q].distance_to(f.p) < 150.0)
+	if i < 0: return
+	var loads := minf(want * 0.00028, r.towns[i].stock.get("flour", 0.0) * 0.3) # as his own bread is counted
+	if loads <= 0.0: return
+	Trade.put(r, i, "flour", -loads)
+	pay(r, f.o, loads * Trade.price(r, i, "flour"), "bread")
+	f.cargo.food += loads / 0.00028
+
+static func told(r: Realm, s: String, id: int) -> void: # the side is told where an army stands, if it does not know
+	if id <= 0 or r.party(id).is_empty(): return
+	if not r.intel.has("post"): r.intel = {"post": []}
+	if not r.intel.has(s): r.intel[s] = {}
+	if not r.intel[s].has(id): r.intel[s][id] = {"p": r.party(id).p, "d": r.day, "k": guess(r, id), "o": r.party(id).o, "kind": "army"}
