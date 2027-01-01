@@ -1,0 +1,447 @@
+class_name Intent
+# How the commander of an army the computer leads means to fight (v0.083). He weighs the ground, the numbers as he knows them
+# (Battle.foe_might: what his men have seen, the rest by report) and his own character, and picks one of nine plans. They are
+# leanings, not laws: a plan only changes which orders his corps get (General.pass_on, by riders like the player's), the corps
+# and regiments carry them out by the rules everybody has. A good general drops a plan that fails, a poor one sticks to it.
+# State: Battle.plans[side] = {k, t0, stage, since, end, spot, fwd, roles, next, tries, by}. Only static functions, no drawing.
+# Nothing here is ever told to the other side. What the player's men can SEE of it is reported by signs(), as what it looks like.
+
+const KINDS := ["grand", "pin", "refused", "bait", "reverse", "hammer", "column", "help", "retreat"]
+const NAME := {"grand": "grand battery", "pin": "pin and flank", "refused": "refused flank", "bait": "bait and break", "reverse": "reverse slope",
+	"hammer": "cavalry hammer", "column": "column assault", "help": "hold for help", "retreat": "fighting retreat", "plain": "straight at them"}
+# What a man is remembered for. Checked by web search on 1 Jan 2027: Wellesley's reverse slopes (Vimeiro 1808, Bussaco 1810), Murat's massed
+# cavalry (Eylau 1807), Kutuzov's retreat behind a rearguard (Amstetten, Schöngrabern 1805), Davout holding and then striking a flank (Auerstedt 1806),
+# Archduke Charles's "aggressive defence" (Caldiero 1805), massed French guns (Sénarmont at Friedland 1807, Wagram 1809). The others are general
+# knowledge and not confirmed by a source.
+const FAV := {"Sir Arthur Wellesley": "reverse", "Murat": "hammer", "Kutuzov": "retreat", "Davout": "pin", "Archduke Charles": "reverse",
+	"Ney": "column", "Soult": "column", "Lannes": "pin", "Masséna": "pin", "Bernadotte": "help", "Mack": "help", "Brunswick": "refused",
+	"Blücher": "column", "Bennigsen": "grand", "Buxhöwden": "column", "Sir John Moore": "retreat", "Castaños": "pin", "Kienmayer": "retreat", "Marmont": "grand"}
+const ABLE := {"Davout": 0.95, "Masséna": 0.9, "Lannes": 0.85, "Soult": 0.85, "Sir Arthur Wellesley": 0.95, "Archduke Charles": 0.85, "Kutuzov": 0.8, "Ney": 0.6, "Murat": 0.55,
+	"Sir John Moore": 0.8, "Blücher": 0.65, "Bennigsen": 0.6, "Marmont": 0.7, "Bernadotte": 0.5, "Augereau": 0.6, "Mack": 0.2, "Brunswick": 0.35, "Hohenlohe": 0.35,
+	"Buxhöwden": 0.35, "Castaños": 0.5, "Kienmayer": 0.55, "Schwarzenberg": 0.65, "Archduke John": 0.4, "L'Estocq": 0.6} # how well he reads a battle, 0 to 1: ours
+static var fixed := OS.get_environment("PLAN") # tests only: every computer commander takes this plan
+static var log := OS.get_environment("SPY") != "" # tests only: print what each commander decides
+
+static func P(k: String) -> float: return Data.PLAN[k]
+
+static func led(b: Battle, side: int) -> bool: # does the computer command this army?
+	return not b.practice and b.siege.is_empty() and (side in b.ai_sides or side == 1)
+
+static func head(b: Battle, side: int) -> Dictionary: # the man whose plan it is: the first of its generals
+	for k in b.corps.size():
+		var c: Dictionary = b.corps[k]
+		if c.side == side and not c.fallen and (k >= b.mine or side in b.ai_sides): return c
+	return {}
+
+static func able(c: Dictionary) -> float:
+	var n: String = c.chief.get("n", c.n)
+	if ABLE.has(n): return ABLE[n]
+	if c.chief.has("t"): return General.skill(c)
+	return 0.3 + 0.5 * float(absi(hash(n + "able")) % 100) / 100.0 # a man of whom only the name is known: always the same
+
+static func nature(c: Dictionary) -> Array: # bold, steady, careful; and sly or not
+	var n: String = c.chief.get("n", c.n)
+	var t := General.temper(c)
+	var sly := absi(hash(n + "sly")) % 5 == 0
+	if People.KNOWN.has(n):
+		var w: Array = People.KNOWN[n]
+		t = "bold" if "bold" in w else "careful" if "wary" in w else "steady"
+		sly = "sly" in w
+	return [t, sly]
+
+static func lines(b: Battle, side: int) -> Array: # its corps of the line, from its own left to its right
+	var p: Dictionary = b.plans.get(side, {})
+	var fwd: Vector2 = p.get("fwd", Vector2(0, 1 if side == 0 else -1))
+	var l := range(b.corps.size()).filter(func(q): return b.corps[q].side == side and not b.corps[q].fallen and not b.corps[q].get("horse", false) and not b.corps[q].get("kept", false) and (q >= b.mine or side in b.ai_sides) and not General.of(b, q).is_empty())
+	var across := Vector2(fwd.y, -fwd.x)
+	l.sort_custom(func(x, y): return General.middle(General.of(b, x)).dot(across) > General.middle(General.of(b, y)).dot(across))
+	return l
+
+static func army(b: Battle, side: int) -> Array:
+	return b.units.filter(func(u): return u.side == side and u.alive() and u.state != "rout" and not u.ally)
+
+static func crest(b: Battle, from: Vector2, fwd: Vector2) -> Dictionary: # a ridge to stand behind: higher than the ground before it and the ground behind it
+	var best := {}
+	var top := 0.0
+	for i in range(-6, 12):
+		var at := from + fwd * (i * 25.0)
+		if absf(at.x) > b.edge * 1.2 or absf(at.y) > b.edge * 0.9: continue
+		var h := Land.h(at.x, at.y)
+		var before := h - Land.h(at.x + fwd.x * 120.0, at.y + fwd.y * 120.0)
+		var back := h - Land.h(at.x - fwd.x * 70.0, at.y - fwd.y * 70.0)
+		if before < P("crest_fore") or back < P("crest_back"): continue
+		var across := Vector2(fwd.y, -fwd.x)
+		var wide := 0
+		for s in [-220.0, 220.0]:
+			var q: Vector2 = at + across * s
+			if Land.h(q.x, q.y) - Land.h(q.x + fwd.x * 120.0, q.y + fwd.y * 120.0) > P("crest_fore") * 0.5: wide += 1
+		if wide == 0: continue
+		var v := before + back + wide - absf(i) * 0.15
+		if v > top:
+			top = v
+			best = {"at": at, "h": h}
+	return best
+
+static func read(b: Battle, side: int) -> Dictionary: # what he has to go on
+	var own := army(b, side)
+	var mid := General.middle(own)
+	var foe := General.mass(b, mid, 1e9, 520.0, side)
+	var at: Vector2 = foe.at if not foe.is_empty() else Fog.guess(b, side, mid).get("at", mid + Vector2(0, 400.0 if side == 0 else -400.0))
+	var fwd := (at - mid).normalized()
+	var guns := own.filter(func(u): return u.battery() and not u.d.get("lob", false)).size()
+	var horse := own.filter(func(u): return u.is_cav()).size()
+	return {"mid": mid, "at": at, "fwd": fwd, "far": mid.distance_to(at), "r": b.might(side) / maxf(1.0, b.foe_might(side)), "guns": guns, "horse": horse, "n": own.size(),
+		"seen": not foe.is_empty(), "help": not Aid.due(b, side, P("help_wait")).is_empty(), "crest": crest(b, mid, fwd)}
+
+static func weigh(b: Battle, side: int, c: Dictionary, s: Dictionary, not_this := "") -> Dictionary: # how much each plan is worth to him
+	var nat: String = c.get("nat", b.nations[side])
+	var tn := nature(c)
+	var bold: bool = tn[0] == "bold"
+	var careful: bool = tn[0] == "careful"
+	var line := lines(b, side).size()
+	var w := {}
+	if s.r < P("retreat_under") * (1.25 if FAV.get(c.chief.get("n", ""), "") == "retreat" else 1.0) and not s.help: w.retreat = (3.0 + (P("retreat_under") - s.r) * 20.0) * (0.4 if bold else 1.6 if careful else 1.0)
+	if s.help and s.r < 1.15: w.help = 6.0 * (0.5 if bold else 1.3 if careful else 1.0)
+	if not s.crest.is_empty() and s.r < 1.35: w.reverse = 4.0 + (3.0 if nat == "gb" else 0.0) + (2.0 if careful else -2.0 if bold else 0.0) + (1.5 if s.r < 1.0 else 0.0)
+	if s.guns >= 3 and s.guns >= s.n * 0.12 and s.r > 0.85: w.grand = 3.0 + (2.0 if nat == "fr" else 1.5 if nat == "ru" else 0.0) + (s.guns - 3) * 0.5
+	if line >= 2 and s.r > 0.8: w.pin = 4.0 + (2.0 if nat == "fr" else 0.0) + 1.5 * able(c)
+	if line >= 2 and s.r > 0.7: w.refused = 2.5 + (3.0 if nat == "pr" else 1.0 if nat == "at" else 0.0) + (1.5 if s.r < 1.0 else 0.0)
+	if line >= 2 and s.horse >= 2 and s.r > 0.75: w.bait = 1.2 + (4.0 if tn[1] else 0.0)
+	if s.horse >= 3 and s.horse >= s.n * 0.2 and s.r > 0.8 and b.corps.any(func(q): return q.side == side and q.get("horse", false) and not q.fallen): w.hammer = 3.0 + (2.0 if bold else 0.0)
+	if s.r > 1.0: w.column = 1.5 + (3.0 if bold else -1.0 if careful else 0.0) + (2.0 if nat == "fr" else 1.5 if nat == "ru" else 0.0)
+	var fav: String = FAV.get(c.chief.get("n", ""), "")
+	if w.has(fav): w[fav] += P("fav")
+	w.plain = 3.0 + (1.5 if bold else 0.0) # no plan at all: up to them and beat them, as before v0.083
+	var noise := P("noise") * (1.0 - able(c)) # a poor general judges worse
+	for k in w.keys():
+		w[k] = maxf(0.0, w[k]) * randf_range(1.0 - noise, 1.0 + noise)
+		if k == not_this: w[k] = 0.0
+	return w
+
+static func pick(b: Battle, side: int, not_this := "") -> void:
+	var c := head(b, side)
+	if c.is_empty(): return
+	var s := read(b, side)
+	var w := weigh(b, side, c, s, not_this)
+	var k := "plain"
+	if fixed != "" and not_this == "": k = fixed
+	else:
+		var sum := 0.0
+		for q in w: sum += w[q] * w[q] # squared: he mostly does what seems best to him
+		var x := randf() * sum
+		for q in w:
+			x -= w[q] * w[q]
+			if x <= 0.0:
+				k = q
+				break
+	var was: Dictionary = b.plans.get(side, {})
+	var p := {"k": k, "t0": b.now, "stage": 0, "since": b.now, "fwd": s.fwd, "mid": s.mid, "spot": s.at, "foe0": s.at, "roles": {}, "by": c.chief.get("n", c.n),
+		"next": b.now + lerpf(P("review_slow"), P("review_quick"), able(c)), "tries": was.get("tries", 0) + (1 if not was.is_empty() else 0), "r0": s.r, "crest": s.crest, "told": was.get("told", {})}
+	b.plans[side] = p
+	var line := lines(b, side)
+	var end := 0 # which of his ends strikes: 0 his left, last his right. The side where their line is weaker or ends sooner
+	if line.size() >= 2:
+		var l := Fog.weak_spot(b, line[0], b.corps[line[0]], General.middle(General.of(b, line[0])))
+		var r := Fog.weak_spot(b, line[-1], b.corps[line[-1]], General.middle(General.of(b, line[-1])))
+		var across := Vector2(s.fwd.y, -s.fwd.x)
+		if l == Vector2.INF and r == Vector2.INF: end = 0 if randf() < 0.5 else line.size() - 1
+		elif l == Vector2.INF: end = line.size() - 1
+		elif r == Vector2.INF: end = 0
+		else: end = 0 if absf((l - s.at).dot(across)) > absf((r - s.at).dot(across)) else line.size() - 1
+	p.end = "left" if end == 0 else "right"
+	for i in line.size():
+		var q: int = line[i]
+		var role := "line"
+		match k:
+			"pin": role = "round" if i == end else "line"
+			"refused": role = "strike" if i == end or line.size() > 3 and absi(i - end) == 1 else "refuse"
+			"bait": role = "bait" if i == line.size() / 2 else "wait"
+			"column": role = "storm" if line.size() < 3 or i == line.size() / 2 or i == (line.size() - 1) / 2 else "line"
+			"retreat": role = "rear" if i == line.size() / 2 else "go"
+		p.roles[q] = role
+		b.corps[q].erase("storm")
+		b.corps[q].erase("plan_t")
+	if log: print("%4.0f s SPY PLAN side %d, %s (skill %.2f, %s%s): %s, strikes on his %s. He thinks the odds are %.2f. Weights %s" % [b.now, side, p.by, able(c), nature(c)[0], ", sly" if nature(c)[1] else "", NAME[k], p.end, s.r, str(w)])
+
+static func tick(b: Battle) -> void: # once a second, from General.tick
+	for side in 2:
+		if not led(b, side): continue
+		if not b.plans.has(side):
+			if b.now > P("first") and (b.now > P("first") * 3.0 or not General.mass(b, General.middle(army(b, side)), 1e9, 260.0, side).is_empty()): pick(b, side)
+			continue
+		var p: Dictionary = b.plans[side]
+		stage(b, side, p)
+		storm(b, side, p)
+		if b.now > p.next: review(b, side, p)
+	if led(b, 1) and not (0 in b.ai_sides) and b.plans.has(1): signs(b, b.plans[1])
+
+static func busy(b: Battle, side: int) -> bool: # is the fight on?
+	return b.corps.any(func(c): return c.side == side and not c.fallen and c.phase == "fight")
+
+static func come(b: Battle, side: int, p: Dictionary, within: float) -> int: # regiments of theirs he sees on this side of a line before his front
+	var n := 0
+	for e in b.units:
+		if e.side != side and e.alive() and e.seen and not e.is_cav() and e.d.k == "inf" and not e.d.get("light", false) and (e.centre() - p.mid).dot(p.fwd) < within: n += 1
+	return n
+
+static func stage(b: Battle, side: int, p: Dictionary) -> void: # when a plan goes from waiting to striking
+	if p.stage != 0: return
+	var t: float = b.now - p.since
+	var go := false
+	match p.k:
+		"grand": # the guns have had their time, or their line shakes, or they come at us
+			if not p.has("fired") and p.has("guns") and p.guns.filter(func(u): return is_instance_valid(u) and u.alive() and u.order != "move" and not u.towed).size() * 2 >= p.guns.size(): p.fired = b.now # they have unlimbered
+			var hurt := b.units.filter(func(e): return e.side != side and e.alive() and e.seen and e.centre().distance_to(p.spot) < 260.0 and (e.mor < Data.SHAKEN + 1.0 or e.men < e.n0 * 0.75)).size()
+			go = p.has("fired") and (b.now - p.fired > P("grand_fire") or hurt >= 2 and b.now - p.fired > P("grand_fire") * 0.4) or come(b, side, p, 170.0) >= 2 or t > P("grand_fire") * 3.5
+		"bait":
+			var at := General.mass(b, p.mid, 1e9, 520.0, side)
+			go = come(b, side, p, 230.0) >= 2 or not at.is_empty() and (p.foe0 - at.at).dot(p.fwd) > P("bait_bite")
+			if go and log: print("%4.0f s SPY PLAN side %d: they have come after the bait" % [b.now, side])
+		"reverse": go = come(b, side, p, (p.crest.at - p.mid).dot(p.fwd) + P("reverse_near") if not p.crest.is_empty() else 200.0) >= 2 or lines(b, side).any(func(q): return b.corps[q].phase == "fight" and Fog.strain(b, q) > 0.12)
+		"refused":
+			if not p.has("fight_t") and lines(b, side).any(func(q): return p.roles.get(q, "") == "strike" and b.corps[q].phase == "fight"): p.fight_t = b.now
+			go = p.has("fight_t") and b.now - p.fight_t > P("refused_wait") or t > 480.0
+		"help": go = Aid.due(b, side, P("help_wait")).is_empty() and t > 30.0
+	if go:
+		p.stage = 1
+		p.since = b.now
+		for q in p.roles: b.corps[q].next = minf(b.corps[q].get("next", 0.0), b.now + randf_range(0.5, 3.0)) # they hear of it soon
+		if log: print("%4.0f s SPY PLAN side %d: %s, now the stroke" % [b.now, side, NAME[p.k]])
+
+static func review(b: Battle, side: int, p: Dictionary) -> void: # is it working?
+	var c := head(b, side)
+	if c.is_empty(): return
+	var a := able(c)
+	p.next = b.now + lerpf(P("review_slow"), P("review_quick"), a)
+	var s := read(b, side)
+	var t: float = b.now - p.since
+	var bad := ""
+	match p.k:
+		"bait": if p.stage == 0 and t > P("bait_wait"): bad = "they do not come after the bait"
+		"reverse": if p.stage == 0 and t > P("reverse_wait"): bad = "they do not come up the slope"
+		"help": if p.stage == 1: bad = "the help is here"
+		"retreat": if s.r > P("retreat_under") * 1.5: bad = "they are weaker than he thought"
+		"grand": if p.stage == 0 and t > 420.0 and not p.has("fired"): bad = "the guns found no place"
+	if bad == "" and p.k not in ["retreat", "help"]:
+		var strikers: Array = p.roles.keys().filter(func(q): return p.roles[q] in ["strike", "round", "storm", "bait"] and not b.corps[q].fallen)
+		if not strikers.is_empty() and strikers.all(func(q): return b.corps[q].get("beaten", false) or Fog.strain(b, q) > P("spent")): bad = "the stroke is spent"
+		if s.r < P("retreat_under") * 0.9 and not s.help: bad = "he is too weak now"
+	if bad == "": return
+	if randf() > P("change_least") + (1.0 - P("change_least")) * a and bad != "the help is here": # a poor general sticks to it
+		if log: print("%4.0f s SPY PLAN side %d, %s: %s, but he keeps to his plan (%s)" % [b.now, side, p.by, bad, NAME[p.k]])
+		return
+	if log: print("%4.0f s SPY PLAN side %d, %s: %s. He thinks again" % [b.now, side, p.by, bad])
+	for q in p.roles:
+		b.corps[q].erase("storm")
+		b.corps[q].erase("plan_t")
+	for u in army(b, side): if u.has_meta("grand"):
+		u.remove_meta("grand")
+		General.detach(b, [u], false)
+	pick(b, side, p.k)
+
+static func lead(b: Battle, k: int, c: Dictionary, line: Array) -> bool: # from General.command: true when the plan has said what this corps does now
+	if not led(b, c.side) or (k < b.mine and not (c.side in b.ai_sides)): return false
+	var p: Dictionary = b.plans.get(c.side, {})
+	if p.is_empty(): return b.now < P("first") * 3.0 + 2.0 and not busy(b, c.side) # he has not made up his mind yet: nobody sets off before he has
+	if p.k == "plain": return false
+	var role: String = p.roles.get(k, "horse" if c.get("horse", false) else "")
+	var own := General.of(b, k)
+	var here := General.middle(own)
+	var yaw := atan2(p.fwd.x, p.fwd.y)
+	var across := Vector2(p.fwd.y, -p.fwd.x) # towards his own left
+	if c.get("kept", false) and p.k in ["retreat", "help", "reverse", "bait"] and p.stage == 0: return true # the reserve waits with the rest
+	match p.k:
+		"grand":
+			if p.stage == 0:
+				if c.get("horse", false) or c.get("kept", false): return true
+				var halt: float = maxf((p.spot - p.mid).dot(p.fwd) - P("grand_far"), 0.0) # the line halts here, beyond their muskets, and lets the guns work
+				var gap: float = halt - (here - p.mid).dot(p.fwd)
+				if not c.has("plan_t") and c.phase == "stand":
+					c.plan_t = b.now
+					if gap > 60.0: General.pass_on(b, k, "hold", here + p.fwd * gap, yaw)
+				if not p.has("battery"): battery(b, c.side, p, halt)
+				return true
+			if not c.has("struck") and not c.get("horse", false) and not c.get("kept", false):
+				c.struck = true
+				General.pass_on(b, k, "attack", p.spot)
+				return true
+		"pin":
+			if role == "round" and not c.has("went") and c.phase == "stand":
+				c.went = true
+				c.mind = "press"
+				General.pass_on(b, k, p.end)
+				return true
+			if c.get("horse", false) and c.order == "hold" and c.phase == "stand" and busy(b, c.side): # the horse follows the column round
+				General.pass_on(b, k, p.end)
+				return true
+		"refused":
+			if p.stage == 0 and role == "refuse":
+				if not c.has("plan_t"):
+					c.plan_t = b.now
+					var turn: float = P("refused_turn") * (1.0 if p.end == "right" else -1.0)
+					General.pass_on(b, k, "hold", here - p.fwd * P("refused_back"), yaw + turn)
+				return true
+			if role == "strike" and not c.has("struck") and c.phase == "stand":
+				c.struck = true
+				var end_spot := Fog.weak_spot(b, k, c, here)
+				General.pass_on(b, k, "attack", end_spot if end_spot != Vector2.INF else null)
+				return true
+			if c.get("horse", false) and c.order == "hold" and c.phase == "stand" and not c.has("plan_t"): # the horse stands behind the wing that strikes
+				var st: Array = p.roles.keys().filter(func(q): return p.roles[q] == "strike" and not b.corps[q].fallen)
+				if not st.is_empty():
+					c.plan_t = b.now
+					General.pass_on(b, k, "hold", General.middle(General.of(b, st[0])) - p.fwd * 190.0)
+					return true
+		"bait":
+			if p.stage == 0:
+				if role == "bait":
+					if not c.has("plan_t") and c.phase == "stand":
+						c.plan_t = b.now
+						General.pass_on(b, k, "feint", p.spot)
+					elif c.has("plan_t") and c.order != "feint" and b.now - c.plan_t > 60.0 and not p.has("back"): p.back = b.now # he is home again: did they follow?
+				return true
+			if not c.has("struck"):
+				c.struck = true
+				var hunters := b.units.filter(func(e): return e.side != c.side and e.alive() and e.seen and (e.centre() - p.mid).dot(p.fwd) < 260.0)
+				General.pass_on(b, k, "attack", General.middle(hunters) if not hunters.is_empty() else null)
+				return true
+		"reverse":
+			if p.stage == 0:
+				if not c.has("plan_t") and not p.crest.is_empty():
+					c.plan_t = b.now
+					var to: Vector2 = here + p.fwd * ((p.crest.at - here).dot(p.fwd) - P("reverse_back") - (140.0 if c.get("horse", false) else 0.0))
+					if to.distance_to(here) > 30.0: General.pass_on(b, k, "hold", to, yaw)
+				return true
+			if not c.has("struck"):
+				c.struck = true
+				General.pass_on(b, k, "attack")
+				return true
+		"hammer":
+			if c.get("horse", false):
+				if c.order == "hold" and c.phase == "stand" and not c.has("went") and (busy(b, c.side) or come(b, c.side, p, 330.0) >= 1):
+					c.went = true
+					General.pass_on(b, k, p.end) # all the horse round the same end, as soon as the foot has their front
+					return true
+				return not c.has("went") # until then it waits behind the line
+		"column":
+			if role == "storm" and not c.has("struck") and c.phase == "stand":
+				c.struck = true
+				c.storm = true
+				General.pass_on(b, k, "attack", p.spot)
+				return true
+		"help":
+			if p.stage == 0: return true # nobody moves. Whoever is attacked fights where he stands
+		"retreat":
+			if c.get("horse", false): return true
+			var turn_ := int((b.now - p.t0) / P("retreat_turn"))
+			var rear: bool = (role == "rear") == (turn_ % 2 == 0) or turn_ >= 4 and role != "rear"
+			if turn_ >= 5: rear = false # the last bound: all go
+			if c.get("plan_n", -1) != turn_:
+				c.plan_n = turn_
+				if rear: General.pass_on(b, k, "hold")
+				else: General.pass_on(b, k, "retire")
+			return true
+	return false
+
+static func battery(b: Battle, side: int, p: Dictionary, halt: float) -> void: # the guns of the line in one row before its middle, on the spot he means to break
+	var guns := army(b, side).filter(func(u): return u.battery() and not u.d.get("lob", false) and u.corps >= 0 and u.corps < b.corps.size() and not b.corps[u.corps].get("horse", false) and u.state == "ready")
+	p.battery = true
+	if guns.size() < 3: return
+	guns.sort_custom(func(x, y): return x.d.far > y.d.far)
+	guns = guns.slice(0, mini(guns.size(), int(P("grand_most"))))
+	var across := Vector2(p.fwd.y, -p.fwd.x)
+	var x0: float = (p.spot - p.mid).dot(across)
+	var ahead: float = halt + 45.0 # a little before where the infantry will stand
+	var yaw := atan2(p.fwd.x, p.fwd.y)
+	var at := x0 - (guns.size() - 1) * 0.5 * P("grand_gap")
+	for u in guns:
+		General.detach(b, [u], true)
+		u.set_meta("grand", true)
+		General.gun_move(b, u, p.mid + p.fwd * ahead + across * at, yaw)
+		at += P("grand_gap")
+	p.guns = guns
+	p.row = p.mid + p.fwd * ahead + across * x0
+	if log: print("%4.0f s SPY PLAN side %d: %d batteries go to one row, %d m from the spot he means to break" % [b.now, side, guns.size(), int((p.spot - p.row).length())])
+
+static func storm(b: Battle, side: int, p: Dictionary) -> void: # the corps that storms comes on in columns and goes in with the bayonet
+	for q in p.roles:
+		var c: Dictionary = b.corps[q]
+		if not c.get("storm", false) or c.fallen or c.order != "attack": continue
+		for u in General.of(b, q):
+			if u.d.k != "inf" or u.d.get("light", false) or u.state != "ready" or u.has_meta("round") or not u.fighting.is_empty(): continue
+			var e := b.nearest(u)
+			var g: float = u.gap_to(e) if e != null and e.seen else 1e9
+			if g > P("storm_form") and u.form not in ["attack", "march", "square"] and not u.busy_forming(): u.reform("attack")
+			elif g < P("storm_go") and not u.is_cav() and e.state != "rout" and not u.wavering and u.order != "attack" and u.form == "attack" and not e.is_cav():
+				u.set_melee(true)
+				u.attack(e, true)
+
+# --- what the player's men make of it: only what they see, said as what it looks like, never what it is meant to be ---
+
+static func teller(b: Battle, at: Vector2) -> Dictionary: # the corps general whose men are nearest to it
+	var best := {}
+	var far := 1e9
+	for k in b.mine:
+		var c: Dictionary = b.corps[k]
+		if c.fallen or c.side != 0: continue
+		var l := General.middle(General.of(b, k)).distance_to(at)
+		if l < far:
+			far = l
+			best = c
+	return best
+
+static func where(b: Battle, at: Vector2) -> String: # seen from the player's army, which looks towards them
+	var mine := army(b, 0)
+	if mine.is_empty(): return "centre"
+	var mid := General.middle(mine)
+	var wide := 0.0
+	for u in mine: wide = maxf(wide, absf(u.centre().x - mid.x))
+	var x := at.x - mid.x
+	return "centre" if absf(x) < maxf(90.0, wide * 0.35) else "left" if x > 0.0 else "right"
+
+static func omen(b: Battle, p: Dictionary, k: String, at: Vector2, t: String) -> void:
+	if p.told.has(k): return
+	p.told[k] = b.now
+	var c := teller(b, at)
+	var who: String = "Your scouts" if c.is_empty() else c.chief.get("n", c.n) if not c.chief.is_empty() else c.n
+	b.say("%s: %s" % [who, t], false)
+	if log: print("%4.0f s SIGN %s: %s" % [b.now, who, t])
+
+static func signs(b: Battle, p: Dictionary) -> void:
+	if b.now < p.get("sign_t", 0.0): return
+	p.sign_t = b.now + 4.0
+	var foes := b.units.filter(func(e): return e.side == 1 and e.alive() and e.seen)
+	if foes.is_empty(): return
+	var guns: Array = [] # only what is seen counts: three batteries or more standing shoulder to shoulder
+	var arts := foes.filter(func(e): return e.d.k == "art" and not e.left)
+	arts.sort_custom(func(x, y): return x.centre().x < y.centre().x)
+	var run: Array = []
+	for e in arts:
+		if not run.is_empty() and e.centre().distance_to(run[-1].centre()) > P("grand_gap") * 1.8: run = []
+		run.append(e)
+		if run.size() > guns.size(): guns = run.duplicate()
+	if guns.size() >= 3: omen(b, p, "guns", General.middle(guns), "my scouts count %d of their batteries drawn up in one row opposite our %s." % [guns.size(), where(b, General.middle(guns))])
+	var cols := foes.filter(func(e): return e.d.k == "inf" and e.form == "attack" and not e.has_meta("round"))
+	if cols.size() >= 3: omen(b, p, "cols", General.middle(cols), "they come on in columns, %d battalions, at our %s. That looks like the bayonet." % [cols.size(), where(b, General.middle(cols))])
+	var round_ := foes.filter(func(e): return e.has_meta("round") or e.is_cav() and e.corps >= 0 and e.corps < b.corps.size() and b.corps[e.corps].order in ["left", "right"] and b.corps[e.corps].get("whole", false))
+	if round_.size() >= 2 and where(b, General.middle(round_)) != "centre": omen(b, p, "round" + where(b, General.middle(round_)), General.middle(round_), "a column of theirs is marching wide round our %s: %d regiments, %s." % [where(b, General.middle(round_)), round_.size(), "horse" if round_.all(func(e): return e.is_cav()) else "foot and horse" if round_.any(func(e): return e.is_cav()) else "foot"])
+	var foot := foes.filter(func(e): return e.d.k == "inf" and not e.d.get("light", false))
+	var all := b.units.filter(func(e): return e.side == 1 and e.alive() and e.d.k == "inf" and not e.d.get("light", false)).size()
+	var t: float = b.now - p.t0
+	if foot.size() >= 4:
+		var l := foot.filter(func(e): return where(b, e.centre()) == "left")
+		var r := foot.filter(func(e): return where(b, e.centre()) == "right")
+		if l.size() >= 2 and r.size() >= 2:
+			var mine := General.middle(army(b, 0))
+			var dl: float = absf(General.middle(l).y - mine.y)
+			var dr: float = absf(General.middle(r).y - mine.y)
+			if absf(dl - dr) > 150.0 and t > 60.0: omen(b, p, "refuse", General.middle(foot), "their line is not straight. Opposite our %s they hang back, opposite our %s they come on." % ["left" if dl > dr else "right", "right" if dl > dr else "left"])
+		var back := foot.filter(func(e): return e.speed > 0.3 and e.fwd().dot(Vector2(0, 1)) > 0.5 and e.state == "ready")
+		if back.size() * 2 >= foot.size() and t > 40.0: omen(b, p, "back", General.middle(back), "they are going back, in order, %d battalions of them, and some stand to cover it." % back.size())
+	if t > P("sign_hidden") and all >= 6 and foot.size() * 3 <= all and not busy(b, 1):
+		var shown := foes.filter(func(e): return e.d.k == "art" or e.d.get("light", false))
+		if not shown.is_empty() and army(b, 0).any(func(u): return u.centre().distance_to(General.middle(shown)) < 700.0): omen(b, p, "hidden", General.middle(shown), "we see their guns and skirmishers and little else. The rest of their foot must stand where we cannot see it.")
+	if t > P("sign_still") and foot.size() * 2 >= all and not busy(b, 1) and foot.all(func(e): return e.speed < 0.2): omen(b, p, "still", General.middle(foot), "they stand where they stood and make no move to come at us.")
+	var lone := range(b.mine, b.corps.size()).filter(func(q): return b.corps[q].side == 1 and not b.corps[q].fallen and not b.corps[q].get("horse", false) and b.corps[q].phase != "stand" and b.corps[q].order in ["attack", "feint"] and General.of(b, q).any(func(u): return u.seen))
+	var still := range(b.mine, b.corps.size()).filter(func(q): return b.corps[q].side == 1 and not b.corps[q].fallen and not b.corps[q].get("horse", false) and b.corps[q].phase == "stand" and General.of(b, q).any(func(u): return u.seen))
+	if lone.size() == 1 and still.size() >= 2 and t > 50.0: omen(b, p, "lone", General.middle(General.of(b, lone[0])), "one body of theirs comes forward alone, at our %s. The rest of their line stands." % where(b, General.middle(General.of(b, lone[0]))))

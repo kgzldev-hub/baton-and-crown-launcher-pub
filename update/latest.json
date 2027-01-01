@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"f42eb0d5a143d3651ef4246284991dac4ef52241f0cda407ecf281cfdd535bf6",
-			13560
+			"616cf4586ebc28dfe9f922bd2bb9f1f23309850f58fc3631417890c32e069d27",
+			13711
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"91c449440b3de7c9b447a731cb4d35a8871e55d9e57cb92d05a03b2fd09561f8",
-			4622
+			"1ddf0606ef28dd6d4e269b2bcf4d0d13823670fd7b2f630b695d6c62e7514ec6",
+			4649
 		],
 		"abreast.gd": [
 			"ba787cff0fa2159f7441107614af5392e543e65398e5d6bdf83f12ea8b289775",
@@ -305,8 +305,8 @@
 			20
 		],
 		"battle.gd": [
-			"64b6e0f98c16e0ef4d01e3896d0c6c6880d99b656ce352a5c07256408306a624",
-			122892
+			"ac39cbdf44d582ce3724ffaaeb2b4ed7b6763fe3ba28000ab320224728e1a939",
+			123187
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -329,8 +329,8 @@
 			20
 		],
 		"campaign.gd": [
-			"964c22c16a8c5841716f69a6d38a9b35455fa9f56dd60d30a004c5bb8fc1598d",
-			250923
+			"48f3772cbd265ae9f9211eaa83667f8fb3dbc1bc3cabdea3b9a777a1232e2c89",
+			251218
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -409,8 +409,8 @@
 			20
 		],
 		"data.gd": [
-			"f7ce7f44c716c8c9b96648e4a62c300864018835d82d5953b748e27a71244adc",
-			39083
+			"522d178e676e456b6e1ba249b44422006212f768711c9b55690f16547136edd3",
+			40677
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -553,8 +553,8 @@
 			19
 		],
 		"general.gd": [
-			"ebbf667dd8cd40bcc484fdcb73f27b65c1919a6e0ad59d385a7e8b6d24fd43a7",
-			72922
+			"fc9ec687c76748ac517b72d8a05d675c9209175d254868bc9b54e1fc445398b5",
+			73087
 		],
 		"general.gd.uid": [
 			"78eafe854c84af755a868370c047450e8095f233de333c5e13e90f74f8dcebe7",
@@ -649,8 +649,8 @@
 			19
 		],
 		"hud.gd": [
-			"e96226a30ac95e2506b9103170e3fe6d89a9d05944c0d7a8b79568cba853eef9",
-			78196
+			"c06ea6d2de9733307c94a27c660fbb956c49a16ed2191f1ebf44049637a695d0",
+			78825
 		],
 		"hud.gd.uid": [
 			"98158fb98f5356f4933d4c3602420cbc90c6a142b77d19bddca8590f080e36f5",
@@ -662,6 +662,14 @@
 		],
 		"hull.gdshader.uid": [
 			"550165579e3b0744f6873499a7f3d45feee0aa0055f475dc200bafccd6c7f6f6",
+			20
+		],
+		"intent.gd": [
+			"a28132438c75f3e994608716d4f5ee2b7571baab69987c2ca056a91c9bac6af7",
+			28019
+		],
+		"intent.gd.uid": [
+			"8a3676fff9403b9e1fb9896dc8cd736256ef05ff8eecc3adc1a0caba5ca0bcc0",
 			20
 		],
 		"keys.gd": [
@@ -741,7 +749,7 @@
 			19
 		],
 		"main.gd": [
-			"6c7455e97dad7def5afe569202f0519cd51270f791ef52456212259df78b71b0",
+			"da528b4e1ed15bb39fa5b9ee24dbde40ac4cc01bcecaab67776edc0e293ee223",
 			180484
 		],
 		"main.gd.uid": [
@@ -1582,6 +1590,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# A new look for the campaign map\nRivers with banks and a current, wide gravelled main roads, bigger stone and wooden bridges, a new wagon, poplars along the main roads near towns, trees on the river banks, and no more houses standing in a river.\n\n# Names on paper\nTowns and armies on the map are named on cream paper ribbons instead of black boxes: your own armies in blue, enemies in red. Names keep off the top bar, the buttons and the little map.\n\n# Pictures in the top bar\nMoney, men and bread each have a small picture in three steps, so one look says how you stand.",
-	"version": "0.082"
+	"notes": "# Enemy generals fight to a plan\nIn battles large enough to have corps, the enemy commander now weighs the ground, the numbers and his own character and picks a plan: a grand battery that shoots a hole before the line goes in; pin and flank; a refused flank; a bait that falls back to draw you on; waiting behind a ridge; a mass of cavalry; an assault in columns; holding until help arrives; or a fighting retreat. A good general drops a plan that fails, a poor one sticks to it. He knows only what his scouts see and gets nothing for free. Computer generals on your own side of a battle do the same.\n\n# Your generals tell you what they see\nWhen your men can see it, a corps general reports signs of what the enemy is up to: batteries drawn up in one row, battalions coming on in columns, a column marching wide round a flank, a line that hangs back on one side, a body that comes forward alone, or an enemy who shows only guns and skirmishers. He says what it looks like, not what it is: a feint looks like an attack.\n\n# Smaller things\nLong reports at the top left are written on two lines instead of being cut off. On the campaign map an army's ribbon no longer lies under the line with your superior's order.",
+	"version": "0.083"
 }
