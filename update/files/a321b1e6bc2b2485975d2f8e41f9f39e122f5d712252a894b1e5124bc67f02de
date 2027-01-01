@@ -1,0 +1,86 @@
+class_name Keys
+extends RefCounted
+# v0.075: keys he can change. Every order in the game is written for its usual key; a changed key is turned back into
+# the usual one before the game reads it (turn()), and shown as the new one wherever a key is printed (show()).
+# Only the key itself changes: Shift and Ctrl stay where they are. Mouse buttons, W A S D Q E, the numbers and the F keys are fixed.
+
+const DEF := {
+	"battle": [[KEY_F, "Melee on and off (with Shift: fire at will)"], [KEY_R, "Run"], [KEY_H, "Halt"], [KEY_G, "Officers may decide"], [KEY_L, "Take command of a corps, give it back"],
+		[KEY_T, "Two lines, the usual formation"], [KEY_V, "Relieve tired men"], [KEY_U, "Cartridges"], [KEY_X, "No bayonet charge"], [KEY_C, "Yourself"], [KEY_I, "Inspire"], [KEY_Y, "Rally"],
+		[KEY_B, "The whole brigade"], [KEY_N, "The plan"], [KEY_P, "Pause"]],
+	"map": [[KEY_N, "Reports"], [KEY_R, "Army"], [KEY_I, "Supplies"], [KEY_M, "World"], [KEY_T, "Recruit"], [KEY_B, "Planner"], [KEY_U, "Diplomacy"], [KEY_O, "Officers"], [KEY_K, "Career"], [KEY_H, "Camp"],
+		[KEY_J, "Court and family"], [KEY_P, "Council of war"], [KEY_Y, "Fleets"], [KEY_G, "Gazette"], [KEY_V, "Send a brigade ahead"], [KEY_X, "Spies"], [KEY_L, "The road home"], [KEY_F, "Pace of the march"], [KEY_C, "Find your army"], [KEY_Z, "Search"]]}
+const FIXED := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E, KEY_ESCAPE, KEY_SPACE, KEY_ENTER, KEY_TAB, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]
+const TITLE := {"battle": "In battle", "map": "On the campaign map"}
+
+static var now := {"battle": {}, "map": {}} # usual key -> the key he chose, only where they differ
+static var asking := []                     # [context, usual key] while he is choosing
+
+static func load_from(c: ConfigFile) -> void:
+	now = {"battle": {}, "map": {}}
+	for ctx in DEF:
+		var saved: Dictionary = c.get_value("keys", ctx, {})
+		for q in DEF[ctx]:
+			var k := int(saved.get(str(q[0]), q[0]))
+			if k != q[0] and usable(k): now[ctx][q[0]] = k
+		mend(ctx)
+
+static func save_to(c: ConfigFile) -> void:
+	for ctx in DEF:
+		var out := {}
+		for d in now[ctx]: out[str(d)] = now[ctx][d]
+		c.set_value("keys", ctx, out)
+
+static func usable(k: int) -> bool: return k > 0 and not k in FIXED and not (k >= KEY_0 and k <= KEY_9) and not (k >= KEY_F1 and k <= KEY_F12)
+
+static func key_of(ctx: String, usual: int) -> int: return now[ctx].get(usual, usual)
+
+static func mend(ctx: String) -> void: # never two orders on one key
+	var seen := {}
+	for q in DEF[ctx]:
+		var k := key_of(ctx, q[0])
+		if seen.has(k): now[ctx].erase(q[0])
+		if seen.has(key_of(ctx, q[0])): now[ctx][q[0]] = free_key(ctx)
+		seen[key_of(ctx, q[0])] = true
+
+static func free_key(ctx: String) -> int:
+	var used: Array = DEF[ctx].map(func(q): return key_of(ctx, q[0]))
+	for k in range(KEY_A, KEY_Z + 1): if usable(k) and not k in used: return k
+	return KEY_NONE
+
+static func put(ctx: String, usual: int, k: int) -> String: # he chose a key. Whoever had it takes the one that became free
+	if not usable(k): return "%s cannot be used: it is one of the fixed keys." % OS.get_keycode_string(k)
+	var was := key_of(ctx, usual)
+	if k == was: return ""
+	var said := ""
+	for q in DEF[ctx]:
+		if q[0] != usual and key_of(ctx, q[0]) == k:
+			now[ctx][q[0]] = was
+			if now[ctx][q[0]] == q[0]: now[ctx].erase(q[0])
+			said = "%s now has %s." % [q[1], OS.get_keycode_string(was)]
+	now[ctx][usual] = k
+	if k == usual: now[ctx].erase(usual)
+	return said
+
+static func reset(ctx: String) -> void: now[ctx] = {}
+
+static func turn(ctx: String, e: InputEventKey) -> void: # the key he pressed becomes the key the game was written for
+	if not now.has(ctx) or now[ctx].is_empty(): return
+	var k := e.physical_keycode
+	for q in DEF[ctx]:
+		if key_of(ctx, q[0]) == k:
+			e.physical_keycode = q[0]
+			e.keycode = q[0]
+			return
+	if now[ctx].has(k): # its usual order has moved away and nothing took its place
+		e.physical_keycode = KEY_NONE
+		e.keycode = KEY_NONE
+
+static func show(ctx: String, text: String) -> String: # "Shift F", "F", "⇧F": with the key he chose
+	if not now.has(ctx) or now[ctx].is_empty() or text == "": return text
+	var last := text.right(1)
+	var head := text.left(-1)
+	if head != "" and not (head.ends_with(" ") or head.ends_with("⇧")): return text # F5, Tab, Space
+	var k := OS.find_keycode_from_string(last)
+	if not now[ctx].has(k): return text
+	return head + OS.get_keycode_string(now[ctx][k])

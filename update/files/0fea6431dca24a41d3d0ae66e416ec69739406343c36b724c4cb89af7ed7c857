@@ -1,0 +1,787 @@
+class_name Paper
+# The look of all windows since v0.061: blue cloth with a gold edge, cream paper for letters, signs and buttons, red wax for what matters.
+# Officers' silhouettes and the plan of the battle line are drawn here too.
+
+const TITLE := Color(0.914, 0.784, 0.455)       # names and headings
+const GOLD := Color(0.663, 0.502, 0.227)        # edges
+const LIGHT := Color(0.953, 0.906, 0.784)
+const GLASS := Color(0.068, 0.098, 0.192, 0.95) # blue cloth
+const DARK := Color(0.030, 0.045, 0.100, 0.85)  # buttons
+const PICK := Color(0.44, 0.13, 0.11, 0.96)     # what is chosen
+const INK := Color(0.95, 0.92, 0.84)
+const FADED := Color(0.70, 0.67, 0.60)
+const RED := Color(0.93, 0.45, 0.36)
+const GREEN := Color(0.60, 0.84, 0.50)
+const BLUE := Color(0.36, 0.54, 0.82)
+const SHEET := Color(0.925, 0.867, 0.722)      # cream paper
+const SEPIA := Color(0.20, 0.14, 0.06)         # ink on paper
+const PENCIL := Color(0.46, 0.38, 0.24)        # faint ink on paper
+const WAX := Color(0.60, 0.13, 0.10)
+const AMBER := Color(0.93, 0.69, 0.30)
+
+static var theme_: Theme
+static var serif_: Font
+static var spaced_: Font
+
+static func serif() -> Font:
+	if serif_ == null:
+		var f := SystemFont.new()
+		f.font_names = PackedStringArray(["Georgia", "Constantia", "Palatino Linotype", "Book Antiqua", "DejaVu Serif", "Liberation Serif", "serif"])
+		f.allow_system_fallback = true
+		serif_ = f
+	return serif_
+
+static func spaced() -> Font: # for headings
+	if spaced_ == null:
+		var f := FontVariation.new()
+		f.base_font = serif()
+		f.spacing_glyph = 2
+		spaced_ = f
+	return spaced_
+
+static func box(c: Color, edge := Color.TRANSPARENT, w := 0, mx := 14, my := 7) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.border_color = edge
+	s.set_border_width_all(w)
+	s.set_corner_radius_all(3)
+	s.content_margin_left = mx
+	s.content_margin_right = mx
+	s.content_margin_top = my
+	s.content_margin_bottom = my
+	return s
+
+static func theme() -> Theme:
+	if theme_ != null: return theme_
+	var t := Theme.new()
+	t.default_font = serif()
+	t.default_font_size = 17
+	t.set_color("font_color", "Label", INK)
+	for k in ["Button", "OptionButton"]:
+		t.set_stylebox("normal", k, box(DARK, Color(GOLD, 0.6), 1))
+		t.set_stylebox("hover", k, box(PICK, TITLE, 1))
+		t.set_stylebox("pressed", k, box(PICK.darkened(0.25), TITLE, 1))
+		t.set_stylebox("disabled", k, box(Color(0.10, 0.10, 0.10, 0.5), Color(GOLD, 0.2), 1))
+		t.set_stylebox("focus", k, StyleBoxEmpty.new())
+		t.set_color("font_color", k, INK)
+		t.set_color("font_hover_color", k, Color.WHITE)
+		t.set_color("font_pressed_color", k, Color.WHITE)
+		t.set_color("font_disabled_color", k, Color(FADED, 0.5))
+		t.set_font_size("font_size", k, 16)
+	t.set_stylebox("panel", "PopupMenu", box(GLASS, GOLD, 1, 10, 8))
+	t.set_stylebox("hover", "PopupMenu", box(PICK, TITLE, 0, 6, 4))
+	t.set_color("font_color", "PopupMenu", INK)
+	t.set_stylebox("panel", "TooltipPanel", box(Color(0.03, 0.03, 0.035, 0.96), GOLD, 1, 12, 8))
+	t.set_color("font_color", "TooltipLabel", INK)
+	t.set_font_size("font_size", "TooltipLabel", 16)
+	var l := StyleBoxLine.new()
+	l.color = Color(GOLD, 0.6)
+	t.set_stylebox("separator", "HSeparator", l)
+	t.set_constant("separation", "HSeparator", 6)
+	for k in ["scroll", "scroll_focus"]: t.set_stylebox(k, "VScrollBar", box(Color(0, 0, 0, 0.35), Color.TRANSPARENT, 0, 4, 0))
+	for k in ["grabber", "grabber_highlight", "grabber_pressed"]: t.set_stylebox(k, "VScrollBar", box(Color(GOLD, 0.8), Color.TRANSPARENT, 0, 4, 0))
+	t.set_stylebox("slider", "HSlider", box(Color(0.30, 0.27, 0.22), Color.TRANSPARENT, 0, 0, 3))
+	for k in ["grabber_area", "grabber_area_highlight"]: t.set_stylebox(k, "HSlider", box(Color(0.30, 0.27, 0.22), Color.TRANSPARENT, 0, 0, 3))
+	theme_ = t
+	return t
+
+static func sheet(w: float, margin := 24) -> Array: # [the frame, the column to put things in]
+	var outer := PanelContainer.new()
+	var a := box(GLASS, GOLD, 2, margin, margin - 4)
+	a.shadow_color = Color(0, 0, 0, 0.35)
+	a.shadow_size = 10
+	outer.add_theme_stylebox_override("panel", a)
+	outer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = w
+	v.add_theme_constant_override("separation", 9)
+	outer.add_child(v)
+	return [outer, v]
+
+static func text(t: String, s := 17, col := INK, left := true) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", s)
+	l.add_theme_color_override("font_color", col)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if left else HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+static func portrait_of(t: Texture2D) -> Rect2: # the head and chest of a card, for a round picture
+	var s := t.get_size()
+	if s.y < s.x * 1.2: return Rect2((s.x - minf(s.x, s.y)) * 0.5, 0, minf(s.x, s.y), minf(s.x, s.y))
+	return Rect2(s.x * 0.14, s.y * 0.04, s.x * 0.86, s.x * 0.86)
+
+static func title(t: String, s := 32, col := TITLE) -> Label:
+	var l := text(t, s, col, false)
+	l.add_theme_font_override("font", spaced())
+	return l
+
+static func head(t: String) -> Label:
+	var l := text(t, 20, TITLE)
+	l.add_theme_font_override("font", spaced())
+	return l
+
+static func button(t: String, f: Callable, off := false, why := "") -> Button:
+	var b := Button.new()
+	b.text = t
+	b.focus_mode = Control.FOCUS_NONE
+	b.disabled = off
+	b.tooltip_text = why
+	b.pressed.connect(f)
+	return b
+
+static func item(t: String, note: String, f: Callable, on := false, why := "") -> Button: # a line in the list of a place
+	var b := button(t, f, false, why)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size.y = 50
+	b.add_theme_font_size_override("font_size", 21)
+	for k in ["normal", "hover", "pressed"]:
+		var s := box(PICK if on else Color(PICK, 0.55) if k != "normal" else Color.TRANSPARENT, TITLE, 0, 18, 7)
+		s.border_width_left = 4 if on or k != "normal" else 0
+		b.add_theme_stylebox_override(k, s)
+	var l := text(note, 16, Color(1, 0.9, 0.7) if on else FADED)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	l.offset_right = -14
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	b.add_child(l)
+	return b
+
+static func row(v: Control, cells: Array, widths: Array, size := 16, col := INK) -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 12)
+	v.add_child(r)
+	for i in cells.size():
+		var c = cells[i]
+		if c is String:
+			c = text(c, size, col)
+			c.autowrap_mode = TextServer.AUTOWRAP_OFF
+			c.clip_text = true
+			c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		c.custom_minimum_size.x = widths[i]
+		r.add_child(c)
+	return r
+
+static func bar(k: float, col := BLUE, h := 9.0) -> Gauge:
+	var g := Gauge.new()
+	g.k = clampf(k, 0.0, 1.0)
+	g.col = col
+	g.custom_minimum_size = Vector2(60, h)
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return g
+
+class Gauge extends Control:
+	var k := 0.5
+	var col := BLUE
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.30, 0.27, 0.22))
+		draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * k, size.y)), col)
+
+class Scales extends Control: # our strength against theirs
+	var ours := 1.0
+	var theirs := 1.0
+	func _init() -> void: custom_minimum_size = Vector2(300, 18)
+	func _draw() -> void:
+		var x := size.x * ours / maxf(1.0, ours + theirs)
+		draw_rect(Rect2(0, 0, x, size.y), BLUE)
+		draw_rect(Rect2(x, 0, size.x - x, size.y), RED)
+		draw_rect(Rect2(Vector2.ZERO, size), GOLD, false, 2.0)
+		draw_line(Vector2(size.x * 0.5, -3), Vector2(size.x * 0.5, size.y + 3), GOLD, 2.0)
+
+class Pips extends Control: # experience, or an officer's worth
+	var n := 1
+	var of := 3
+	func _draw() -> void:
+		for i in of:
+			var c := Vector2(8 + i * 17, size.y * 0.5)
+			var pts := PackedVector2Array()
+			for q in 10: pts.append(c + Vector2.from_angle(-PI / 2 + q * PI / 5) * (7.0 if q % 2 == 0 else 3.0))
+			if i < n: draw_colored_polygon(pts, TITLE)
+			pts.append(pts[0])
+			draw_polyline(pts, FADED, 1.0, true)
+
+static func pips(n: int, of := 3) -> Pips:
+	var p := Pips.new()
+	p.n = n
+	p.of = of
+	p.custom_minimum_size = Vector2(17 * of + 2, 18)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return p
+
+class Cameo extends Control: # the cut-paper profile people had made in 1805
+	var who := ""
+	var at := false
+	var lady := false
+	func _init(n := "", austrian := false, s := 48.0, lady_ := false) -> void:
+		who = n
+		lady = lady_
+		at = austrian
+		custom_minimum_size = Vector2(s, s * 1.2)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	func _draw() -> void:
+		var c := size * 0.5
+		var rr := Vector2(custom_minimum_size.x, custom_minimum_size.y) * 0.5
+		var oval := func(k: float) -> PackedVector2Array:
+			var p := PackedVector2Array()
+			for i in 40: p.append(c + Vector2(cos(i * TAU / 40) * rr.x, sin(i * TAU / 40) * rr.y) * k)
+			return p
+		draw_colored_polygon(oval.call(1.0), GOLD)
+		draw_colored_polygon(oval.call(0.91), Color(0.95, 0.92, 0.83))
+		if who == "":
+			draw_string(Paper.serif(), c + Vector2(-rr.x, rr.y * 0.28), "?", HORIZONTAL_ALIGNMENT_CENTER, rr.x * 2, int(rr.x * 0.9), FADED)
+			return
+		var r := RandomNumberGenerator.new()
+		r.seed = who.hash()
+		var s := rr.x / 24.0
+		var nose := r.randf_range(-1.0, 1.6)
+		var chin := r.randf_range(-0.8, 1.0)
+		var black := Color(0.10, 0.09, 0.09)
+		var put := func(l: Array) -> void:
+			var p := PackedVector2Array()
+			for q in l: p.append(c + Vector2(q[0], q[1]) * s)
+			draw_colored_polygon(p, black)
+		if lady: # the hair up, with curls at the temple, a long neck and a ribbon
+			put.call([[-6, -9], [4, -9], [6, -6], [6, -3], [9 + nose * 0.5, 1], [6.6, 2], [7.2, 3.6], [6.4, 4.8], [6.8, 5.8], [5.4 + chin * 0.5, 8.4], [1.5, 9], [0.5, 16], [5, 18], [11, 21], [6, 24.5], [-2, 25.5], [-10, 23.5], [-12, 20], [-6, 17], [-5, 8], [-8, 2]])
+			put.call([[-9, 3], [-12, -3], [-11, -10], [-6, -15], [1, -16], [6, -12.5], [7, -7.5], [3, -7], [4, -2], [1, 0], [0, -4], [-3, 0]])
+			draw_circle(c + Vector2(-9, -15) * s, 5.0 * s, black)
+			put.call([[-13, -10], [-19, -4], [-16, -3], [-12, -7]])
+			return
+		# head and neck, looking right; then shoulders with an epaulette, then the hat
+		put.call([[-7, -10], [5, -10], [6.5, -6], [6.2, -4], [10 + nose, 0.5], [7, 1.6], [8, 3.2], [7, 4.4], [7.6, 5.6], [6.6 + chin, 9], [2, 10], [1.5, 15], [-7, 15], [-7.5, 6], [-9, 0]])
+		put.call([[-8, 12], [3, 12], [5, 14], [11, 17], [13, 20], [8, 23.5], [0, 25.5], [-8, 24], [-14, 20], [-12, 16.5]])
+		if at: put.call([[-8, -7], [7, -7], [11, -5.5], [8, -9], [6.5, -17], [-7, -18]]) # a tall cap with a peak
+		elif r.randf() < 0.5: put.call([[-15, -7], [-10, -13], [-3, -19], [3, -18.5], [9, -11], [15, -6], [6, -8.5], [-6, -8.5]]) # the hat worn across
+		else: put.call([[-9, -8], [8, -8], [15, -6.5], [9, -11], [3, -17.5], [-5, -17], [-14, -12], [-17, -8]])
+
+class Plan extends Control: # the line of battle as it will stand
+	var spots := []                 # from Battle.draw_up
+	var marked := {}
+	func _init() -> void: custom_minimum_size = Vector2(430, 206)
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.20, 0.22, 0.15, 0.85))
+		for i in 7: draw_line(Vector2(0, size.y * (0.1 + i * 0.13)), Vector2(size.x, size.y * (0.14 + i * 0.13)), Color(0.6, 0.62, 0.46, 0.10), 1.0)
+		draw_rect(Rect2(Vector2.ZERO, size), GOLD, false, 2.0)
+		var f: Font = Paper.serif()
+		draw_string(f, Vector2(0, 17), "the enemy is this way", HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, INK)
+		if spots.is_empty(): return
+		var lo := 1e9
+		var hi := -1e9
+		for q in spots:
+			lo = minf(lo, q.x - q.w * 0.5)
+			hi = maxf(hi, q.x + q.w * 0.5)
+		var s := minf(1.0, (size.x - 24.0) / maxf(1.0, hi - lo))
+		for q in spots:
+			var d: Dictionary = Data.T[q.u.k]
+			var c := Vector2(size.x * 0.5 - (q.x - (lo + hi) * 0.5) * s, 36.0 + {"light": 0, "gun": 1, "front": 2, "back": 3, "cav": 4}[q.role] * 23.0 + (46.0 if q.z > 1.5 else 0.0)) # our left is on the left
+			var b := Rect2(c - Vector2(maxf(5.0, q.w * s) * 0.5, 6), Vector2(maxf(5.0, q.w * s), 12))
+			var col: Color = Color(0.30, 0.24, 0.16) if d.k == "art" else Color(0.45, 0.30, 0.13) if d.k == "cav" else BLUE
+			draw_rect(b, col)
+			if d.k == "cav": draw_line(Vector2(b.position.x, b.end.y), Vector2(b.end.x, b.position.y), LIGHT, 1.2, true)
+			elif d.k == "art": draw_circle(c, 2.6, LIGHT)
+			if is_same(q.u, marked): draw_rect(b.grow(3), RED, false, 2.5)
+			if b.size.x > 26 and d.k == "inf": draw_string(f, b.position + Vector2(0, 11), str(q.u.b + 1), HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 12, LIGHT)
+
+class Card extends PanelContainer: # one regiment. It can be dragged to another brigade or another place in the line
+	var u := {}
+	var brigade := -1
+	var moved: Callable             # moved(unit, brigade, before)
+	var chosen: Callable
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT and chosen.is_valid() and not u.is_empty(): chosen.call(u)
+	func _get_drag_data(_p: Vector2):
+		if u.is_empty(): return null
+		var l: Label = Paper.text(u.n, 16, LIGHT)
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		var b := PanelContainer.new()
+		b.add_theme_stylebox_override("panel", Paper.box(PICK, GOLD, 1))
+		b.add_child(l)
+		set_drag_preview(b)
+		return {"regiment": u}
+	func _can_drop_data(_p: Vector2, data) -> bool:
+		return data is Dictionary and data.has("regiment") and not is_same(data.regiment, u)
+	func _drop_data(_p: Vector2, data) -> void: moved.call(data.regiment, brigade, u)
+
+class Tick extends Button: # stop, go, fast, faster
+	var kind := 0
+	var on := false
+	func _init(k: int, why: String) -> void:
+		kind = k
+		tooltip_text = why
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = Vector2(44, 40)
+		for s in ["normal", "hover", "pressed", "focus"]: add_theme_stylebox_override(s, StyleBoxEmpty.new())
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func _draw() -> void: # on the paper strip beside the date
+		if on or is_hovered(): draw_rect(Rect2(Vector2.ZERO, size), WAX.darkened(0.1) if on else Color(1, 1, 1, 0.5))
+		draw_line(Vector2.ZERO, Vector2(0, size.y), Color(0.60, 0.46, 0.24, 0.8), 1.0)
+		var col := LIGHT if on else SEPIA
+		var c := size * 0.5
+		if kind == 0:
+			for x in [-5.0, 1.5]: draw_rect(Rect2(c.x + x, c.y - 6, 3.5, 12), col)
+			return
+		var w := 9.0 if kind == 1 else 7.5
+		for q in kind:
+			var x := c.x + (q - kind * 0.5) * w
+			draw_colored_polygon(PackedVector2Array([Vector2(x, c.y - 6), Vector2(x + w, c.y), Vector2(x, c.y + 6)]), col)
+
+class Medal extends Button: # a round portrait with a word beside it, at the right edge of the screen
+	var pic: Texture2D
+	var line := ""
+	var note := ""
+	var bad := false
+	func _init(p: Texture2D, l: String, n: String, f: Callable) -> void:
+		pic = p
+		line = l
+		note = n
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = Vector2(330, 64)
+		for s in ["normal", "hover", "pressed", "focus"]: add_theme_stylebox_override(s, StyleBoxEmpty.new())
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		pressed.connect(f)
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func _draw() -> void:
+		var c := Vector2(size.x - 32, size.y * 0.5)
+		draw_circle(c, 29.0, Color(0.05, 0.04, 0.03))
+		if pic:
+			var s := pic.get_size()
+			var side := minf(s.x, s.y)
+			var pts := PackedVector2Array()
+			var uv := PackedVector2Array()
+			for q in 40:
+				var d := Vector2.from_angle(q * TAU / 40.0)
+				pts.append(c + d * 26.0)
+				var h := Paper.portrait_of(pic) if pic is AtlasTexture else Rect2((s.x - side) * 0.5, 0, side, side)
+				uv.append((h.get_center() + d * h.size.x * 0.5) / s)
+			if pic is AtlasTexture: # a piece of a larger sheet
+				var a: AtlasTexture = pic
+				for q in 40: uv[q] = (a.region.position + uv[q] * a.region.size) / a.atlas.get_size()
+				draw_colored_polygon(pts, Color.WHITE, uv, a.atlas)
+			else: draw_colored_polygon(pts, Color.WHITE, uv, pic)
+		draw_arc(c, 27.0, 0, TAU, 48, RED if bad else Color.WHITE if is_hovered() else TITLE, 2.0, true)
+		var f: Font = Paper.serif()
+		var y := c.y + (6.0 if note == "" else -2.0)
+		for q in [[line, y, 17, RED if bad else INK], [note, y + 20.0, 14, LIGHT]]:
+			if q[0] == "": continue
+			draw_string_outline(f, Vector2(0, q[1]), q[0], HORIZONTAL_ALIGNMENT_RIGHT, size.x - 70, q[2], 6, Color(0, 0, 0, 0.85))
+			draw_string(f, Vector2(0, q[1]), q[0], HORIZONTAL_ALIGNMENT_RIGHT, size.x - 70, q[2], q[3])
+
+static func glyph(on: CanvasItem, what: String, c: Vector2, r: float, col: Color) -> void: # small signs, drawn with a pen: for the bar and for what he owns
+	var line := func(l: Array, w := 0.16) -> void:
+		var p := PackedVector2Array()
+		for q in l: p.append(c + Vector2(q[0], q[1]) * r)
+		on.draw_polyline(p, col, maxf(1.2, r * w), true)
+	var fill := func(l: Array) -> void:
+		var p := PackedVector2Array()
+		for q in l: p.append(c + Vector2(q[0], q[1]) * r)
+		on.draw_colored_polygon(p, col)
+	match what:
+		"desk": # a sealed letter
+			line.call([[-1, -0.7], [1, -0.7], [1, 0.7], [-1, 0.7], [-1, -0.7], [0, 0.15], [1, -0.7]])
+			on.draw_circle(c + Vector2(0, 0.2) * r, r * 0.24, col)
+		"who": # a man with a hat worn across
+			on.draw_circle(c + Vector2(0, -0.1) * r, r * 0.36, col)
+			fill.call([[-1, -0.35], [-0.45, -0.75], [0, -1.05], [0.45, -0.75], [1, -0.35], [0.4, -0.45], [-0.4, -0.45]])
+			fill.call([[-0.85, 1], [-0.7, 0.5], [-0.25, 0.32], [0.25, 0.32], [0.7, 0.5], [0.85, 1]])
+		"army": # a colour on its pole
+			line.call([[-0.7, 1.05], [-0.7, -1.05]])
+			fill.call([[-0.6, -0.9], [0.1, -0.75], [0.9, -0.95], [0.9, 0.15], [0.1, 0.3], [-0.6, 0.12]])
+		"staff": # a star of an order
+			var p := PackedVector2Array()
+			for q in 10: p.append(c + Vector2.from_angle(-PI / 2 + q * PI / 5) * r * (1.0 if q % 2 == 0 else 0.44))
+			on.draw_colored_polygon(p, col)
+		"wagons": # a wheel
+			on.draw_arc(c, r * 0.9, 0, TAU, 30, col, r * 0.2, true)
+			for q in 4: on.draw_line(c - Vector2.from_angle(q * PI / 4) * r * 0.9, c + Vector2.from_angle(q * PI / 4) * r * 0.9, col, maxf(1.0, r * 0.12), true)
+			on.draw_circle(c, r * 0.22, col)
+		"empire": # the globe
+			on.draw_arc(c, r * 0.92, 0, TAU, 30, col, r * 0.14, true)
+			line.call([[-0.9, 0], [0.9, 0]], 0.11)
+			for s in [0.45, -0.45]:
+				var p := PackedVector2Array()
+				for q in 13: p.append(c + Vector2(cos(-PI / 2 + q * PI / 12) * s, sin(-PI / 2 + q * PI / 12) * 0.9) * r)
+				on.draw_polyline(p, col, maxf(1.0, r * 0.11), true)
+		"gazette":
+			line.call([[-0.8, -0.95], [0.8, -0.95], [0.8, 0.95], [-0.8, 0.95], [-0.8, -0.95]])
+			line.call([[-0.5, -0.5], [0.5, -0.5]], 0.26)
+			for y in [0.0, 0.3, 0.6]: line.call([[-0.5, y], [0.5, y]], 0.09)
+		"menu": for y in [-0.6, 0.0, 0.6]: line.call([[-0.8, y], [0.8, y]], 0.2)
+		"recruit": # a recruit: a man with his musket
+			on.draw_circle(c + Vector2(-0.15, -0.62) * r, r * 0.3, col)
+			fill.call([[-0.62, 1], [-0.5, -0.15], [-0.15, -0.28], [0.2, -0.15], [0.32, 1]])
+			line.call([[0.62, 1.0], [0.62, -1.05]], 0.14)
+		"planner": # the tree of an order of battle
+			fill.call([[-0.28, -1], [0.28, -1], [0.28, -0.5], [-0.28, -0.5]])
+			line.call([[0, -0.5], [0, -0.1]], 0.13)
+			line.call([[-0.72, 0.35], [-0.72, -0.1], [0.72, -0.1], [0.72, 0.35]], 0.13)
+			line.call([[0, -0.1], [0, 0.35]], 0.13)
+			for x in [-0.72, 0.0, 0.72]: fill.call([[x - 0.24, 0.35], [x + 0.24, 0.35], [x + 0.24, 0.9], [x - 0.24, 0.9]])
+		"diplo": # a treaty with its seal
+			line.call([[-0.75, -1], [0.75, -1], [0.75, 0.6], [-0.75, 0.6], [-0.75, -1]], 0.13)
+			for y in [-0.6, -0.25, 0.1]: line.call([[-0.45, y], [0.45, y]], 0.09)
+			on.draw_circle(c + Vector2(0.45, 0.62) * r, r * 0.34, col)
+		"rest": # a tent
+			fill.call([[-1, 0.8], [0, -0.9], [1, 0.8]])
+			on.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.22, 0.8) * r, c + Vector2(0, 0.05) * r, c + Vector2(0.22, 0.8) * r]), Color(0, 0, 0, 0.6))
+			line.call([[0, -0.9], [0, -1.15]], 0.12)
+		"Francs":
+			on.draw_circle(c, r * 0.9, col)
+			on.draw_arc(c, r * 0.62, 0, TAU, 24, Color(0, 0, 0, 0.55), maxf(1.0, r * 0.12), true)
+		"Men":
+			for x in [-0.5, 0.5]:
+				on.draw_circle(c + Vector2(x, -0.35) * r, r * 0.3, col)
+				fill.call([[x - 0.45, 0.9], [x - 0.35, 0.15], [x + 0.35, 0.15], [x + 0.45, 0.9]])
+		"Out": for q in [[[-0.8, 0], [0.8, 0]], [[0, -0.8], [0, 0.8]]]: line.call(q, 0.42)
+		"Bread":
+			fill.call([[-1, 0.5], [-0.95, -0.1], [-0.55, -0.5], [0, -0.62], [0.55, -0.5], [0.95, -0.1], [1, 0.5]])
+			for x in [-0.45, 0.0, 0.45]: on.draw_line(c + Vector2(x - 0.1, 0.1) * r, c + Vector2(x + 0.12, -0.36) * r, Color(0, 0, 0, 0.6), maxf(1.0, r * 0.13), true)
+		"Spirit": fill.call([[0, -1.05], [0.28, -0.45], [0.7, 0.05], [0.62, 0.65], [0.2, 1], [-0.25, 1], [-0.65, 0.6], [-0.62, 0.05], [-0.3, -0.2], [-0.2, -0.65]])
+		"Prisoners":
+			for x in [-0.66, -0.22, 0.22, 0.66]: line.call([[x, -0.9], [x, 0.9]])
+			for y in [-0.8, 0.8]: line.call([[-0.95, y], [0.95, y]])
+		"Pace": for x in [-0.7, 0.0]: line.call([[x, -0.7], [x + 0.6, 0], [x, 0.7]], 0.24)
+		"War":
+			for s in [-1.0, 1.0]:
+				line.call([[-0.8 * s, -0.85], [0.75 * s, 0.75]], 0.18)
+				line.call([[0.25 * s, 0.8], [0.8 * s, 0.25]], 0.16)
+
+class Sign extends Control: # one of the signs above, as large as it is asked for
+	var what := ""
+	var col := TITLE
+	func _init(w: String, s := 18.0, c := TITLE) -> void:
+		what = w
+		col = c
+		custom_minimum_size = Vector2(s, s)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void: Paper.glyph(self, what, size * 0.5, minf(size.x, size.y) * 0.42, col)
+
+class Tab extends Button: # a window of the bar: its sign, and its name below
+	var what := ""
+	var word := ""
+	var on := false
+	var bell := 0                   # something new waits in there
+	func _init(w: String, t: String, f: Callable, why: String) -> void:
+		what = w
+		word = t
+		tooltip_text = why
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = Vector2(62, 48)
+		for s in ["normal", "hover", "pressed", "focus"]: add_theme_stylebox_override(s, StyleBoxEmpty.new())
+		pressed.connect(f)
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func _draw() -> void:
+		var hot := on or is_hovered()
+		if hot:
+			var a := Color(PICK, 0.95 if on else 0.55)
+			var b := Color(PICK, 0.1)
+			draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)]), PackedColorArray([a, a, b, b]))
+			draw_rect(Rect2(0, 0, size.x, 2), TITLE)
+		Paper.glyph(self, what, Vector2(size.x * 0.5, 18), 10.0, Color(1.0, 0.93, 0.72) if hot else TITLE)
+		draw_string(Paper.serif(), Vector2(0, 43), word, HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, Color.WHITE if hot else LIGHT)
+		if bell > 0:
+			draw_circle(Vector2(size.x * 0.5 + 13, 10), 8.0, Color(0.72, 0.15, 0.10))
+			draw_string(ThemeDB.fallback_font, Vector2(size.x * 0.5 + 5, 14), str(bell), HORIZONTAL_ALIGNMENT_CENTER, 16, 11, Color.WHITE)
+
+class Rule extends Control: # a thin gold line with a lozenge in the middle, below a heading
+	func _init() -> void:
+		custom_minimum_size = Vector2(60, 9)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var c := size * 0.5
+		for s in [-1.0, 1.0]:
+			var a := c + Vector2(10 * s, 0)
+			var z := Vector2(c.x + minf(c.x, 260.0) * s, c.y)
+			draw_polygon(PackedVector2Array([a - Vector2(0, 0.7), z, a + Vector2(0, 0.7)]), PackedColorArray([TITLE, Color(TITLE, 0.0), TITLE]))
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-5, 0), c + Vector2(0, -4), c + Vector2(5, 0), c + Vector2(0, 4)]), TITLE)
+
+# ---------- since v0.061 ----------
+
+static func cream(t: String, f: Callable, off := false, why := "", note := "") -> Button: # a button of paper: the things one does most. note: small, behind it
+	var b := button(t if note == "" else t + "  " + note, f, off, why)
+	for q in [["normal", SHEET], ["hover", SHEET.lightened(0.35)], ["pressed", SHEET.darkened(0.15)], ["disabled", Color(SHEET.darkened(0.45), 0.75)]]:
+		var s := box(q[1], Color(0.54, 0.42, 0.23), 1, 13, 6)
+		s.shadow_color = Color(0, 0, 0, 0.3)
+		s.shadow_size = 2
+		b.add_theme_stylebox_override(q[0], s)
+	for q in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(q, SEPIA)
+	b.add_theme_color_override("font_disabled_color", Color(SEPIA, 0.75))
+	return b
+
+static func quiet(t: String, f: Callable, off := false, why := "") -> Button: # a button written on a letter
+	var b := button(t, f, off, why)
+	for q in [["normal", Color(1, 1, 1, 0.10)], ["hover", Color(1, 1, 1, 0.45)], ["pressed", Color(0.7, 0.55, 0.3, 0.4)], ["disabled", Color.TRANSPARENT]]: b.add_theme_stylebox_override(q[0], box(q[1], Color(0.60, 0.46, 0.24, 0.8), 1, 11, 4))
+	for q in ["font_color", "font_hover_color", "font_pressed_color"]: b.add_theme_color_override(q, SEPIA)
+	b.add_theme_color_override("font_disabled_color", Color(PENCIL, 0.6))
+	b.add_theme_font_size_override("font_size", 15)
+	return b
+
+static func still(c: Control) -> Control: # everything inside lets the mouse through
+	for q in c.find_children("*", "Control", true, false): q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+static func one(l: Label) -> Label: # stays on one line
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return l
+
+class Letter extends PanelContainer: # a sheet of paper, darker towards its edges
+	func _init(margin := 34) -> void:
+		var s: StyleBoxFlat = Paper.box(SHEET, GOLD, 1, margin, margin - 10)
+		s.shadow_color = Color(0, 0, 0, 0.4)
+		s.shadow_size = 12
+		add_theme_stylebox_override("panel", s)
+	func _draw() -> void:
+		var c := Color(0.66, 0.48, 0.24, 0.28)
+		var o := Color(c, 0.0)
+		var w := 34.0
+		var a := size
+		for q in [[Vector2.ZERO, Vector2(a.x, 0), Vector2(a.x, w), Vector2(0, w)], [Vector2(0, a.y), a, Vector2(a.x, a.y - w), Vector2(0, a.y - w)], [Vector2.ZERO, Vector2(0, a.y), Vector2(w, a.y), Vector2(w, 0)], [Vector2(a.x, 0), a, Vector2(a.x - w, a.y), Vector2(a.x - w, 0)]]:
+			draw_polygon(PackedVector2Array(q), PackedColorArray([c, c, o, o]))
+
+class Round extends Control: # a portrait in a gold ring
+	var pic: Texture2D
+	var ring := TITLE
+	func _init(t: Texture2D, s := 58.0) -> void:
+		pic = t
+		custom_minimum_size = Vector2(s, s)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		mouse_filter = Control.MOUSE_FILTER_PASS
+	func _draw() -> void: Paper.disc(self, pic, size * 0.5, custom_minimum_size.x * 0.5 - 1.0, ring)
+
+static func disc(on: CanvasItem, pic: Texture2D, c: Vector2, r: float, ring: Color) -> void:
+	on.draw_circle(c, r, Color(0.16, 0.11, 0.03))
+	if pic:
+		var s := pic.get_size()
+		var h := portrait_of(pic) if pic is AtlasTexture else Rect2((s.x - minf(s.x, s.y)) * 0.5, 0, minf(s.x, s.y), minf(s.x, s.y))
+		var pts := PackedVector2Array()
+		var uv := PackedVector2Array()
+		for q in 48:
+			var d := Vector2.from_angle(q * TAU / 48.0)
+			pts.append(c + d * (r - 3.0))
+			uv.append((h.get_center() + d * h.size.x * 0.5) / s)
+		if pic is AtlasTexture:
+			var a: AtlasTexture = pic
+			for q in 48: uv[q] = (a.region.position + uv[q] * a.region.size) / a.atlas.get_size()
+			on.draw_colored_polygon(pts, Color.WHITE, uv, a.atlas)
+		else: on.draw_colored_polygon(pts, Color.WHITE, uv, pic)
+	else:
+		on.draw_circle(c, r - 3.0, Color(0.13, 0.18, 0.33))
+		glyph(on, "who", c, r * 0.5, TITLE)
+	on.draw_arc(c, r - 2.0, 0, TAU, 56, ring, 2.5, true)
+
+class Seal extends Button: # red wax: the answer he most likely wants to give
+	var words := []
+	var big := 74.0
+	func _init(t: String, f: Callable, off := false, why := "", s := 74.0) -> void:
+		words = Array(t.split("\n"))
+		tooltip_text = why
+		disabled = off
+		big = s
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = Vector2(s, s)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		for q in ["normal", "hover", "pressed", "focus", "disabled"]: add_theme_stylebox_override(q, StyleBoxEmpty.new())
+		pressed.connect(f)
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func _draw() -> void:
+		var c := size * 0.5
+		var col := Color(0.40, 0.33, 0.30) if disabled else WAX.lightened(0.14) if is_hovered() else WAX
+		var blob := func(r: float, at: Vector2, k: Color) -> void:
+			var p := PackedVector2Array()
+			for q in 40:
+				var a := q * TAU / 40.0
+				p.append(at + Vector2.from_angle(a) * (r + sin(a * 3.0 + 1.0) * r * 0.025 + sin(a * 5.0) * r * 0.02))
+			draw_colored_polygon(p, k)
+		blob.call(big * 0.49, c + Vector2(1, 3), Color(0, 0, 0, 0.35))
+		blob.call(big * 0.49, c, col.darkened(0.30))
+		blob.call(big * 0.47, c - Vector2(1, 1.5), col.lightened(0.10))
+		blob.call(big * 0.42, c, col.darkened(0.16))
+		blob.call(big * 0.40, c + Vector2(0.5, 1), col)
+		var f: Font = Paper.serif()
+		var s := 15
+		for w in words: while s > 11 and f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x > big * 0.80: s -= 1
+		for i in words.size(): draw_string(f, Vector2(0, c.y + s * 0.36 + (i - (words.size() - 1) * 0.5) * (s + 3)), words[i], HORIZONTAL_ALIGNMENT_CENTER, size.x, s, Color(1.0, 0.90, 0.79, 0.6 if disabled else 1.0))
+
+class Post extends Button: # a paper sign on a pole, standing on something in the world
+	var word := ""
+	var note := ""
+	var on := false
+	var hot := false                 # something new is there
+	var pole := 26.0                 # downwards; upwards if negative
+	func _init(t: String, n: String, f: Callable, s := 17) -> void:
+		word = t
+		note = n
+		focus_mode = Control.FOCUS_NONE
+		var font_: Font = Paper.serif()
+		custom_minimum_size = Vector2(maxf(font_.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x, font_.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 26.0, 30.0 if n == "" else 48.0)
+		size = custom_minimum_size
+		for q in ["normal", "hover", "pressed", "focus", "disabled"]: add_theme_stylebox_override(q, StyleBoxEmpty.new())
+		if f.is_valid(): pressed.connect(f)
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func stand(p: Vector2) -> void: # the foot of the pole
+		position = (p - Vector2(size.x * 0.5, size.y + pole if pole > 0.0 else pole)).round()
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		var x := size.x * 0.5
+		draw_line(Vector2(x + 1, size.y if pole > 0 else pole), Vector2(x + 1, size.y + pole if pole > 0 else 0.0), Color(0, 0, 0, 0.5), 3.0)
+		draw_line(Vector2(x, size.y if pole > 0 else pole), Vector2(x, size.y + pole if pole > 0 else 0.0), SHEET, 2.0)
+		draw_rect(Rect2(r.position + Vector2(2, 3), r.size), Color(0, 0, 0, 0.35))
+		var a := WAX.lightened(0.05) if on else SHEET.lightened(0.4 if is_hovered() else 0.12)
+		var b := WAX.darkened(0.35) if on else SHEET.darkened(0.0 if is_hovered() else 0.08)
+		draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, 0), r.end, Vector2(0, r.end.y)]), PackedColorArray([a, a, b, b]))
+		draw_rect(r, TITLE if on or hot else Color(0.54, 0.42, 0.23), false, 2.0 if hot or on else 1.0)
+		var f: Font = Paper.serif()
+		draw_string(f, Vector2(0, 21), word, HORIZONTAL_ALIGNMENT_CENTER, size.x, 17, LIGHT if on else SEPIA)
+		if note != "": draw_string(f, Vector2(0, 39), note, HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, Color(0.94, 0.81, 0.63) if on else PENCIL)
+
+static var knob_skin: Dictionary = SKIN.FR
+
+class Knob extends Button: # one of the round buttons of the campaign
+	var what := ""
+	var word := ""
+	var letter := ""
+	var on := false
+	var bell := 0
+	func _init(w: String, t: String, k: String, f: Callable, why: String) -> void:
+		what = w
+		word = t
+		letter = k
+		tooltip_text = why
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = Vector2(80, 88)
+		for s in ["normal", "hover", "pressed", "focus"]: add_theme_stylebox_override(s, StyleBoxEmpty.new())
+		pressed.connect(f)
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func _draw() -> void:
+		var c := Vector2(size.x * 0.5, 33)
+		var pale_: bool = Paper.light(Paper.knob_skin) # v0.074: in the colours of his nation
+		var base: Color = Color(0.93, 0.88, 0.75) if pale_ else Paper.knob_skin.bar
+		var col := (WAX if pale_ else WAX.darkened(0.1)) if on else base.lightened(0.10) if is_hovered() else base
+		draw_circle(c + Vector2(0, 3), 32.0, Color(0, 0, 0, 0.4))
+		draw_circle(c, 31.0, Color(0.16, 0.11, 0.03))
+		draw_circle(c, 29.0, col)
+		draw_arc(c, 30.0, 0, TAU, 60, TITLE if on or is_hovered() else GOLD, 2.5, true)
+		Paper.glyph(self, what, c, 13.0, Color(0.95, 0.85, 0.58) if on or not pale_ else Color(0.50, 0.08, 0.07))
+		var f: Font = Paper.serif()
+		draw_string_outline(f, Vector2(0, 82), word, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, 6, Color(0, 0, 0, 0.8))
+		draw_string(f, Vector2(0, 82), word, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color.WHITE if on or is_hovered() else INK)
+		draw_rect(Rect2(c.x - 9, c.y + 21, 18, 15), Color(0.05, 0.08, 0.17))
+		draw_rect(Rect2(c.x - 9, c.y + 21, 18, 15), GOLD, false, 1.0)
+		draw_string(ThemeDB.fallback_font, Vector2(c.x - 9, c.y + 33), Keys.show("map", letter), HORIZONTAL_ALIGNMENT_CENTER, 18, 11, TITLE)
+		if bell > 0:
+			draw_circle(c + Vector2(23, -21), 12.0, TITLE)
+			draw_circle(c + Vector2(23, -21), 11.0, Color(0.71, 0.16, 0.12))
+			draw_string(f, c + Vector2(11, -16), str(bell), HORIZONTAL_ALIGNMENT_CENTER, 24, 14, Color.WHITE)
+
+class Chip extends Card: # a regiment as one of NTW's signs. Orange: its ranks are thin
+	var sign_ := ""
+	var full := 1.0
+	var on := false
+	func _init(x: Dictionary, b: int, s: String, f: float, sel: bool) -> void:
+		u = x
+		brigade = b
+		sign_ = s
+		full = f
+		on = sel
+		custom_minimum_size = Vector2(46, 34)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		var thin := full < 0.6
+		var hover: bool = r.has_point(get_local_mouse_position())
+		draw_rect(r, (Color(0.79, 0.54, 0.15) if thin else Color(0.25, 0.41, 0.77)).lightened(0.15 if hover else 0.0))
+		var t := Gilt.part(sign_, "u_sign")
+		if t:
+			var z := minf(24.0 / t.region.size.y, 32.0 / t.region.size.x)
+			draw_texture_rect_region(t.atlas, Rect2(size * 0.5 - Vector2(0, 1) - t.region.size * z * 0.5, t.region.size * z), t.region, Color.WHITE)
+		else: Paper.glyph(self, "Men", size * 0.5, 9.0, Color.WHITE)
+		draw_rect(Rect2(2, size.y - 5, size.x - 4, 3), Color(0, 0, 0, 0.4))
+		draw_rect(Rect2(2, size.y - 5, (size.x - 4) * full, 3), Color(1.0, 0.88, 0.63) if thin else Color(0.56, 0.82, 0.44))
+		draw_rect(r, Color(0.96, 0.90, 0.69) if on else Color(0.04, 0.06, 0.13), false, 3.0 if on else 1.0)
+
+static func sign_key(k: String) -> String: # which sign a kind of regiment has
+	var d: Dictionary = Data.T[k]
+	if d.k == "art": return "mortars" if d.has("lob") else "horse_artillery" if d.has("horse") else "artillery"
+	if d.k == "cav": return "lancers" if d.get("lance", false) else "cavalry" if d.look == "cui" else "missile_cavalry" if d.look == "drag" else "light_cavalry"
+	return "grenades" if d.look == "gren" else "riflemen" if d.get("small", false) else "light_infantry" if d.get("light", false) else "line_infantry"
+
+# ---------- v0.074: every nation its own colours on the big screens ----------
+
+const SKIN := { # bar: the strip at the top. panel: the side panels. title: headings. ink: what is written. stripe: the national colours under the bar
+	"FR": {"bar": Color(0.055, 0.090, 0.200), "panel": Color(0.060, 0.095, 0.205), "title": Color(0.914, 0.784, 0.455), "ink": Color(0.95, 0.92, 0.84), "stripe": [Color(0.10, 0.22, 0.55), Color(0.95, 0.94, 0.90), Color(0.78, 0.13, 0.13)]},
+	"AT": {"bar": Color(0.925, 0.880, 0.760), "panel": Color(0.940, 0.900, 0.790), "title": Color(0.50, 0.07, 0.06), "ink": Color(0.13, 0.10, 0.06), "stripe": [Color(0.07, 0.07, 0.07), Color(0.96, 0.80, 0.13)]},
+	"GB": {"bar": Color(0.330, 0.050, 0.060), "panel": Color(0.300, 0.050, 0.060), "title": Color(0.950, 0.820, 0.480), "ink": Color(0.96, 0.93, 0.86), "stripe": [Color(0.78, 0.10, 0.12), Color(0.95, 0.94, 0.90), Color(0.07, 0.14, 0.42)]},
+	"RU": {"bar": Color(0.055, 0.170, 0.110), "panel": Color(0.060, 0.180, 0.115), "title": Color(0.930, 0.800, 0.460), "ink": Color(0.95, 0.93, 0.85), "stripe": [Color(0.95, 0.94, 0.90), Color(0.10, 0.22, 0.58), Color(0.78, 0.13, 0.13)]},
+	"PR": {"bar": Color(0.075, 0.085, 0.105), "panel": Color(0.085, 0.100, 0.125), "title": Color(0.900, 0.900, 0.880), "ink": Color(0.93, 0.93, 0.90), "stripe": [Color(0.04, 0.04, 0.04), Color(0.95, 0.95, 0.93)]},
+	"ES": {"bar": Color(0.930, 0.880, 0.740), "panel": Color(0.940, 0.895, 0.770), "title": Color(0.62, 0.08, 0.07), "ink": Color(0.14, 0.10, 0.05), "stripe": [Color(0.72, 0.09, 0.10), Color(0.96, 0.78, 0.12), Color(0.72, 0.09, 0.10)]},
+	"TR": {"bar": Color(0.300, 0.045, 0.050), "panel": Color(0.270, 0.045, 0.050), "title": Color(0.940, 0.830, 0.520), "ink": Color(0.96, 0.93, 0.86), "stripe": [Color(0.76, 0.09, 0.10), Color(0.10, 0.36, 0.20)]}}
+
+static func skin(o: String) -> Dictionary: return SKIN.get(o, SKIN.FR)
+
+static func light(s: Dictionary) -> bool: return s.bar.get_luminance() > 0.5 # cream paper instead of dark cloth
+
+static func faint(s: Dictionary) -> Color: return Color(s.ink, 0.86 if light(s) else 0.66) # grey on cream needs more ink than grey on dark cloth
+
+class Stripe extends Control: # the national colours as one thin band
+	var cols := []
+	func _init(s: Dictionary, h := 6.0) -> void:
+		cols = s.stripe
+		custom_minimum_size.y = h
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		draw_rect(Rect2(0, 0, size.x, size.y + 2.0), Color(0, 0, 0, 0.5))
+		for i in cols.size(): draw_rect(Rect2(size.x * i / cols.size(), 0, size.x / cols.size() + 1.0, size.y), cols[i])
+
+class Stars extends Control: # five stars, some of them only outlines
+	var n := 0
+	var col := TITLE
+	func _init(k: int, c := TITLE) -> void:
+		n = k
+		col = c
+		custom_minimum_size = Vector2(106, 18)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		for i in 5:
+			var c := Vector2(10.0 + i * 21.5, size.y * 0.5)
+			var p := PackedVector2Array()
+			for q in 10: p.append(c + Vector2.from_angle(-PI / 2.0 + q * PI / 5.0) * (8.5 if q % 2 == 0 else 3.6))
+			draw_colored_polygon(p, col if i < n else Color(col, 0.22))
+
+static func skin_box(s: Dictionary, mx := 16, my := 12) -> StyleBoxFlat: # a side panel in the colours of the nation
+	var b := box(Color(s.panel, 0.97), Color(GOLD, 0.9) if not light(s) else Color(0.25, 0.18, 0.08), 2, mx, my)
+	b.shadow_color = Color(0, 0, 0, 0.35)
+	b.shadow_size = 8
+	return b
+
+static func plain(t: String, f: Callable, s: Dictionary, on := false, off := false, why := "") -> Button: # a button that fits the skin
+	var b := Button.new()
+	b.text = t
+	b.focus_mode = Control.FOCUS_NONE
+	b.disabled = off
+	b.tooltip_text = why
+	var dark := not light(s)
+	var bg: Color = (TITLE if dark else Color(0.93, 0.76, 0.22)) if on else (Color(0.02, 0.03, 0.07, 0.85) if dark else Color(0.98, 0.95, 0.86))
+	var fg: Color = SEPIA if on or not dark else INK
+	b.add_theme_stylebox_override("normal", box(bg, Color(GOLD, 0.9) if dark else Color(0.25, 0.18, 0.08), 1 if dark else 2, 13, 5))
+	b.add_theme_stylebox_override("hover", box(bg.lightened(0.18) if dark else bg.darkened(0.08), TITLE if dark else Color(0.25, 0.18, 0.08), 1 if dark else 2, 13, 5))
+	b.add_theme_stylebox_override("pressed", box(bg.darkened(0.15), TITLE if dark else Color(0.25, 0.18, 0.08), 1 if dark else 2, 13, 5))
+	b.add_theme_stylebox_override("disabled", box(Color(bg, 0.35), Color(GOLD, 0.3), 1, 13, 5))
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]: b.add_theme_color_override(k, fg)
+	b.add_theme_color_override("font_disabled_color", Color(fg, 0.4))
+	b.add_theme_font_size_override("font_size", 16)
+	if not off: b.pressed.connect(f)
+	return b

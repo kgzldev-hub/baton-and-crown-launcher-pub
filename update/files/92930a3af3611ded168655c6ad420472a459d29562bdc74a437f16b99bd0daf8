@@ -1,0 +1,276 @@
+class_name Gilt
+# The look of the screens, after NTW as our mod shows it: dark leather, gold edges, oval portraits, round buttons.
+# The pictures come from tools/ntw/build.gd -- screen. Without them the game keeps its own plain look
+
+const GOLD := Color(0.74, 0.58, 0.18)
+const TEXT := Color(0.93, 0.92, 0.87)
+const DIM := Color(0.68, 0.71, 0.75)
+const NAVY := Color(0.10, 0.14, 0.21)
+static var store := {}
+
+static func has() -> bool:
+	if not store.has("has"): store.has = OS.get_environment("OLD_LOOK") == "" and FileAccess.file_exists("res://ntw/u_parts.dat") and FileAccess.file_exists("res://ntw/u_cards.dat")
+	return store.has
+
+static func pic(n: String) -> ImageTexture:
+	if not store.has(n):
+		var im := Image.new()
+		im.load_webp_from_buffer(FileAccess.get_file_as_bytes("res://ntw/%s.dat" % n))
+		if n in ["u_cards", "u_flags", "u_men", "u_bust", "u_sign"]: im.generate_mipmaps()
+		store[n] = ImageTexture.create_from_image(im)
+	return store[n]
+
+static func rects(n: String) -> Dictionary:
+	if not store.has(n + "_r"): store[n + "_r"] = JSON.parse_string(FileAccess.get_file_as_string("res://ntw/%s.json" % n))
+	return store[n + "_r"]
+
+static func part(k: String, sheet := "u_parts") -> AtlasTexture: # one picture of a sheet, or null
+	var id := sheet + ":" + k
+	if not store.has(id):
+		var t: AtlasTexture = null
+		if has() and rects(sheet).has(k):
+			var r: Array = rects(sheet)[k]
+			t = AtlasTexture.new()
+			t.atlas = pic(sheet)
+			t.region = Rect2(r[0], r[1], r[2], r[3])
+		store[id] = t
+	return store[id]
+
+const FAMOUS := {"davout": "fr", "soult": "fr", "lannes": "fr", "ney": "fr", "murat": "fr", "bernadotte": "fr", "berthier": "fr", "grouchy": "fr", "moreau": "fr", "reynier": "fr", "kellermann": "fr", "napoleon": "fr", "serurier": "fr", "massena": "fr", "marmont": "fr",
+	"kutuzov": "ru", "bennigsen": "ru", "buxhowden": "ru", "bagration": "ru", "barclay": "ru", "tuchkov": "ru", "blucher": "pr", "zieten": "pr", "ruchel": "pr", "gneisenau": "pr", "schwarzenberg": "at", "alvinczi": "at", "beaulieu": "at", "charles": "at", "mack": "at", "kienmayer": "at", "kollowrat": "at",
+	"wellesley": "gb", "hill": "gb", "nelson": "gb", "moore": "gb", "hope": "gb"}
+const POOL := {"fr": ["fr", 9], "it": ["fr", 9], "na": ["fr", 9], "ba": ["fr", 9], "ch": ["fr", 9], "at": ["at", 5], "bv": ["at", 5], "ru": ["ru", 7], "gb": ["gb", 3], "es": ["es", 3], "pt": ["es", 3]}
+static func bust(n: String, nat: String, small := false) -> AtlasTexture: # the portrait of a general: his own if history left one in the mod, else always the same painting for the same name
+	if not has() or not FileAccess.file_exists("res://ntw/u_bust.dat"): return null
+	var id := "face:%s:%s:%s" % [n, nat, small]
+	if not store.has(id):
+		var k := ""
+		var words := Suite.plain(n).split(" ", false)
+		for f in FAMOUS: if f in words and FAMOUS[f] == nat and (f != "charles" or "archduke" in words): k = f
+		if k == "":
+			var p: Array = POOL.get(nat, ["pr", 4])
+			var h := absi(hash(Suite.plain(n).get_slice(" ", Suite.plain(n).get_slice_count(" ") - 1)))
+			var i := h % (int(p[1]) + 4)
+			k = ("%s_%d" % [p[0], i] if i < int(p[1]) else "any_%d" % (i - int(p[1]))) + ("x" if h / 64 % 2 == 1 else "")
+		store[id] = part(k + ("-s" if small else ""), "u_bust")
+	return store[id]
+
+static func known(n: String, nat: String) -> bool: # has he a portrait of his own?
+	var words := Suite.plain(n).split(" ", false)
+	for f in FAMOUS: if f in words and FAMOUS[f] == nat and (f != "charles" or "archduke" in words): return true
+	return false
+
+static func own_face(n: String, nat: String, im: Image) -> void: # the player as he made himself, cut round like the others
+	if im == null or im.is_empty(): return
+	im = im.duplicate()
+	im.convert(Image.FORMAT_RGBA8)
+	for small in [false, true]:
+		var a := im.duplicate() as Image
+		var big := 56 if small else 160
+		a.resize(big, big, Image.INTERPOLATE_LANCZOS)
+		var r := big * 0.5
+		for y in big: for x in big:
+			var d := Vector2(x + 0.5 - r, y + 0.5 - r).length()
+			var c := a.get_pixel(x, y).lerp(Color(0.925, 0.878, 0.753), clampf(d - (r - big * 0.045 - 1.0) + 0.5, 0.0, 1.0))
+			c.a = clampf(r - d + 0.2, 0.0, 1.0)
+			a.set_pixel(x, y, c)
+		var t := AtlasTexture.new()
+		t.atlas = ImageTexture.create_from_image(a)
+		t.region = Rect2(0, 0, big, big)
+		store["face:%s:%s:%s" % [n, nat, small]] = t
+
+static func card(key: String) -> AtlasTexture: # every battery of a nation has the same gunners
+	if Data.T.has(key) and Data.T[key].k == "art": key = key.left(2) + "_gun"
+	if not store.has("men"): store.men = FileAccess.file_exists("res://ntw/u_men.dat")
+	var t := part(key, "u_men") if store.men else null
+	return t if t else part(key, "u_cards")
+
+const PLAIN_FLAG := ["pa", "bd", "wu", "xx"] # their flags in the mod belong to later years: ours are drawn
+static func colours(nat: String, which: int) -> Texture2D: # the flag a regiment carries. 0 line, 1 elite, 2 horse
+	if not has() or nat in PLAIN_FLAG: return null
+	var id := "cloth%s%d" % [nat, which]
+	if not store.has(id):
+		var t := part("%s%d" % [nat, which], "u_flags")
+		if t == null: store[id] = null
+		else:
+			var im := pic("u_flags").get_image().get_region(Rect2i(t.region))
+			im.generate_mipmaps()
+			store[id] = ImageTexture.create_from_image(im)
+	return store[id]
+
+static func frame(edge := GOLD, w := 3, light := false) -> StyleBoxTexture: # leather with a metal edge
+	var id := "frame%s%d%s" % [edge.to_html(), w, light]
+	if not store.has(id):
+		var lea: Image = pic("u_light" if light else "u_dark").get_image().duplicate()
+		lea.convert(Image.FORMAT_RGBA8)
+		for y in 256:
+			for x in 256:
+				var d := mini(mini(x, y), mini(255 - x, 255 - y))
+				if d == 0 or d == w + 1: lea.set_pixel(x, y, Color(0.05, 0.04, 0.02))
+				elif d <= w:
+					var k := 1.0 - absf(d - (w + 1) * 0.5) / (w + 1) * 1.3
+					lea.set_pixel(x, y, Color(edge.r * (0.55 + 0.6 * k), edge.g * (0.55 + 0.6 * k), edge.b * (0.55 + 0.6 * k)))
+				elif d < w + 9 and not light: lea.set_pixel(x, y, lea.get_pixel(x, y).darkened(0.35 * (1.0 - (d - w) / 9.0)))
+		var s := StyleBoxTexture.new()
+		s.texture = ImageTexture.create_from_image(lea)
+		s.set_texture_margin_all(w + 10)
+		s.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+		s.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+		s.set_content_margin_all(14)
+		store[id] = s
+	return store[id]
+
+static func flat(c: Color, edge := Color.TRANSPARENT, w := 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.border_color = edge
+	s.set_border_width_all(w)
+	s.content_margin_left = 16
+	s.content_margin_right = 16
+	s.content_margin_top = 7
+	s.content_margin_bottom = 7
+	return s
+
+# a round picture button with its name below. dress() again whenever it goes on or off
+const NAMES := {"Give back to general": "To general", "Round shot": "Round", "Two lines": "Two lines", "Detach guns": "Detach", "Keep group": "Group", "Whole army": "Army", "Initiative": "Initiative", "No bayonets": "No bayonets", "Lead them myself": "I lead", "Attack on the left": "Attack left", "Attack on the right": "Attack right"}
+
+static func round_button(b: Button, k: String) -> void: # small and without words: the name appears when the mouse is on it, the key stands under it
+	var short: String = NAMES.get(b.text, b.text) # v0.072: its name stands under it, and its key under that
+	b.set_meta("name", short)
+	var wide := 0.0
+	for part_ in short.split("\n"): wide = maxf(wide, Paper.serif().get_string_size(part_, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x)
+	b.custom_minimum_size = Vector2(maxf(44.0, wide + 7.0), 59)
+	for s in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var e := StyleBoxEmpty.new()
+		e.content_margin_left = 4; e.content_margin_right = 4; e.content_margin_top = 1; e.content_margin_bottom = 27
+		b.add_theme_stylebox_override(s, e)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.expand_icon = true
+	b.clip_text = true
+	b.add_theme_font_size_override("font_size", 1)
+	b.add_theme_constant_override("outline_size", 0)
+	b.add_theme_constant_override("h_separation", 0)
+	for s in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_disabled_color"]: b.add_theme_color_override(s, Color(0, 0, 0, 0))
+	b.draw.connect(func():
+		var c := Vector2(b.size.x * 0.5, 16.5)
+		if b.get_meta("on", false): b.draw_arc(c, 16.0, 0.0, TAU, 40, Color(1.0, 0.85, 0.54), 2.0, true)
+		elif b.is_hovered() and not b.disabled: b.draw_arc(c, 16.0, 0.0, TAU, 40, Color.WHITE, 1.6, true)
+		var f := Paper.serif()
+		var nm: String = NAMES.get(b.text, b.text)
+		var ink := Color(1.0, 0.90, 0.62) if b.get_meta("on", false) else Color(0.55, 0.55, 0.57) if b.disabled else Color(0.93, 0.90, 0.82)
+		b.draw_string(f, Vector2(0, 42.5), nm, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 10, ink)
+		var n := String(b.get_meta("n", ""))
+		if n != "":
+			b.draw_string_outline(f, c + Vector2(4, 17), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.95))
+			b.draw_string(f, c + Vector2(4, 17), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.92, 0.7)))
+	b.set_meta("pic", k)
+	b.mouse_entered.connect(func(): dress(b, b.get_meta("on", false), true))
+	b.mouse_exited.connect(func(): dress(b, b.get_meta("on", false)))
+
+# its key, written under its name so that nobody has to know it by heart
+static func key(b: Button, k: String) -> void:
+	var l := Label.new()
+	l.text = Keys.show("battle", k).replace("Shift ", "⇧")
+	l.name = "key"
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 10)
+	l.add_theme_color_override("font_color", Color(1.0, 0.86, 0.50))
+	var s_ := flat(Color(0.05, 0.07, 0.12, 0.88), Color(0.72, 0.56, 0.26, 0.9), 1)
+	s_.content_margin_left = 4; s_.content_margin_right = 4; s_.content_margin_top = 0; s_.content_margin_bottom = 0
+	l.add_theme_stylebox_override("normal", s_)
+	b.add_child(l)
+	l.anchor_left = 0.5; l.anchor_right = 0.5; l.anchor_top = 1.0; l.anchor_bottom = 1.0
+	l.offset_top = -13; l.offset_bottom = 0
+	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
+
+static func dress(b: Button, on: bool, over := false) -> void:
+	var k: String = b.get_meta("pic")
+	if bool(b.get_meta("on", false)) != on: b.queue_redraw()
+	b.set_meta("on", on)
+	if k == "cartridges":
+		b.icon = pouch()
+		b.self_modulate = Color(1, 1, 1, 0.45) if b.disabled else Color(1.18, 1.18, 1.18) if over else Color.WHITE
+		return
+	var n := k + (".selected" if on else "") + ((".selected_roll" if on else ".unselected_roll") if over else "")
+	if over: n = k + (".selected_roll" if on else ".unselected_roll")
+	if b.disabled: n = k + ".inactive"
+	var from: String = "u_sea" if store.has("u_sea") and part(k) == null else "u_parts"
+	var t := part(n, from)
+	b.icon = t if t else part(k, from)
+	b.self_modulate = Color(1, 1, 1, 0.45) if b.disabled and t == null else Color.WHITE
+
+static func pouch() -> Texture2D: # the mod has no sign for cartridges: three of them on the disc of another button
+	if store.has("pouch"): return store.pouch
+	var from := part("halt")
+	if from == null: return null
+	var im := from.get_image()
+	if im.is_compressed(): im.decompress()
+	im.convert(Image.FORMAT_RGBA8)
+	var c := Vector2(im.get_size()) * 0.5
+	var r := minf(c.x, c.y)
+	for y in im.get_height():
+		for x in im.get_width():
+			var p := (Vector2(x + 0.5, y + 0.5) - c) / r
+			if p.length() > 0.74: continue
+			var col := Color(0.09, 0.22, 0.42).lightened(0.10 * (0.5 - p.y))
+			for i in 3: # paper rolls, twisted at the top, a ball below
+				var q := (p - Vector2((i - 1) * 0.36, 0.04)).rotated(-(i - 1) * 0.12)
+				var w := 0.135 if q.y > -0.30 else 0.05 + 0.11 * clampf((-0.40 - q.y) / 0.14, 0.0, 1.0) if q.y < -0.34 else 0.09
+				if absf(q.x) < w and q.y > -0.52 and q.y < 0.46:
+					col = Color(0.93, 0.89, 0.78).darkened(0.30 * absf(q.x / w + 0.3) + (0.25 if q.y > 0.22 and q.y < 0.27 else 0.0))
+				elif absf(q.x) < w + 0.035 and q.y > -0.55 and q.y < 0.49: col = Color(0.05, 0.09, 0.17)
+			im.set_pixel(x, y, Color(col, im.get_pixel(x, y).a))
+	store.pouch = ImageTexture.create_from_image(im)
+	return store.pouch
+
+# a pane cut from a picture of the sheet, whose edges keep their width
+static func pane(k: String, l: int, t: int, r: int, b: int, pad: int) -> StyleBoxTexture:
+	var id := "pane%s%d" % [k, pad]
+	if not store.has(id):
+		var s := StyleBoxTexture.new()
+		var p := part(k)
+		s.texture = p.atlas
+		s.region_rect = p.region
+		s.texture_margin_left = l
+		s.texture_margin_top = t
+		s.texture_margin_right = r
+		s.texture_margin_bottom = b
+		s.content_margin_left = pad + l
+		s.content_margin_top = pad + t - 6
+		s.content_margin_right = pad + r
+		s.content_margin_bottom = pad + b
+		store[id] = s
+	return store[id]
+
+# a dark button with a shine and a thin gold edge
+static func knob(c: Color, edge := GOLD, mx := 16, my := 8) -> StyleBoxTexture:
+	var id := "knob%s%s%d%d" % [c.to_html(), edge.to_html(), mx, my]
+	if not store.has(id):
+		var im := Image.create_empty(24, 36, false, Image.FORMAT_RGBA8)
+		for y in 36:
+			for x in 24:
+				var d := mini(mini(x, y), mini(23 - x, 35 - y))
+				var k := y / 35.0
+				var col := c.lightened(0.20 * (1.0 - k * 2.0)) if k < 0.5 else c.darkened(0.30 * (k - 0.5) * 2.0)
+				if d == 0: col = Color(0.04, 0.03, 0.02, 0.9)
+				elif d == 1: col = edge.lightened(0.25 * (1.0 - k)).darkened(0.35 * k)
+				elif d == 2: col = col.darkened(0.45)
+				im.set_pixel(x, y, col)
+		var s := StyleBoxTexture.new()
+		s.texture = ImageTexture.create_from_image(im)
+		s.set_texture_margin_all(4)
+		s.content_margin_left = mx
+		s.content_margin_right = mx
+		s.content_margin_top = my
+		s.content_margin_bottom = my
+		store[id] = s
+	return store[id]
+
+const DARK := Color(0.13, 0.15, 0.18)
+static func knobs(b: Control, mx := 16, my := 8) -> void:
+	for q in [["normal", DARK, GOLD], ["hover", Color(0.42, 0.11, 0.11), Color(0.92, 0.76, 0.36)], ["pressed", Color(0.28, 0.07, 0.07), GOLD], ["disabled", Color(0.34, 0.33, 0.30, 0.6), Color(0.45, 0.42, 0.34)]]: b.add_theme_stylebox_override(q[0], knob(q[1], q[2], mx, my))
+	b.add_theme_color_override("font_color", Color(0.95, 0.90, 0.76))
+	b.add_theme_color_override("font_hover_color", Color.WHITE)

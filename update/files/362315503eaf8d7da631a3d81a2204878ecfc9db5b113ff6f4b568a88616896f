@@ -1,0 +1,444 @@
+class_name Handy
+extends RefCounted
+# v0.075: the small helps of the campaign map: the little map in the corner, search, a route with stops and its
+# arrival time, what a right click offers, and the alerts he chose. Only static; the state is in Campaign and in realm.me.
+
+const ALERTS := [["bread", "Bread runs low"], ["pay", "The pay cannot be met"], ["weary", "The men are worn out"], ["order", "Your orders run out"], ["thin", "A regiment is under half its strength"],
+	["siege", "A town of your country is besieged"], ["near", "An enemy army is near"], ["van", "Your detached brigades"], ["dig", "Your men are digging"]]
+
+static func wants(r: Realm, k: String) -> bool: return r.me.get("stand", {}).get("al_" + k, true)
+
+# ---------- the little map ----------
+
+static var chart: ImageTexture
+static var chart_day := -99
+static var wide := true # all Europe, or the country round where he looks
+
+static func paint(c: Campaign) -> void: # who owns what, ten kilometres to a dot
+	var r := c.realm
+	var z := r.zones
+	var w := r.gw
+	var h := r.gh
+	var im := Image.create(w, h, false, Image.FORMAT_RGB8)
+	var zx := float(z.get_width()) / w
+	var zy := float(z.get_height()) / h
+	var sea := Color(0.09, 0.13, 0.20)
+	for y in h:
+		for x in w:
+			if r.kind[y * w + x] == 0:
+				im.set_pixel(x, y, sea)
+				continue
+			var q := z.get_pixel(mini(int((x + 0.5) * zx), z.get_width() - 1), mini(int((y + 0.5) * zy), z.get_height() - 1))
+			var i := q.r8 + q.g8 * 256 - 1
+			var col := Color(0.42, 0.40, 0.34)
+			if i >= 0 and i < r.towns.size():
+				var o: String = r.towns[i].o
+				col = Color(Realm.LAND[o][2]).lerp(Color(0.45, 0.42, 0.36), 0.35)
+				if r.hostile(o, r.me.o): col = col.lerp(Color(0.75, 0.15, 0.10), 0.25)
+			im.set_pixel(x, y, col)
+	chart = ImageTexture.create_from_image(im)
+	chart_day = int(r.day)
+
+class Small extends Control:
+	var c: Campaign
+	var drag := false
+	func _init(c_: Campaign) -> void:
+		c = c_
+		custom_minimum_size = Vector2(292, 214)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		tooltip_text = "Click or drag to look somewhere else. The button in the corner changes between all Europe and the country round you."
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	func box() -> Rect2: return Rect2(6, 6, size.x - 12, size.y - 12)
+	func part() -> Rect2: # the piece of the world it shows, in kilometres
+		var r := c.realm
+		if Handy.wide: return Rect2(0, 0, r.W, r.H)
+		var w := 1100.0
+		var h := w * box().size.y / box().size.x
+		var at := Vector2(clampf(c.look.x - w * 0.5, 0.0, r.W - w), clampf(c.look.y - h * 0.5, 0.0, r.H - h))
+		return Rect2(at, Vector2(w, h))
+	func to_px(p: Vector2) -> Vector2:
+		var v := part()
+		return box().position + (p - v.position) / v.size * box().size
+	func to_world(px: Vector2) -> Vector2:
+		var v := part()
+		return v.position + (px - box().position) / box().size * v.size
+	func corner() -> Rect2: return Rect2(size.x - 64, size.y - 26, 58, 20)
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			if e.pressed and corner().has_point(e.position):
+				Handy.wide = not Handy.wide
+				queue_redraw()
+				accept_event()
+				return
+			drag = e.pressed
+			if e.pressed: go(e.position)
+			accept_event()
+		elif e is InputEventMouseMotion and drag: go(e.position)
+	func go(px: Vector2) -> void:
+		c.follow = false
+		c.framed = {}
+		c.look = to_world(px.clamp(box().position, box().end))
+		queue_redraw()
+	func _draw() -> void:
+		var r := c.realm
+		if r.me.is_empty(): return
+		if Handy.chart == null or absi(int(r.day) - Handy.chart_day) >= 10: Handy.paint(c)
+		var b := box()
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.08, 0.94))
+		var v := part()
+		var tw := Vector2(Handy.chart.get_size())
+		draw_texture_rect_region(Handy.chart, b, Rect2(v.position / Vector2(r.W, r.H) * tw, v.size / Vector2(r.W, r.H) * tw))
+		var inside := func(p: Vector2) -> bool: return b.has_point(p)
+		if not Handy.wide: # towns only when it is near enough to tell them apart
+			for i in r.map.towns.size():
+				if r.map.towns[i].w > 3: continue
+				var p := to_px(r.town_pos(i))
+				if inside.call(p): draw_rect(Rect2(p - Vector2(1.5, 1.5), Vector2(3, 3)), Color(0.08, 0.06, 0.04, 0.9))
+		for p in r.parties:
+			if p.kind != "army" or not r.seen(p): continue
+			var px := to_px(p.p)
+			if not inside.call(px): continue
+			var foe := r.hostile(p.o, r.me.o)
+			draw_circle(px, 3.6, Color(0, 0, 0, 0.8))
+			draw_circle(px, 2.6, Color(0.95, 0.25, 0.18) if foe else Color(0.45, 0.68, 1.0) if r.allied(p.o, r.me.o) else Color(0.8, 0.8, 0.8))
+		var from := to_px(r.me.p) # his way and its stops
+		for to in Handy.whole_way(r):
+			var q := to_px(to)
+			draw_line(from, q, Color(1.0, 0.9, 0.6, 0.9), 1.2)
+			from = q
+		for q in r.me.get("pins", []):
+			if q.what != "town": continue
+			var px := to_px(r.town_pos(q.id))
+			if inside.call(px): draw_arc(px, 4.5, 0, TAU, 12, Color(1, 0.86, 0.5), 1.4)
+		# what he looks at
+		var eye := to_px(c.look)
+		var half := Vector2(c.dist * 1.25, c.dist * 0.8) / v.size * b.size
+		var view := Rect2(eye - half, half * 2.0).intersection(b)
+		if view.size.x > 5.0: draw_rect(view, Color(1, 1, 1, 0.9), false, 1.3)
+		else: draw_arc(eye.clamp(b.position, b.end), 5.0, 0, TAU, 14, Color(1, 1, 1, 0.9), 1.3)
+		var me := to_px(r.me.p).clamp(b.position, b.end)
+		draw_circle(me, 4.6, Color(0, 0, 0, 0.9))
+		draw_circle(me, 3.4, Color(1.0, 0.84, 0.30))
+		draw_rect(b, Color(Paper.GOLD, 0.9), false, 1.5)
+		var k := corner()
+		draw_rect(k, Color(0.04, 0.05, 0.08, 0.85))
+		draw_rect(k, Color(Paper.GOLD, 0.8), false, 1.0)
+		draw_string(Paper.serif(), k.position + Vector2(0, 15), "Near" if Handy.wide else "Europe", HORIZONTAL_ALIGNMENT_CENTER, k.size.x, 13, Paper.TITLE)
+
+# ---------- a route with stops ----------
+
+static func spot(r: Realm, s: Dictionary) -> Vector2: return r.gate(s.t) if s.has("t") else s.p
+
+static func whole_way(r: Realm) -> PackedVector2Array: # the way he is on, and the legs after it
+	var out := PackedVector2Array(r.me.path)
+	for s in r.me.get("stops", []): out.append_array(s.get("way", PackedVector2Array()))
+	return out
+
+static func days(r: Realm, from: Vector2, way: PackedVector2Array) -> float:
+	var ghost: Dictionary = r.me.duplicate()
+	ghost.p = from
+	ghost.path = way
+	return r.eta(ghost)
+
+static func add_stop(r: Realm, town: int, at: Vector2) -> String: # one more place after the last. Returns what to tell him
+	if r.me.get("sail", false): return "Not before you are ashore."
+	if not r.me.has("stops"): r.me.stops = []
+	if r.me.path.is_empty() and r.me.target <= 0 and r.me.stops.is_empty(): # he stands: this is simply where he goes
+		r.order(at, town)
+		return ""
+	if r.me.stops.size() >= 8: return "Eight stops are enough."
+	var last: Vector2 = spot(r, r.me.stops[-1]) if r.me.stops.size() > 0 else (r.me.path[-1] if r.me.path.size() > 0 else r.me.p)
+	var to: Vector2 = r.gate(town) if town >= 0 else at
+	var way: PackedVector2Array = r.path(last, to)
+	if way.is_empty(): return "There is no way there on foot."
+	var s := {"way": way, "d": days(r, last, way)}
+	if town >= 0: s.t = town
+	else: s.p = at
+	r.me.stops.append(s)
+	return ""
+
+static func next_stop(r: Realm) -> bool: # he has arrived: on to the next one
+	if r.me.get("stops", []).is_empty() or r.me.path.size() > 0 or r.me.target > 0: return false
+	var s: Dictionary = r.me.stops.pop_front()
+	r.order(Vector2.ZERO if s.has("t") else s.p, s.get("t", -1))
+	return r.me.path.size() > 0
+
+static func clear(r: Realm) -> void: r.me.stops = []
+
+static func arrival(r: Realm) -> float: # days until he is at the end of it all; 0 when he stands
+	if r.me.path.is_empty(): return 0.0
+	var d: float = r.eta(r.me)
+	for s in r.me.get("stops", []): d += s.d
+	return d
+
+static func when(r: Realm, d: float) -> String: # "3 days, 14 April"
+	var on: Dictionary = r.date(r.day + d)
+	return "%s, %d %s" % ["today" if d < 0.5 else "1 day" if d < 1.5 else "%d days" % roundi(d), on.day, ["Jan", "Feb", "March", "April", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec"][on.month - 1]]
+
+static func far(r: Realm, to: Vector2) -> String: # how long the march there would take, for cards and menus
+	if r.me.get("sail", false) or r.me.p.distance_to(to) < 3.0: return ""
+	var way: PackedVector2Array = r.path(r.me.p, to)
+	if way.is_empty(): return "no way on foot"
+	return when(r, days(r, r.me.p, way))
+
+static func draw(c: Campaign, f: Font) -> void: # the later legs, the stops by number, and when he arrives
+	var r := c.realm
+	var over := c.over
+	var from: Vector2 = r.me.path[-1] if r.me.path.size() > 0 else r.me.p
+	var last := Vector2.ZERO
+	var d: float = r.eta(r.me) if r.me.path.size() > 0 else 0.0
+	var marks := []
+	if r.me.path.size() > 0: marks.append([from, d, 0])
+	var n := 0
+	for s in r.me.get("stops", []):
+		for to in s.way:
+			var k := maxi(1, int(from.distance_to(to) / 5.0))
+			for j in k:
+				var v := c.on(from.lerp(to, float(j) / k), 0.4)
+				if c.cam.is_position_behind(v): continue
+				var px := c.cam.unproject_position(v)
+				if px.distance_to(last) > 13.0:
+					over.draw_circle(px, 2.2, Color(0.80, 0.88, 1.0, 0.8))
+					last = px
+			from = to
+		d += s.d
+		n += 1
+		marks.append([from, d, n])
+	for i in marks.size():
+		var q: Array = marks[i]
+		var v := c.on(q[0], 1.0)
+		if c.cam.is_position_behind(v): continue
+		var px := c.cam.unproject_position(v)
+		var end := i == marks.size() - 1
+		var t: String = when(r, q[1])
+		var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var box := Rect2(px + Vector2(14, 14), Vector2(w + 14, 22)) # below the name of the place
+		if marks.size() > 1:
+			var at := box.position + Vector2(-11, 11) # the number stands before the words, clear of the name
+			over.draw_circle(at, 10.0, Color(0.05, 0.07, 0.12, 0.95))
+			over.draw_arc(at, 10.0, 0, TAU, 20, Paper.TITLE if end else Color(0.8, 0.88, 1.0), 1.5)
+			over.draw_string(f, at + Vector2(-10, 5), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 20, 13, Color.WHITE)
+			box.position.x += 4.0
+		over.draw_rect(box, Color(0.05, 0.07, 0.12, 0.88))
+		over.draw_rect(box, Color(Paper.GOLD, 0.8) if end else Color(0.6, 0.7, 0.9, 0.7), false, 1.0)
+		over.draw_string(f, box.position + Vector2(7, 16), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Paper.TITLE if end else Color(0.86, 0.90, 1.0))
+
+# ---------- what a right click offers ----------
+
+static func menu(c: Campaign, px: Vector2) -> void:
+	shut(c)
+	var r := c.realm
+	c.pick_at(px)
+	var town: int = c.hover_town
+	var id: int = c.hover_party
+	var g: Vector2 = c.ground_at(px)
+	var p: Dictionary = r.party(id) if id > 0 else {}
+	var fleet: Dictionary = Navy.fleet(r, id) if id > 0 and p.is_empty() else {}
+	var box := PanelContainer.new()
+	box.theme = Paper.theme()
+	box.add_theme_stylebox_override("panel", Paper.box(Paper.GLASS, Paper.GOLD, 1, 6, 6))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	box.add_child(v)
+	var head := ""
+	var items := [] # [words, note, what to do, why]
+	var moving: bool = r.me.path.size() > 0 or r.me.get("stops", []).size() > 0
+	if not fleet.is_empty():
+		head = fleet.n
+		items.append(["Speak to its admiral", "", func():
+			c.admiral = id
+			c.open_navy(), "Ask him to close a port, seek the enemy or go home"])
+		items.append(pin_item(c, "party", id))
+	elif not p.is_empty():
+		head = p.n
+		var foe: bool = r.hostile(p.o, r.me.o)
+		if Realm.ours(p) and p.kind == "fort": items.append(["Open the fort", "", func(): Digging.fort_page(c, p), "Its garrison, its bread, its works"])
+		elif Realm.ours(p) and p.kind == "depot": items.append(["Open the depot", "", func(): c.open_depot(p), "What lies there"])
+		else: items.append(["March on them" if foe else "March to them", far(r, p.p), func():
+			clear(r)
+			r.order(Vector2.ZERO, -1, id)
+			c.gone(), "You follow them wherever they go. When you reach an enemy you are asked what to do."])
+		items.append(pin_item(c, "party", id))
+	elif town >= 0:
+		head = r.map.towns[town].n
+		var at := r.town_pos(town)
+		if at.distance_to(r.me.p) < 7.0: items.append(["Enter", "", func(): c.open_town(town), "Everything the town offers"])
+		else:
+			items.append(["March there", far(r, r.gate(town)), func():
+				clear(r)
+				r.order(Vector2.ZERO, town)
+				c.gone(), "The shortest way by road. The clock stops when you arrive."])
+			if moving: items.append(["Add as a stop", "after the last one", func(): c.told_if(add_stop(r, town, Vector2.ZERO)), "You go there after the places already on your route. The same as Shift and click."])
+			if r.towns[town].get("gov", "") == "me": items.append(["Write to the town hall", "", func(): c.visit(town), "A town you govern answers by letter, wherever you are"])
+		items.append(pin_item(c, "town", town))
+	elif r.dry(g):
+		head = "Near " + r.map.towns[r.nearest_town(g)].n
+		if g.distance_to(r.me.p) < 4.0:
+			items.append(["Camp", "", func(): c.toggle("rest"), "Rest, wait, dig in, send out foragers   [H]"])
+		else:
+			items.append(["March here", far(r, g), func():
+				clear(r)
+				r.order(g)
+				c.gone(), "Across country where there is no road: slower"])
+			if moving: items.append(["Add as a stop", "after the last one", func(): c.told_if(add_stop(r, -1, g)), "The same as Shift and click"])
+	else: head = "Open water"
+	if moving: items.append(["Halt and forget the route", "", func():
+		clear(r)
+		r.me.path = PackedVector2Array()
+		r.me.target = 0
+		r.me.to = -1
+		c.stop(), "You stay where you are"])
+	items.append(["Look here", "", func():
+		c.follow = false
+		c.look = g, "Puts this spot in the middle of the screen"])
+	v.add_child(Paper.one(Paper.text(head, 16, Paper.TITLE)))
+	for q in items:
+		var b := Paper.item(q[0], q[1], func():
+			shut(c)
+			q[2].call()
+			c.refresh())
+		b.custom_minimum_size = Vector2(300, 34)
+		b.add_theme_font_size_override("font_size", 17)
+		b.tooltip_text = q[3]
+		v.add_child(b)
+	c.ui.add_child(box)
+	box.reset_size()
+	var all := c.over.size
+	box.position = Vector2(minf(px.x + 6.0, all.x - 330.0), minf(px.y + 6.0, all.y - 60.0 - items.size() * 34.0))
+	c.menu_box = box
+
+static func pin_item(c: Campaign, what: String, id: int) -> Array:
+	var on := Rooms.pinned(c.realm, what, id)
+	return ["Take off the list" if on else "Pin to the list", "", func(): Rooms.switch(c.realm, what, id), "Pinned things stand in the list at the left with their distance and strength. The same as Ctrl and click."]
+
+static func shut(c: Campaign) -> void:
+	if c.menu_box and is_instance_valid(c.menu_box): c.menu_box.queue_free()
+	c.menu_box = null
+
+# ---------- search ----------
+
+static func finds(c: Campaign, t: String) -> Array: # [words, note, where, what to open]
+	var r := c.realm
+	var out := []
+	t = t.strip_edges().to_lower()
+	if t.length() < 2: return out
+	var hit := func(n: String) -> int: # 2 begins with it, 1 a word in it begins with it, 0 no
+		var l := n.to_lower()
+		if l.begins_with(t): return 2
+		return 1 if l.contains(" " + t) or l.contains("-" + t) else 0
+	for i in r.map.towns.size():
+		var s: int = hit.call(r.map.towns[i].n)
+		if s > 0: out.append([s * 10 + (5 - mini(int(r.map.towns[i].w), 5)), r.map.towns[i].n, "%s, %s, %d km" % ["village" if r.map.towns[i].w >= 5 else "town", Realm.LAND[r.towns[i].o][0], roundi(r.town_pos(i).distance_to(r.me.p))], r.town_pos(i), ""])
+	for p in r.parties:
+		if not p.kind in ["army", "van", "fort", "depot", "convoy"] and not Realm.ours(p): continue
+		var who: String = c.called(p)
+		var s: int = maxi(hit.call(p.n), hit.call(who) if who != "" else 0)
+		if s == 0: continue
+		if r.seen(p): out.append([s * 10 + 6, p.n if who == "" else "%s, %s" % [who, p.n], "%s, %d km" % [Realm.LAND[p.o][0] if Realm.LAND.has(p.o) else "no flag", roundi(p.p.distance_to(r.me.p))], p.p, ""])
+		elif r.me.news.has(p.id): out.append([s * 10 + 4, p.n, "last seen %d days ago" % int(r.day - r.me.news[p.id].day), r.me.news[p.id].p, ""])
+	for f in r.fleets:
+		if hit.call(f.n) > 0 and Navy.here(r, f): out.append([14, f.n, "a fleet", f.p, ""])
+	for u in r.me.units:
+		if hit.call(u.n) > 0: out.append([13, u.n, "your regiment, %d men" % u.men, r.me.p, "army"])
+	for o in r.me.get("staff", []) + r.me.brig.map(func(b): return b.chief).filter(func(x): return not x.is_empty()) + r.me.corps.map(func(k): return k.chief).filter(func(x): return not x.is_empty()):
+		if hit.call(o.n) > 0: out.append([12, o.n, "your officer", r.me.p, "staff"])
+	out.sort_custom(func(a, b): return a[0] > b[0] if a[0] / 10 != b[0] / 10 else a[3].distance_to(r.me.p) < b[3].distance_to(r.me.p)) # the better match first, then the nearer
+	return out.slice(0, 9)
+
+static func search(c: Campaign) -> void:
+	var v: VBoxContainer = c.open("search", [560])[0]
+	v.add_child(Paper.title("Find", 24))
+	var e := LineEdit.new()
+	e.placeholder_text = "A town, an army, a general, a regiment, an officer"
+	e.add_theme_font_size_override("font_size", 19)
+	e.name = "Find"
+	v.add_child(e)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 0)
+	v.add_child(list)
+	var go := func(q: Array) -> void:
+		c.close()
+		if q[4] != "": c.toggle(q[4])
+		else:
+			c.follow = false
+			c.framed = {}
+			c.look = q[3]
+			c.zoom = minf(c.dist, 190.0)
+	var fill := func(t: String) -> void:
+		for x in list.get_children():
+			list.remove_child(x)
+			x.queue_free()
+		var got := finds(c, t)
+		for q in got:
+			var b := Paper.item(q[1], q[2], go.bind(q))
+			b.custom_minimum_size.y = 38
+			b.add_theme_font_size_override("font_size", 18)
+			list.add_child(b)
+		if got.is_empty(): list.add_child(Paper.text("Type two letters or more." if t.strip_edges().length() < 2 else "Nothing of that name that you know of.", 15, Paper.FADED))
+	e.text_changed.connect(fill)
+	e.text_submitted.connect(func(t):
+		var got := finds(c, t)
+		if got.size() > 0: go.call(got[0]))
+	fill.call("")
+	e.ready.connect(e.grab_focus)
+	if e.is_inside_tree(): e.grab_focus()
+
+# ---------- the alerts he chose ----------
+
+static func alert(k: String, who: String, pic: Texture2D, line: String, note: String, choices: Array, bad := false) -> Dictionary:
+	return {"k": k, "who": who, "pic": pic, "line": line, "note": note, "choices": choices, "bad": bad}
+
+static func alerts(c: Campaign) -> Array: # what wants him now. Each: k its kind, who says it, pic a face, line and note his words, choices [[words, what it does]], bad
+	# The round pictures take the first choice on a click. The aide of v0.077 is to speak the line and offer all the choices.
+	var r := c.realm
+	var m: Dictionary = r.me
+	var out := []
+	var men: Texture2D = Gilt.card(r.role(m.o)[0]) if Gilt.has() else null
+	var face: Texture2D = c.bust(m.n)
+	var ord: Dictionary = m.get("court", {"order": {}}).order
+	if wants(r, "order") and not ord.is_empty() and ord.till - r.day < 5.0:
+		out.append(alert("order", "Your superior", face, "Your orders run out", "%d days left: %s" % [maxi(0, ceili(ord.till - r.day)), ord.t], [["read the order", func(): c.toggle("court")]], true))
+	if wants(r, "thin"):
+		var thin: Array = m.units.filter(func(u): return u.men < int(Data.T[u.k].men * 0.5) and not u.get("keep", false))
+		if thin.size() > 0 and not Draft.waiting(r, "fill"): out.append(alert("thin", "Your chief of staff", Gilt.card(thin[0].k) if Gilt.has() else null, "%s under half strength" % (thin[0].n if thin.size() == 1 else "%d regiments" % thin.size()), "order recruits   [T]", [["order recruits", func(): c.toggle("recruit")], ["see the army", func(): c.toggle("army")]]))
+	if wants(r, "siege"):
+		for i in r.towns.size():
+			if r.towns[i].siege <= 0.5 or r.towns[i].o != m.o or r.map.towns[i].w > 3 or r.town_pos(i).distance_to(m.p) > 400.0: continue
+			var at := r.town_pos(i)
+			out.append(alert("siege", "A rider", Gilt.colours(r.nation(m.o), 0), "%s is besieged" % r.map.towns[i].n, "%d km from you: click to look" % roundi(at.distance_to(m.p)), [["look there", func():
+				c.follow = false
+				c.look = at], ["march there", func():
+				clear(r)
+				r.order(Vector2.ZERO, i)
+				c.gone()]], true))
+			break
+	if m.get("picks", 0) > 0: out.append(alert("rank", "You", face, "You have been promoted", "choose what you are known for", [["choose", c.open_who]]))
+	if m.food < 5.0 and wants(r, "bread"): out.append(alert("bread", "Your quartermaster", men, "Bread for %d days" % int(m.food), "buy more in the next town", [["see the supplies", c.open_wagons]], true))
+	if m.gold < r.upkeep() - Realm.RANK[r.rank()][2] and wants(r, "pay"): out.append(alert("pay", "Your quartermaster", face, "You cannot pay your men on the first", "%d francs are due" % r.upkeep(), [["see your money", c.open_who]], true))
+	if m.get("weary", 0.0) >= 0.6 and wants(r, "weary"): out.append(alert("weary", "Your chief of staff", men, "Your men are worn out", "rest, or march easily", [["march easily", c.march.bind(0)], ["make camp", func(): c.toggle("rest")]], true))
+	if wants(r, "van"):
+		for p in Van.his(r):
+			if p.goal != "home": out.append(alert("van", p.n, Gilt.card(p.units[0].k) if Gilt.has() else null, p.n, "clings to " + String(Van.prey_of(r, p).get("n", "the enemy")) if p.goal == "cling" else "holds the road behind you", [["see the brigades you sent out", c.open_van]]))
+	var dug: Dictionary = Sites.at(r, m.p, m.o) if m.path.is_empty() else {}
+	if not dug.is_empty() and not dug.todo.is_empty() and wants(r, "dig"): out.append(alert("dig", "Your engineers", men, "Your men are digging", "ready in %s" % Digging.span(Sites.left(r, dug, m)), [["see the works", Digging.window.bind(c)]]))
+	if m.get("held", 0.0) > r.day: out.append(alert("held", "Your rearguard", null, "The enemy clings to you", "leave a rearguard, or turn on him", [["leave a rearguard", c.open_van]], true))
+	elif Rooms.open_to(r, "van") and Van.his(r).is_empty() and m.brig.size() > 1 and wants(r, "near"):
+		for p in r.parties:
+			if p.kind == "army" and r.hostile(p.o, m.o) and p.p.distance_to(m.p) < 95.0:
+				out.append(alert("near", "Your scouts", Gilt.colours(r.nation(p.o), 0), "%s is near" % p.n, "send a brigade ahead   [V]", [["send a brigade ahead", c.open_van], ["look there", func():
+					c.follow = false
+					c.look = p.p]]))
+				break
+	return out
+
+static func open_alerts(c: Campaign) -> void:
+	var r := c.realm
+	var v: VBoxContainer = c.open("alerts", [520])[0]
+	v.add_child(Paper.title("Alerts", 26))
+	v.add_child(Paper.text("The round pictures at the right edge of the map. Tick what you want to be told; a click on one takes you to the matter.", 15, Paper.FADED))
+	if not r.me.has("stand"): r.me.stand = {}
+	for q in ALERTS:
+		Quarter.tick(v, q[1], wants(r, q[0]), func(on): r.me.stand["al_" + q[0]] = on)
+	v.add_child(HSeparator.new())
+	v.add_child(Paper.text("When the clock stops by itself is chosen on the Camp page.", 14, Paper.FADED))
+	v.add_child(Paper.button("Camp   [H]", func(): c.toggle("rest")))
