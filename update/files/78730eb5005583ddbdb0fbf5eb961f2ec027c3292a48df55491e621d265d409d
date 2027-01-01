@@ -1,0 +1,182 @@
+class_name Forage
+extends RefCounted
+# Foragers: some of his men ride to a village, fill their wagons and come back. They pay, take or raid, and they can be caught on the way.
+# A party of kind "forage" with cargo; goal: out, work, home, stand. Only static functions; numbers in Data.FORAGE, all of them ours.
+
+const WAY := {
+	"pay": ["Pay for it", "They give what they can spare, and nobody is angry"],
+	"take": ["Take it", "More bread, no money. The village remembers it for months and gives no recruits"],
+	"raid": ["Raid the village", "Everything they have, and the houses burn. Its people will not forgive it, and yours will hear of it"]}
+const SIZE := [["A few", 40], ["A company", 120], ["A strong party", 300]]
+const NEVER := ["Never", "Only if we pay", "Take it if need be"]
+
+static func F(k: String): return Data.FORAGE[k]
+
+static func out(r: Realm) -> Array: return r.parties.filter(func(p): return p.kind == "forage" and p.boss == 0 and not p.get("gone", false))
+
+static func called(r: Realm, i: int) -> String: return r.map.towns[i].n if r.small[i] == 1 else "Farms near " + r.map.towns[i].n
+
+static func villages(r: Realm) -> Array: # where there is something to be had, the nearest first: villages, and the farms around smaller towns
+	var l := []
+	for i in r.towns.size():
+		if r.small[i] == 0 and r.map.towns[i].w > 4 or r.town_pos(i).distance_to(r.me.p) > F("reach") or r.isle[i] != r.isle[r.nearest_town(r.me.p)]: continue
+		if r.towns[i].scar > 0.55 or r.towns[i].stock.get("grain", 0.0) < 2.0 or out(r).any(func(p): return p.at == i): continue
+		l.append(i)
+	l.sort_custom(func(a, b): return r.town_pos(a).distance_to(r.me.p) < r.town_pos(b).distance_to(r.me.p))
+	return l
+
+static func hope(r: Realm, i: int, n: int, way: String) -> float: # how many days of bread they could bring
+	var there: float = r.towns[i].stock.get("grain", 0.0) * F("part")[way] / 0.00028
+	var left := 1.0 - minf(1.0, r.me.get("bare", 0.0) / Ration.F("forage_bare")) # v0.078: a district eaten bare has little left for foragers either; fresh country has
+	return minf(there, n * F("carry") * (1.4 if way == "raid" else 1.0)) * left / maxf(1.0, r.men(r.me.units))
+
+static func cost(r: Realm, i: int, n: int, way: String) -> int:
+	return int(hope(r, i, n, way) * r.men(r.me.units) * 0.009 * Trade.share(r, i, "grain") * 1.15) if way == "pay" else 0
+
+static func why_not(r: Realm) -> String:
+	if r.me.get("sail", false): return "Not at sea"
+	if out(r).size() >= F("most"): return "%d parties are out already" % F("most")
+	if r.men(r.me.units.filter(func(u): return Stores.kind(u) != "art")) < 150: return "You have too few men"
+	if villages(r).is_empty(): return "No village near you has anything left"
+	return ""
+
+static func send(r: Realm, i: int, way: String, n: int) -> String:
+	if why_not(r) != "": return why_not(r) + "."
+	var c := cost(r, i, n, way)
+	if r.me.gold < c: return "You cannot pay them."
+	var u := Stores.detach(r, n, "Foragers", r.me.units.any(func(q): return Stores.kind(q) == "cav" and q.men > 60))
+	if u.is_empty() or u.men < 10: return "Nobody can be spared."
+	r.me.gold -= c
+	var p := r.spawn({"kind": "forage", "o": r.me.o, "n": "Foragers", "p": r.me.p, "units": [u], "boss": 0, "cargo": {}, "at": i, "way": way, "goal": "out", "paid": c, "since": r.day, "full": u.men, "known": {}})
+	r.send(p, r.town_pos(i))
+	r.led()
+	return "%d men ride to %s." % [u.men, called(r, i).left(1).to_lower() + called(r, i).substr(1) if r.small[i] == 0 else called(r, i)]
+
+static func think(r: Realm, p: Dictionary) -> void:
+	if r.me.get("sail", false): return
+	watch(r, p)
+	match p.goal:
+		"out":
+			if p.p.distance_to(r.town_pos(p.at)) < 5.0:
+				p.goal = "work"
+				p.till = r.day + F("work")[p.way]
+				p.path = PackedVector2Array()
+				anger(r, p)
+			elif p.path.is_empty() and not r.send(p, r.town_pos(p.at)): p.goal = "home"
+		"work": if r.day >= p.till:
+			gather(r, p)
+			p.goal = "home"
+		"stand":
+			p.path = PackedVector2Array()
+			if r.day >= p.get("hold", 0.0): p.goal = "home" if not p.cargo.is_empty() or p.get("done", false) else "out"
+		"home":
+			if p.p.distance_to(r.me.p) < 7.0: back(r, p)
+			elif p.path.is_empty() or p.path[-1].distance_to(r.me.p) > 5.0: if not r.send(p, r.me.p): p.p = p.p.move_toward(r.me.p, 3.0)
+
+static func watch(r: Realm, p: Dictionary) -> void: # his scouts may see an enemy in time
+	if p.goal == "stand": return
+	for q in r.parties:
+		if q.get("gone", false) or p.known.has(q.id) or not q.kind in ["band", "army", "van", "patrol"] or not r.hostile(q.o, p.o) or q.p.distance_to(p.p) > F("see"): continue
+		p.known[q.id] = true
+		if r.power(q.units) < r.power(p.units) * 0.5: continue
+		var horse := 0.15 if Van.has_horse(p.units) else 0.0
+		if randf() < F("warn") + horse + F("warn_skill") * Staff.level(r, "scout") and r.ask.is_empty() and not Fate.gone(r):
+			r.ask = {"what": "forage", "id": p.id, "foe": q.id}
+			return
+
+static func come_back(p: Dictionary) -> void:
+	p.goal = "home"
+	p.done = true
+	p.haste = 2
+
+static func stand(r: Realm, p: Dictionary) -> void: # behind walls and wagons they are worth more
+	p.goal = "stand"
+	p.hold = r.day + 0.8
+	p.path = PackedVector2Array()
+
+static func anger(r: Realm, p: Dictionary) -> void: # the men of the village take their guns off the wall
+	var t: Dictionary = r.towns[p.at]
+	var k: float = F("anger")[p.way] + (F("foreign") if r.hostile(t.o, p.o) and not (t.has("occ") and r.allied(t.occ, p.o)) else 0.0) + 0.25 * t.get("grudge", 0.0)
+	if randf() > k: return
+	var at := Vector2.ZERO
+	for q in 12:
+		at = p.p + Vector2.from_angle(randf() * TAU) * randf_range(12.0, 20.0)
+		if r.dry(at) and at.distance_to(r.me.p) > 9.0: break
+	if not r.dry(at): return
+	r.spawn({"kind": "band", "sort": "mob", "o": "XX", "n": "Armed peasants", "p": at, "lair": at, "since": r.day, "pace": 0.95, "units": [{"k": "xx_band", "men": clampi(int(p.full * randf_range(0.5, 1.7)), 15, 120), "xp": 4.0, "n": "Peasants", "kills": 0, "fights": 0}]})
+
+static func gather(r: Realm, p: Dictionary) -> void:
+	var i: int = p.at
+	var t: Dictionary = r.towns[i]
+	var men_ := maxf(1.0, r.men(r.me.units))
+	var d := hope(r, i, r.men(p.units), p.way)
+	var hard := 1.0 if r.small[i] == 1 else 0.45 # a town has more farms around it than a village
+	p.done = true
+	p.cargo = {"food": d * men_}
+	Trade.put(r, i, "grain", -d * men_ * 0.00028)
+	match p.way:
+		"pay": t.rich = minf(1.0, t.rich + 0.01)
+		"take":
+			t.scar = minf(0.9, t.scar + 0.30 * hard)
+			t.grudge = maxf(t.grudge, hard)
+			t.calm = maxf(0.0, t.calm - 0.4 * hard)
+			People.act(r, "hard", 0.5)
+		"raid":
+			for g in ["horses", "wine"]:
+				var n: float = floorf(t.stock.get(g, 0.0) * 0.7)
+				if n < 1.0: continue
+				Trade.put(r, i, g, -n)
+				if g == "horses": p.cargo.horses = int(n * Stores.S("horses"))
+				else: p.cargo.wine = int(n)
+			p.gold = F("purse") * clampf(t.rich, 0.1, 1.0)
+			t.scar = maxf(t.scar, 0.9 * hard)
+			t.grudge = maxf(t.grudge, minf(1.0, 1.5 * hard))
+			t.calm = maxf(0.05, t.calm - 0.9 * hard)
+			t.rich = maxf(0.0, t.rich - 0.3 * hard)
+			t.raided = r.day
+			if t.has("pop"): t.pop = maxi(20, int(t.pop * (1.0 - 0.07 * hard * hard)))
+			People.act(r, "hard", 2.0)
+			if r.allied(t.o, r.me.o): Court.favour(r, -F("shame"))
+	if p.way != "pay":
+		Unrest.wrong(r, i, (0.7 if p.way == "take" else 1.2) * hard, p.o, p.get("boss", 0) == 0)
+		for u in t.offer: r.used.erase(u.n)
+		t.offer = []
+		if r.boss[i] >= 0: r.towns[r.boss[i]].calm = maxf(0.0, r.towns[r.boss[i]].calm - (0.08 if p.way == "take" else 0.18))
+	r.say({"pay": "Your foragers buy grain at %s.", "take": "Your foragers empty barns at %s. The people will remember it.", "raid": "%s burns. Your men take everything."}[p.way] % called(r, i))
+
+static func back(r: Realm, p: Dictionary) -> void:
+	p.gone = true
+	for u in p.units: Stores.attach(r, u)
+	if p.cargo.get("wine", 0) > 0: r.me.goods.wine = r.me.goods.get("wine", 0) + p.cargo.wine
+	r.me.gold += p.gold
+	if p.cargo.is_empty(): r.me.gold += p.paid
+	Stores.unload(r, p.cargo)
+	Staff.learn(r, "supply", 0.8)
+	var gone: int = int(p.full) - r.men(p.units)
+	r.say("Your foragers are back with %s.%s" % [Stores.words(p.cargo, r), " %d of them were lost." % gone if gone > 0 else ""])
+	r.led()
+
+static func lost(r: Realm, p: Dictionary, by: Dictionary) -> void: # some always get away
+	var n := r.men(p.units)
+	for u in p.units: Stores.attach(r, u)
+	p.units = []
+	Staff.file(r, "lost%d" % p.id, "Your foragers were caught", "%s fell upon them near %s. %d of %d men came back. %s" % [by.n, r.map.towns[r.nearest_town(p.p)].n, n, int(p.full), "The wagons are lost." if not p.cargo.is_empty() else ""], [], true)
+	r.led()
+
+static func auto(r: Realm) -> void: # the quartermaster sends them by himself when bread runs short and no wagons are coming
+	var k: int = r.me.stand.get("graze", 1)
+	if k == 0 or Ration.linked(r) or r.me.food > Ration.F("low") or not out(r).is_empty() or Stores.here(r) >= 0 or not r.me.stand.qm or why_not(r) != "": return
+	if Stores.coming(r).any(func(p): return p.p.distance_to(r.me.p) / Stores.S("pace") < r.me.food): return
+	for i in villages(r).slice(0, 4):
+		for way in ["pay", "take"].slice(0, k):
+			var n: int = 120 if r.men(r.me.units) < 3000 else 300
+			if hope(r, i, n, way) < 1.0 or way == "pay" and cost(r, i, n, way) > r.me.gold: continue
+			r.say("The quartermaster sends foragers. " + send(r, i, way, n))
+			return
+
+static func daily(r: Realm) -> void:
+	for p in r.parties: if p.kind == "band" and p.get("sort", "") == "mob" and r.day - p.since > p.get("stay", 6.0): p.gone = true
+	auto(r)
+
+static func doing(r: Realm, p: Dictionary) -> String:
+	return {"out": "on their way to %s", "work": "at work in %s", "stand": "standing to fight near %s", "home": "coming back from %s"}[p.goal] % called(r, p.at)

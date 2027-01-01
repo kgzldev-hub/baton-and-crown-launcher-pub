@@ -329,8 +329,8 @@
 			20
 		],
 		"campaign.gd": [
-			"23bf14f30b2db6a2726b34657bd1a040927670b296df3e31e70cdd547c796fc7",
-			228056
+			"a777913f370c10ca772acb7c031eed5f4c6445548a12ebbc503e5cad4f17595f",
+			228719
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -409,8 +409,8 @@
 			20
 		],
 		"data.gd": [
-			"45ef2bd06fec4fb405f56b4881df9d4f9a03e84fcc182aee1ab0e6e54d563bc9",
-			34712
+			"2b6e97c26b5794b3096a827a005d36eb8d1c261d05e97af4912a15573a7bf729",
+			34972
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -513,8 +513,8 @@
 			20
 		],
 		"forage.gd": [
-			"748b5819733cc8202c4860c554de1187df0dd8b0669333ac2e17e931f1f93ffe",
-			9533
+			"78730eb5005583ddbdb0fbf5eb961f2ec027c3292a48df55491e621d265d409d",
+			9699
 		],
 		"forage.gd.uid": [
 			"9ff28a10520e4a434036fc2d86acc20b6ac73402911445b2416eacc884e8939a",
@@ -733,7 +733,7 @@
 			19
 		],
 		"main.gd": [
-			"a10766e309460984584244430eb8609faae2c9dde08e667d3fdfe61bffe00170",
+			"753a732f716070d395c9e910fdc18b50ffde18f311fd69654b6d50c0e185da1f",
 			178840
 		],
 		"main.gd.uid": [
@@ -985,8 +985,8 @@
 			20
 		],
 		"rules.gd": [
-			"75c8c23a18e1c329a47f51df6573f4f09470e02146ec8e9e6b32fe9e8aff07e8",
-			89873
+			"2b1b6a58f187969f96b04d5b537089a0fe0eb31e18598e55edeb1623778c9d72",
+			92514
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1546,6 +1546,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# Winter is a choice\nEach region has its own winter: mild in Italy, Spain and the Balkans, hard in France, Germany, Austria and Poland, deadly in Russia. A hard winter slows the march by about a third, the Russian one by half. The first two weeks of cold in the open only slow. After that about 1 man in 200 a week falls sick in Germany, 3 in 200 in Russia, more if the men are hungry, none under a roof. Most of the sick come back in spring if a friendly town is near.\n\n# Winter quarters\nFrom the middle of October: Camp, Winter quarters. Your aide suggests two or three towns. In quarters the men rest, the sick and wounded come back faster and new regiments are drilled. \"Stay until spring\" lets time run. The risk: an enemy army that comes upon your quarters finds a third of the men away, unless outposts or good scouts gave warning.\n\n# Or fight on\n\"Prepare to fight through the winter\" buys greatcoats, shoes, extra bread and wagons. They arrive in ten days and halve the sick.\n\n# Your aide\nA named officer with a face, who signs the reports that nobody else signs. Late in October in wartime he asks what the army will do this winter. Ask him \"What would you do?\": a better aide weighs more. Put off, he comes back in two weeks, three times at most. On the Alerts page you choose how much he says. He can fall in battle or be promoted away.\n\n# The other seasons\nSpring mud slows an army with guns in March and early April. Heat and thirst slow the march in the south in July and August.\n\n# The computer plays by the same rules\nComputer armies are fed while connected and live on their wagons and the country when cut off, with the same hunger, sickness, slow march and late pay as you. Hungry, they fall back to open their road. Winter hits them the same way, and most of their generals go into quarters; the bold ones do not.",
-	"version": "0.077"
+	"notes": "# Repairs from a full round of tests\nEverything in the game was tested in one go. Four things were wrong and are repaired.\n\n# A cut-off army goes hungry now\nWith the enemy on your road the bread light stayed green for ever, because the quartermaster's foragers kept the wagons topped up. Now they go out only when bread is low, and find less the longer you stay in one district. Standing still with the road cut: yellow after about three weeks, red after about four.\n\n# The Army screen\nThe buttons at the bottom stood in a column on top of the third division. They are a row again, and long hints no longer run off the edge of the screen.\n\n# Small things\nThe title of a town and of the Army screen no longer hides half under the top bar. The Career page shows your pay as the Money page does: your own pay, what the state pays for your army, and what you pay yourself.\n\n# Your own pay is smaller\nThe part of your pay that is yours to spend is about half of what it was, because a general who took jobs ended up with far more money than he could use. This is a trial and easy to put back.",
+	"version": "0.078"
 }
