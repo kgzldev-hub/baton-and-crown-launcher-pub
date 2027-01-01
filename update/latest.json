@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"fd71d34b21decd2f19080a9b5a7ab1f2f43dc8866de26eddecddacb98e17812f",
-			12521
+			"4f09ad84a5e82545a4275d92293b71d95f16a4c7e3ffacccf3101645cfea11ad",
+			12672
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"230e22a7bba30037a9b552237bbde48044a3d7ef36a3674374205ef4a122cbbd",
-			4442
+			"9a3876cd256e851673e934096ae820ba9624c4cc966720a464d7d6ef9adbc426",
+			4469
 		],
 		"abreast.gd": [
 			"6169c5526f7efe264fab302401d895f154b710051a8396128753f452c934121b",
@@ -321,8 +321,8 @@
 			20
 		],
 		"campaign.gd": [
-			"cafa68cab0c886b3b4e65f73f8337691c916d4523d3cb4bf77e7d2ba4bc63875",
-			223878
+			"0f6edaa596ad755406f260e9d69ca19fa1eb7001ebb1b6b3a2b26f959264bb64",
+			224008
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -401,8 +401,8 @@
 			20
 		],
 		"data.gd": [
-			"a3499e31a47f1b0f5b7e620942adad14c0fa2e49879cf9a37040cbf1f0c0abd5",
-			31518
+			"b225f197cd7c64083a705b2dc3db074f56ec511254f18982fb2e34ea216b09c6",
+			32648
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -505,8 +505,8 @@
 			20
 		],
 		"forage.gd": [
-			"d714b45afe6010d53aa60843fa136c2077e44837048b67b6325f2934eb52871d",
-			9501
+			"748b5819733cc8202c4860c554de1187df0dd8b0669333ac2e17e931f1f93ffe",
+			9533
 		],
 		"forage.gd.uid": [
 			"9ff28a10520e4a434036fc2d86acc20b6ac73402911445b2416eacc884e8939a",
@@ -601,8 +601,8 @@
 			19
 		],
 		"handy.gd": [
-			"362315503eaf8d7da631a3d81a2204878ecfc9db5b113ff6f4b568a88616896f",
-			22593
+			"dbad8b4464e79c137352511fe421bb03cdabc9ba7068a58c437a266a5bb00715",
+			22817
 		],
 		"handy.gd.uid": [
 			"f1f0ff98ded6753bcc9b52b2bc2d69e9820fb3a6907775bfcbb31f0d426fd6f6",
@@ -725,7 +725,7 @@
 			19
 		],
 		"main.gd": [
-			"979e2d97c5034e63bbe0cb3cf96256b766a45a8adb895c98d56e75b572a4fd89",
+			"0b0dea01d92ac974bd75a1a2a997e3a512cfdae2910dd73b0fff293ed2c5a834",
 			178840
 		],
 		"main.gd.uid": [
@@ -905,16 +905,24 @@
 			20
 		],
 		"quarter.gd": [
-			"d49f4f3efbf7f3b0c0aa3830849e3a0ddc0c3f05b12240a610748439abdf874f",
-			32467
+			"07bcaaa08333ccacd98595e441e836bdcb2166abaa92ebc98db8a2b9d5842c06",
+			32722
 		],
 		"quarter.gd.uid": [
 			"55694538d9f569ec7a0ac7c5dce03c6c04795b8569d6fd0835876befda78644d",
 			20
 		],
+		"ration.gd": [
+			"ecb08eb21ede0381603857e80ec48827d8372836e431a2bb550583b26637bd08",
+			8722
+		],
+		"ration.gd.uid": [
+			"6e5c4dd40eb04f5bdf12745511dc7ab809367be0015f5ca77b2e9c33b7cb5476",
+			20
+		],
 		"realm.gd": [
-			"7dff2addcbbea2c221881b28464082107559fee554c40582fc476e905a246311",
-			116052
+			"4bd8ac3c3787551d9a3adaa2d27d82f95c48311a5d27c77193c04ac73572b635",
+			115734
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -953,8 +961,8 @@
 			20
 		],
 		"rooms.gd": [
-			"beafca508760fb7a9102f92515e341a2eaafedd29c5603c4af89d51205a02d50",
-			29428
+			"6e7e43e013e58ef2a815753c99c36422eb810b9f93260052c36c91168b6a98bf",
+			29641
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
@@ -969,8 +977,8 @@
 			20
 		],
 		"rules.gd": [
-			"e00efc2766ef486d16d0460fb6d0991e03ed64ebda15bb45fb8ed58315431e6a",
-			78681
+			"eaa9cc88f31640a097bda807dc6498c2951650ac9fd04a5040b676d248813669",
+			82807
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1345,8 +1353,8 @@
 			19
 		],
 		"stores.gd": [
-			"1a1fff56700ef0fcd557629b1eefd7c2c91dfb332bcc52d7d1722dbc39a81d1e",
-			40612
+			"dca1016b0d70dc6ccfd1abb1bc72f885d9b19cba868665ad4aa96e0484e9fdf5",
+			41108
 		],
 		"stores.gd.uid": [
 			"27a4206595c2f34aced51da972b3c5d6c2ac4347ba2c172a8945e0fb31d00200",
@@ -1522,6 +1530,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# A small map in the corner\nBottom right: all Europe in the colours of its countries, with you, the armies you know of, your route and your pinned towns. Click or drag on it to look somewhere else. The little button in its corner changes between all Europe and the country round you.\n\n# A route with stops, and when you arrive\nHold Shift and click towns or open country one after another: you march through them in that order. Every stop shows its number and the day you get there; the top bar shows when you reach the end. The card beside the pointer now tells the march by the real road at your pace.\n\n# Right click: what you can do there\nA right click on a town, an army, a fleet or the ground opens a short list: march there, add as a stop, pin it, enter, halt, look here. The left button still does the usual thing at once.\nPinning a town is now Ctrl and click, or the right-click list. Shift and click on an army still pins it.\n\n# Search\nPress Z and type a few letters: towns, armies and their generals, your regiments and officers. Enter takes you to the first find.\n\n# Alerts you choose\nThe button \"Alerts\" above the round pictures at the right edge: tick what you want to be told. New: your orders run out, a regiment is under half its strength, a town of your country is besieged near you. A click on an alert takes you to the matter.\n\n# Your own keys\nSettings, Keys, \"Change a key\": click a key and press the one you want instead, for battle and for the map. If another order has it, the two change places. Buttons show the key you chose.\n\n# Smaller things\nMore buttons explain themselves when you point at them.",
-	"version": "0.075"
+	"notes": "# The state feeds and pays your army\nWhile you are connected to your depots, the state pays your regiments and officers and sends the bread, the powder and the shot. Nobody counts loaves any more. The top bar shows one light: Fed, Running low or Hungry, and pointing at it says why.\n\n# Your money is yours\nWhat is in your chest is your own pay, your prizes and your rewards. Spend it on choices: more recruits, better guns, spies, forts, depots. Regiments beyond what your rank is given are paid by you.\n\n# Cut off\nWhen the enemy sits on your road home, no wagons and no paymaster reach you. The army lives on what its wagons carry and on the country. The first two weeks are barely felt. After that the bread runs low and the first men fall sick; after three or four weeks the men are hungry, march slowly, and slip away. Rich farmland and harvest time help. Mountains, winter, poor country, a large army and standing still in one place make it worse. Keep moving into fresh country, send out foragers, or open the road. Powder and shot cannot be foraged.\n\n# Late pay\nCut off on pay day, the men wait for their pay, and so do you. A second month and some go home. When the road is open again the paymaster brings everything that was owed.\n\n# The quartermaster\nHe sees to the routine and comes to you only with real decisions. His one report when you are cut off says how long the wagons will last where you stand.",
+	"version": "0.076"
 }
