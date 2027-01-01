@@ -297,16 +297,16 @@
 			20
 		],
 		"battalion.gd": [
-			"783e72272d3c99dd8ba3038371a03bab229aae90b1d27f7d28764e9d86386240",
-			169761
+			"c5bcd07df54f8eee455988557d8fb77c3bbba14c423647068379818ca07e0ec1",
+			169852
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
 			20
 		],
 		"battle.gd": [
-			"89ea3768c25db8ff9b94844126e15388cc236d4a20ee7bf7c1cc272c0f5bee78",
-			121225
+			"64b6e0f98c16e0ef4d01e3896d0c6c6880d99b656ce352a5c07256408306a624",
+			122892
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
@@ -409,8 +409,8 @@
 			20
 		],
 		"data.gd": [
-			"568476670d923c82b66eaf335b77ad0d7503a8156017506441b54e7d0846f909",
-			38567
+			"e7e4d03d4b62f726c6ccd16bfd7bf74268ccfc7bb4b9f3dc2159fe1f42d9c2f4",
+			38816
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -649,8 +649,8 @@
 			19
 		],
 		"hud.gd": [
-			"9e34fb80ef9870e3033e2f21bc5608787b3483f0f25440b99f26ea248447996d",
-			78071
+			"e96226a30ac95e2506b9103170e3fe6d89a9d05944c0d7a8b79568cba853eef9",
+			78196
 		],
 		"hud.gd.uid": [
 			"98158fb98f5356f4933d4c3602420cbc90c6a142b77d19bddca8590f080e36f5",
@@ -741,8 +741,8 @@
 			19
 		],
 		"main.gd": [
-			"353f1e4628ce89ecbca815f7956da3695138919e2dd455e949e33ded96f88a0a",
-			178840
+			"adfe9800da2d770264e36387ca66f6de76bcce28937dc16f3b6fb306b776122e",
+			180484
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -1582,6 +1582,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# The computer plays by your rules\nNothing comes free any more, for anybody. Every state has a chest. Its towns fill it; its armies, recruits, powder, cannon, forts, buildings and ships empty it. The same chest pays your regiments, so a state that is broke pays nobody, you neither.\n\n# Their armies get men the way you do\nAn enemy army no longer grows by itself near a town. It orders recruits from a town that has the coats and muskets, pays for them, waits days, and they march to it along the road, where they can be caught. A new regiment needs the buildings and comes raw. A destroyed army is raised again regiment by regiment.\n\n# Powder and cannon only where there are any\nAn enemy army fills its pouches only beside a town that has powder, and its wagons carry only what the town had. A lost cannon comes back only when one is cast and paid for. The camp behind an enemy army in battle holds what its wagons really hold.\n\n# They know only what they see\nEach side knows of an enemy only while its armies, detached horse, forts or towns see him, or a rider has brought the news. After that it has a mark where he was, with a count that may be wrong. Their war plans and attacks go by those marks. Their cavalry finds your wagons only when it has seen them. In battle their commander counts only what he has seen.\n\n# The same for both\nTheir forts take days of digging and money. Garrisons come out at night against their trenches too. Their wagons and recruits are raided as yours are. A beaten army has two days to get away, whoever it is, and then it can be caught.\n\n# Roads, rivers and bridges that matter\nEverybody marches by the roads now; across country is much slower. A great river is crossed only at a bridge. A bridge can be blown up, and then the way goes round by the next one. Your engineers can lay a bridge of boats (Dig in window). The computer does the same. Small rivers are waded and cost a few hours.",
-	"version": "0.080"
+	"notes": "# Huge battles run much faster\nThe rules of a battle now go at a steady rate of their own, set by the size of the battle, and no longer once for every picture. Between two steps the graphics card walks the men on, so the picture stays smooth while the rules take their time.\n\n# What that does\nWith 45,000 men on the field the picture rate in the thick of the fight is about twice what it was. Small and medium battles look and play as before.\n\n# How it is done\nRegiments far from where you look are worked out less often, and in a great battle regiments and their officers think a little less often. The panels at the bottom are drawn anew every other picture in a great battle.",
+	"version": "0.081"
 }
