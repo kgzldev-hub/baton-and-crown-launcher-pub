@@ -1,0 +1,209 @@
+class_name Arms
+# What each nation shoots with, from the mod's weapon tables and the weapons its 1805 cards carry (read on 30 Dec 2026).
+# Boss_DILFs first, Realistic_LB where it has no entry, as decided on 29 Dec 2026
+
+const MUSKET := { # name, metres, spread, damage, reloading (lower is quicker)
+	"charleville": ["Charleville musket", 90.0, 9.69, 0.660, 19.0], "ig1789": ["Infantry musket M1789", 90.0, 12.59, 0.648, 20.0], "brownbess": ["Brown Bess", 90.0, 18.5, 0.774, 19.0],
+	"m1808": ["Russian musket", 90.0, 15.5, 0.673, 22.0], "potsdam": ["Potsdam musket", 90.0, 18.41, 0.648, 20.0], "m1752": ["Musket M1752", 90.0, 15.5, 0.648, 20.0],
+	"tufenk": ["Tüfenk", 105.0, 12.59, 0.679, 25.0], "voltigeur": ["Voltigeur musket", 130.0, 2.88, 0.943, 21.0], "light": ["Light infantry musket", 130.0, 2.88, 0.820, 21.0],
+	"baker": ["Baker rifle", 160.0, 3.88, 0.682, 42.0], "jager": ["Jäger rifle", 220.0, 3.1, 0.819, 26.0], "rifle": ["Rifle", 150.0, 3.88, 0.712, 26.0]}
+
+const CARRIES := {"fr": "charleville", "at": "ig1789", "gb": "brownbess", "ru": "m1808", "pr": "potsdam", "es": "m1752", "pt": "brownbess", "dk": "charleville", "se": "brownbess",
+	"tr": "tufenk", "na": "charleville", "ba": "charleville", "wu": "charleville", "bd": "charleville", "sa": "potsdam", "it": "charleville", "bv": "ig1789", "ch": "charleville",
+	"sd": "ig1789", "pa": "charleville", "im": "charleville", "xx": "charleville"} # Papal, small German states and brigands: ours, the mod has no card
+const SHARP := {"fr_skir": "voltigeur", "at_skir": "jager", "gb_skir": "baker", "ru_skir": "light", "pr_skir": "rifle", "es_skir": "light"} # the others with rifles: the Jäger rifle
+
+const CANNON := { # name, metres, canister, spread, weight of the blow
+	"3": ["3-pounder", 285.0, 70.0, 6.5, 4.0], "4": ["4-pounder", 300.0, 71.0, 5.75, 5.0], "6": ["6-pounder", 345.0, 76.0, 4.25, 7.0], "6at": ["Austrian 6-pounder", 288.0, 70.0, 4.25, 5.8],
+	"8": ["8-pounder", 425.0, 87.0, 3.5, 9.0], "9": ["9-pounder", 469.0, 97.0, 3.5, 9.5], "12": ["12-pounder", 550.0, 110.0, 2.75, 14.0],
+	"o6": ["5-okka gun", 345.0, 76.0, 4.25, 7.0], "o9": ["9-pounder", 469.0, 97.0, 3.5, 9.5], "o14": ["11-okka gun", 550.0, 110.0, 2.75, 14.5], "o18": ["18-pounder", 750.0, 125.0, 2.0, 16.0]}
+# howitzers: name, metres, canister, spread, splinters of one shell, metres round it in which men are thrown down. They throw
+# shells in a high arc, over friends, walls and hills, down to canister range: close by with a smaller charge and a steep arc (his word, 31 Dec 2026: "do the realistic thing"; the mod has nothing nearer than 200 m). Which shell belongs to which piece is ours
+const HOWITZER := {"h55": ["5½-inch howitzer", 341.0, 77.0, 12.6, 18, 2.2], "h5": ["5-inch howitzer", 360.0, 77.0, 12.6, 14, 1.7], "h7": ["7-pounder howitzer", 372.0, 83.0, 12.6, 22, 2.6], "h6": ["6-inch howitzer", 353.0, 83.0, 12.6, 24, 3.4],
+	"h10": ["10-pounder howitzer", 377.0, 98.0, 12.6, 24, 3.4], "h20": ["20-pounder howitzer", 450.0, 120.0, 12.6, 26, 4.2], "u10": ["10-pounder unicorn", 377.0, 98.0, 15.2, 22, 3.0], "u20": ["20-pounder unicorn", 446.0, 134.0, 15.2, 26, 4.2], "ho": ["Ottoman howitzer", 377.0, 98.0, 15.2, 24, 3.4]}
+
+# Every battery of every nation, from its 1805 cards: which gun, men and guns, how well they lay it, how quickly they serve it,
+# rounds a gun, morale, price and monthly upkeep. _gun is what an army usually brings; q rides, how throws shells
+const BATTERY := """
+fr_gun|8-pounder battery|8|60 5|49 60 30 5|2236 276
+fr_gun4|4-pounder battery|4|30 3|65 60 24 4|2041 252
+fr_gun6|6-pounder battery|6|60 5|52 60 30 5|2138 264
+fr_gun12|12-pounder battery|12|80 5|45 56 40 5|2025 250
+fr_gunq|Horse artillery|4|36 3|59 63 30 4|1685 208
+fr_how|6-inch howitzers|h6|42 3|43 52 28 5|1507 186
+fr_howq|Horse howitzers|h55|28 2|43 63 22 4|1701 210
+at_gun|6-pounder battery|6at|60 5|48 49 35 3|1782 220
+at_gun3|3-pounder battery|3|30 3|59 49 29 2|1701 210
+at_gun12|12-pounder battery|12|80 5|42 49 45 3|1620 200
+at_gunq|Cavalry battery|6at|36 3|55 51 35 2|1264 156
+at_how|7-pounder howitzers|h7|28 2|44 49 30 3|1409 174
+at_howb|10-pounder howitzers|h10|28 2|42 49 33 2|1458 180
+gb_gun|6-pounder brigade|6|48 4|56 55 45 6|2050 253
+gb_gun9|9-pounder brigade|9|48 4|49 55 45 6|2142 264
+gb_gun12|12-pounder brigade|12|64 4|47 53 50 6|1863 230
+gb_gunq|Royal Horse Artillery|6|24 2|59 57 45 6|1454 180
+gb_how|5-inch howitzers|h5|28 2|48 54 25 6|1565 193
+ru_gun|6-pounder battery|6|72 6|29 36 30 4|2138 264
+ru_gun12|12-pounder battery|12|96 6|24 36 40 4|2025 250
+ru_gunq|Horse artillery|6|36 3|29 38 30 4|1685 208
+ru_how|10-pounder unicorns|u10|28 2|28 40 28 4|1555 192
+ru_howb|20-pounder unicorns|u20|28 2|28 40 28 4|1798 222
+ru_howq|Horse unicorns|u10|42 3|21 36 22 4|1750 216
+pr_gun|6-pounder battery|6|60 5|50 55 30 4|1782 220
+pr_gun3|3-pounder battery|3|30 3|60 55 24 4|1701 210
+pr_gun12|12-pounder battery|12|80 5|44 53 40 4|1620 200
+pr_gunq|Horse artillery|6|36 3|50 58 30 4|1264 156
+pr_how|7-pounder howitzers|h7|28 2|43 55 25 4|1409 174
+pr_howb|10-pounder howitzers|h10|28 2|42 55 28 4|1458 180
+es_gun|8-pounder battery|8|60 5|39 55 45 4|1863 230
+es_gun4|4-pounder battery|4|30 3|52 55 45 4|1701 210
+es_gun6|6-pounder battery|6|60 5|42 55 45 4|1782 220
+es_gun12|12-pounder battery|12|80 5|36 56 50 4|1620 200
+es_gunq|Horse artillery|6|36 3|46 57 45 4|1264 156
+es_how|6-inch howitzers|h6|28 2|41 50 40 4|1507 186
+pt_gun|6-pounder battery|6|48 4|46 56 45 4|1782 220
+pt_gun3|3-pounder battery|3|30 3|52 56 45 4|1701 210
+pt_gun9|9-pounder battery|9|48 4|39 56 45 4|1863 230
+pt_gun12|12-pounder battery|12|64 4|36 56 50 4|1620 200
+pt_how|5½-inch howitzers|h55|28 2|43 55 28 4|1361 168
+dk_gun|6-pounder battery|6|48 4|49 56 30 4|2138 264
+dk_gun3|3-pounder battery|3|30 3|55 56 24 4|2041 252
+dk_gun12|12-pounder battery|12|64 4|36 56 40 4|2025 250
+dk_gunq|Horse artillery|6|24 2|52 58 30 4|1685 208
+dk_how|10-pounder howitzers|h10|28 2|39 56 28 4|1458 180
+dk_howb|20-pounder howitzers|h20|28 2|33 56 28 4|1701 210
+se_gun|6-pounder battery|6|48 4|46 56 45 4|1782 220
+se_gun3|3-pounder battery|3|30 3|55 56 45 4|1701 210
+se_gun12|12-pounder battery|12|64 4|36 56 50 4|1620 200
+se_gunq|Horse artillery|6|24 2|49 58 45 4|1264 156
+se_how|5-inch howitzers|h5|28 2|43 56 25 4|1361 168
+tr_gun|5-okka battery|o6|60 5|39 55 30 4|1782 220
+tr_gun3|3-okka battery|4|30 3|49 55 24 4|1701 210
+tr_gun9|9-pounder battery|o9|60 5|33 55 40 4|1863 230
+tr_gun12|11-okka battery|o14|80 5|26 55 40 4|1750 216
+tr_gun18|18-pounder battery|o18|80 5|23 55 40 4|1814 224
+tr_how|Howitzers|ho|28 2|23 55 40 4|1409 174
+na_gun|6-pounder battery|6|60 5|44 50 30 4|1782 220
+na_gun12|12-pounder battery|12|80 5|32 50 40 4|1620 200
+na_gunq|Horse artillery|6|36 3|55 57 30 4|1264 156
+na_how|7-pounder howitzers|h7|28 2|41 55 25 4|1409 174
+bv_gun|6-pounder battery|6|48 4|60 69 30 4|2138 264
+bv_gun12|12-pounder battery|12|64 4|45 64 40 4|2025 250
+bv_gunq|Flying artillery|4|48 4|71 72 30 4|1685 208
+bv_how|7-pounder howitzers|h7|28 2|41 55 25 4|1409 174
+wu_gun|6-pounder battery|6|48 4|42 55 30 4|2138 264
+wu_gun12|12-pounder battery|12|64 4|36 51 40 4|2025 250
+wu_gunq|Horse artillery|4|48 4|52 58 30 4|1685 208
+wu_how|7-pounder howitzers|h7|28 2|41 55 25 4|1409 174
+bd_gun|6-pounder battery|6|48 4|42 55 30 4|2138 264
+bd_gun12|12-pounder battery|12|64 4|36 51 40 4|2025 250
+bd_gunq|Horse artillery|4|48 4|52 58 30 4|1685 208
+bd_how|7-pounder howitzers|h7|28 2|41 55 25 4|1409 174
+sa_gun|6-pounder battery|6|48 4|48 55 30 4|1782 220
+sa_gun12|12-pounder battery|12|64 4|39 53 36 4|1620 200
+sa_gunq|Horse artillery|6|24 2|52 58 30 4|1264 156
+sa_how|7-pounder howitzers|h7|28 2|41 55 25 4|1409 174
+it_gun|6-pounder battery|6|60 5|44 50 30 4|1782 220
+it_gun4|4-pounder battery|4|30 3|55 55 24 4|1701 210
+it_gun8|8-pounder battery|8|60 5|36 55 30 4|1863 230
+it_gun12|12-pounder battery|12|80 5|32 50 40 4|1620 200
+it_gunq|Horse artillery|6|36 3|55 57 30 4|1264 156
+it_how|6-inch howitzers|h6|28 2|41 50 28 4|1507 186
+ba_gun|6-pounder battery|6|48 4|60 69 30 4|2138 264
+ba_gun12|12-pounder battery|12|64 4|45 64 40 4|2025 250
+ba_gunq|Horse artillery|4|48 4|71 72 30 4|1685 208
+ba_how|5½-inch howitzers|h55|28 2|43 55 28 4|1361 168
+ch_gun|6-pounder battery|6|48 4|60 69 30 4|2138 264
+ch_gun4|4-pounder battery|4|30 3|55 55 24 4|1701 210
+ch_gun12|12-pounder battery|12|64 4|45 64 40 4|2025 250
+ch_how|6-inch howitzers|h6|28 2|41 50 28 4|1507 186
+pa_gun|6-pounder battery|6|48 4|41 45 45 4|1782 220
+pa_gun12|12-pounder battery|12|64 4|28 40 50 4|1620 200
+pa_gunq|Horse artillery|6|24 2|38 42 30 4|1264 156
+sd_gun|6-pounder battery|6|60 5|37 42 30 4|1782 220
+sd_gun12|12-pounder battery|12|80 5|32 50 40 4|1620 200
+sd_gunq|Horse artillery|6|24 2|55 57 30 4|1264 156
+sd_how|7-pounder howitzers|h7|28 2|42 50 40 4|1507 186
+im_gun|6-pounder battery|6|48 4|46 55 30 4|1782 220
+im_gun12|12-pounder battery|12|64 4|36 56 40 4|1620 200
+im_gunq|Horse artillery|6|24 2|49 57 30 4|1264 156
+im_how|7-pounder howitzers|h7|28 2|41 55 25 4|1409 174
+"""
+
+static func batteries(t: Dictionary) -> void: # adds them all to the list of regiments
+	for line in BATTERY.strip_edges().split("\n"):
+		var q := line.split("|")
+		var nat := q[0].left(2)
+		var m := q[3].split_floats(" ")
+		var c := q[4].split_floats(" ")
+		var o := q[5].split(" ")
+		var horse := q[0].ends_with("q")
+		var d := {"n": q[1], "k": "art", "look": "gun", "kind": "gun", "men": int(m[0]), "guns": int(m[1]), "acc": int(c[0]), "ammo": int(c[2]), "atk": 2, "chg": 1, "def": 2, "mor": int(c[3]), "mass": 0.5,
+			"walk": 1.6 if horse else 1.15, "run": 2.9 if horse else 1.7, "rush": 2.9 if horse else 1.7, "disc": {"fr": 0.65, "gb": 0.75, "at": 0.55, "ru": 0.75}.get(nat, 0.6), "tier": 3, "price": int(o[0]), "upkeep": int(o[1])}
+		if horse: d.horse = true
+		var how: bool = HOWITZER.has(q[2])
+		var g: Array = HOWITZER[q[2]] if how else CANNON[q[2]]
+		d.arm = g[0]
+		d.far = g[1]
+		d.can = g[2]
+		if how:
+			d.lob = g[3] / 12.6 * (1.0 + (55.0 - c[0]) * 0.012) # how far the shells scatter
+			d.frag = g[4]
+			d.burst = g[5]
+			d.near = g[2] # shells down to where canister begins
+			d.bite = 6.0
+			d.sig = 0.03
+		else:
+			d.bite = g[4]
+			d.sig = g[3] * 0.006 * (1.0 + (55.0 - c[0]) * 0.012)
+		d.load = 30.0 * (1.0 - c[1] / 160.0) / 0.6
+		t[q[0]] = d
+	# v0.073, his word of 1 Jan 2027: "12 lb should be more expensive than the other arty ofc", and no limit on how many. The mod's cards price them below the 8-pounder.
+	# So the 12-pounder of each nation costs DEAR times its dearest lighter battery, in price and upkeep; a still heavier gun (the Ottoman 18) stays above it
+	var top := {}
+	for k in t:
+		var d: Dictionary = t[k]
+		if d.get("k", "") != "art" or k.ends_with("_gun12") or k.ends_with("_gun18"): continue
+		var n: String = k.left(2)
+		if not top.has(n): top[n] = [0, 0]
+		top[n] = [maxi(top[n][0], d.price), maxi(top[n][1], d.upkeep)]
+	for n in top:
+		var big: String = n + "_gun12"
+		if not t.has(big): continue
+		t[big].price = maxi(t[big].price, roundi(top[n][0] * DEAR / 5.0) * 5)
+		t[big].upkeep = maxi(t[big].upkeep, roundi(top[n][1] * DEAR))
+		var huge: String = n + "_gun18"
+		if t.has(huge):
+			t[huge].price = maxi(t[huge].price, roundi(t[big].price * 1.1 / 5.0) * 5)
+			t[huge].upkeep = maxi(t[huge].upkeep, roundi(t[big].upkeep * 1.1))
+
+const DEAR := 1.2 # ours
+
+static func kinds(nat: String) -> Array: # all batteries a nation has
+	return Data.T.keys().filter(func(k): return k.left(2) == nat and Data.T[k].k == "art")
+
+static func pick(nat: String, l: Array) -> Array: # the first of these it has, for each place; else its usual guns
+	return l.map(func(w): return nat + "_" + w if Data.T.has(nat + "_" + w) else nat + "_gun")
+
+static func issue(t: Dictionary) -> void: # hands them out to every kind of regiment
+	for k in t:
+		var d: Dictionary = t[k]
+		var nat: String = k.left(2)
+		if d.k == "inf":
+			var id: String = CARRIES.get(nat, "charleville")
+			if d.get("small", false): id = SHARP.get(k, "jager" if d.get("reach", 90.0) > 140.0 else "light")
+			var m: Array = MUSKET[id]
+			d.arm = m[0]
+			d.reach = m[1]
+			d.aim = clampf(pow(12.6 / m[2], 0.25), 0.85, 1.12)
+			d.punch = m[3] / 0.66
+			d.serve = m[4] / 20.0
+			d.erase("slow")
+
+const MIX := {"gb": ["gun", "gun", "how", "gunq", "gun12"], "ru": ["gun", "gun12", "how", "gunq", "gun", "howb"], "at": ["gun", "gun3", "how", "gun12", "gunq"], "fr": ["gun", "how", "gunq", "gun12", "gun4", "gun6"], "tr": ["gun", "gun9", "gun3", "gun18", "how"], "es": ["gun", "gun4", "how", "gunq", "gun12"]}
+static func next(nat: String, n: int) -> String: # the battery an army asks for when it has n already
+	var l: Array = MIX.get(nat, ["gun", "how", "gun12", "gunq"])
+	return pick(nat, [l[n % l.size()]])[0]
+
+static func words(d: Dictionary) -> String: # a battery in one line
+	return "%d × %s%s, %s to %d m" % [d.guns, d.arm, "s" if d.guns > 1 else "", "%d" % d.near if d.has("lob") else "canister %d," % d.can, d.far]

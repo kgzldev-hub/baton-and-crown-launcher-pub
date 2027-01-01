@@ -1,0 +1,437 @@
+class_name Tale
+extends RefCounted
+# v0.072: the story of a battle, written down while it is fought and read on the report afterwards.
+# watch() looks once a second (main thread, it only reads). page() builds the report. All limits are ours.
+
+const STEP := 20.0     # seconds between two points of a regiment's way on the map
+const CURVE := 10.0    # seconds between two points of the strength curve
+const SHOWN := 16      # key moments on the first page
+
+static func fresh() -> Dictionary:
+	return {"events": [], "was": {}, "ways": {}, "from": {}, "curve": [], "first": {}, "orders": {}, "chiefs": {}, "camps": [false, false], "t_way": -99.0, "t_curve": -99.0, "lead": 0}
+
+static func add(t: Dictionary, now: float, kind: String, side: int, who: String, more := "", weight := 1) -> void:
+	t.events.append([now, kind, side, who, more, weight])
+
+static func watch(b) -> void:
+	var t: Dictionary = b.tale
+	var now: float = b.now
+	var way: bool = now - t.t_way >= STEP
+	if way: t.t_way = now
+	var men := [0, 0]
+	var full := [0, 0]
+	for u in b.units:
+		if not is_instance_valid(u): continue
+		var id: int = u.get_instance_id()
+		var s: int = u.side
+		full[s] += u.n0
+		if u.alive(): men[s] += u.men
+		var st: String = "gone" if u.state == "gone" or u.men <= 0 else u.state
+		if not t.was.has(id): # new on the field
+			t.was[id] = [st, u.guns_left() if u.d.k == "art" else 0, false]
+			t.from[id] = u.centre()
+			t.ways[id] = PackedVector2Array([u.centre()])
+			if now > 20.0: add(t, now, "came", s, u.title, "", 2)
+			continue
+		var w: Array = t.was[id]
+		if st != w[0]:
+			if st == "rout": add(t, now, "ran", s, u.title, "", 2)
+			elif st == "ready" and w[0] == "rout": add(t, now, "back", s, u.title, "", 1)
+			elif st == "gone" and w[0] == "ready": add(t, now, "lost", s, u.title, "", 2)
+			w[0] = st
+		if u.d.k == "art":
+			var g: int = u.guns_left()
+			if g < w[1]: add(t, now, "gun", s, u.title, str(w[1] - g), 2)
+			w[1] = g
+		var fights: bool = not u.fighting.is_empty()
+		if fights and not w[2]:
+			var e = u.fighting[0] if u.fighting[0] is Object else null
+			if e != null and is_instance_valid(e) and e.get("title") != null:
+				if u.is_cav() and u.charge:
+					var told := false # not twice within a minute, and not again from the other side
+					for q in t.events:
+						if q[1] == "charge" and now - q[0] < 60.0 and (q[3] == u.title and q[4] == e.title or now - q[0] < 8.0 and q[3] == e.title and q[4] == u.title): told = true
+					if not told: add(t, now, "charge", s, u.title, e.title, 2)
+				elif not t.first.has("steel"):
+					t.first["steel"] = true
+					add(t, now, "steel", s, u.title, e.title, 2)
+		w[2] = fights
+		if not t.first.has("shot") and u.men < u.n0:
+			t.first["shot"] = true
+			add(t, now, "shot", s, u.title, "", 2)
+		if way and st == "ready": # only while they are in order: where men ran to is not a move of the battle
+			var l: PackedVector2Array = t.ways[id]
+			if l.size() < 120 and l[l.size() - 1].distance_to(u.centre()) > 12.0:
+				l.append(u.centre())
+				t.ways[id] = l
+	for k in b.corps.size(): # what the generals were told, and what they chose
+		var c: Dictionary = b.corps[k]
+		var o: String = c.get("order", "")
+		if o == "feint" and (k >= b.mine or c.get("side", 1) != 0): o = "attack" # v0.073: of the enemy's feints nothing is written down, not even afterwards
+		if t.orders.get(k, o) != o and now > 2.0 and c.get("men0", 1) > 0: add(t, now, "order", 0 if k < b.mine else c.get("side", 1), c.get("n", ""), o, 1)
+		t.orders[k] = o
+	for s in b.suites:
+		if not is_instance_valid(s): continue
+		var id: int = s.get_instance_id()
+		var n: int = s.hits.size()
+		if n > t.chiefs.get(id, 0):
+			var h: Array = s.hits[n - 1]
+			add(t, now, "chief", s.side, str(h[0]), str(h[1]), 3)
+		t.chiefs[id] = n
+	for s in 2:
+		var k = b.parks[s]
+		if k != null and k.lost and not t.camps[s]:
+			t.camps[s] = true
+			add(t, now, "camp", s, "", k.taker.title if k.get("taker") != null and is_instance_valid(k.taker) else "", 3)
+	if now - t.t_curve >= CURVE:
+		t.t_curve = now
+		t.curve.append([now, men[0], men[1]])
+		var mine: float = 1.0 - float(men[0]) / maxi(1, full[0]) # who has the better of it, told when it changes
+		var his: float = 1.0 - float(men[1]) / maxi(1, full[1])
+		var lead: int = 1 if his > mine + 0.08 else -1 if mine > his + 0.08 else t.lead if absf(his - mine) > 0.04 else 0
+		if lead != t.lead and lead != 0: add(t, now, "turn", 0 if lead > 0 else 1, "", "", 2)
+		t.lead = lead
+
+static func clock(x: float) -> String:
+	return "%d:%02d" % [int(x) / 60, int(x) % 60]
+
+static func several(l: Array) -> String:
+	if l.size() == 1: return "the %s" % l[0]
+	if l.size() == 2: return "the %s and the %s" % [l[0], l[1]]
+	if l.size() == 3: return "the %s, the %s and the %s" % [l[0], l[1], l[2]]
+	return "the %s, the %s and %d more" % [l[0], l[1], l.size() - 2]
+
+# the moments as lines: [time, text, good for him, weight]. The same thing to the same side within 40 s is told once
+static func lines(b) -> Array:
+	var t: Dictionary = b.tale
+	var out := []
+	var ev: Array = t.events
+	var used := {}
+	for i in ev.size():
+		if used.has(i): continue
+		var e: Array = ev[i]
+		var who := [e[3]]
+		if e[1] in ["ran", "back", "lost", "came", "gun"]:
+			for j in range(i + 1, ev.size()):
+				if ev[j][0] - e[0] > 40.0: break
+				if ev[j][1] == e[1] and ev[j][2] == e[2] and not used.has(j):
+					used[j] = true
+					if not who.has(ev[j][3]): who.append(ev[j][3])
+		var ours: bool = e[2] == 0
+		var side_ := "Your" if ours else "The enemy's"
+		var n: int = who.size()
+		var s := ""
+		var good := ours
+		match e[1]:
+			"shot": s = "The first men fall: the %s is under fire." % e[3]
+			"steel": s = "The first bayonets cross: the %s against the %s." % [e[3], e[4]]
+			"charge":
+				s = "%s %s charges the %s." % [side_, e[3], e[4]]
+			"ran":
+				s = ("%s %s breaks and runs." % [side_, e[3]]) if n == 1 else "%d of %s regiments break and run: %s." % [n, "your" if ours else "their", several(who)]
+				good = not ours
+			"back": s = ("%s %s rallies." % [side_, e[3]]) if n == 1 else "%d of %s regiments rally: %s." % [n, "your" if ours else "their", several(who)]
+			"lost":
+				s = ("%s %s is destroyed or leaves the field." % [side_, e[3]]) if n == 1 else "%d of %s regiments are destroyed or leave the field: %s." % [n, "your" if ours else "their", several(who)]
+				good = not ours
+			"came": s = ("The %s arrives on the field%s." % [e[3], "" if ours else ", for the enemy"]) if n == 1 else "%d regiments arrive %s: %s." % [n, "to help you" if ours else "for the enemy", several(who)]
+			"gun":
+				s = "%s %s loses %s." % [side_, e[3], "a gun" if e[4] == "1" else e[4] + " guns"] if n == 1 else "%s batteries lose guns: %s." % [side_, several(who)]
+				good = not ours
+			"order":
+				var name_: String = General.ORDER[e[4]][3].to_lower() if General.ORDER.has(e[4]) and General.ORDER[e[4]].size() > 3 else "you lead it yourself" if e[4] == "own" else e[4]
+				s = "%s %s: %s." % [side_, e[3], name_]
+			"chief":
+				s = "%s %s is %s." % ["Your general" if ours else "Their general", e[3], e[4]]
+				good = not ours
+			"camp":
+				s = "Your camp and its wagons are lost." if ours else "The enemy's camp is taken%s." % ("" if e[4] == "" else " by the " + e[4])
+				good = not ours
+			"turn": s = "The day turns your way." if ours else "The day turns against you."
+		if s != "": out.append([e[0], s, good, e[5] + (1 if n > 2 else 0)])
+	return out
+
+static func chosen(b) -> Array: # the ones that weigh most, in the order they happened
+	var l := lines(b)
+	if l.size() <= SHOWN: return l
+	var by := l.duplicate()
+	by.sort_custom(func(p, q): return p[3] > q[3] or p[3] == q[3] and p[0] < q[0])
+	by = by.slice(0, SHOWN)
+	by.sort_custom(func(p, q): return p[0] < q[0])
+	return by
+
+static func down(u) -> int: return u.n0 - maxi(0, u.men)
+
+static func table(b, side: int) -> Array: # [heading or regiment, began, lost, prisoners, they put out of the fight, how it ended, is heading]
+	var out := []
+	var groups := {}
+	var names := {}
+	for u in b.units:
+		if not is_instance_valid(u) or u.side != side: continue
+		var k: int = u.corps if u.corps >= 0 and u.corps < b.corps.size() else -1
+		if u.ally: k = -2
+		if not groups.has(k): groups[k] = []
+		groups[k].append(u)
+		names[k] = "Allies" if k == -2 else "" if k < 0 else "%s, %s" % [b.corps[k].n, b.corps[k].chief.get("n", "")] if b.corps[k].chief.get("n", "") != "" else b.corps[k].n
+	var ks := groups.keys()
+	ks.sort()
+	for k in ks:
+		var l: Array = groups[k]
+		if ks.size() > 1:
+			var a := 0
+			var d := 0
+			var c := 0
+			var h := 0
+			for u in l:
+				a += u.n0
+				d += down(u)
+				c += u.captured
+				h += u.kills + u.taken
+			out.append([names[k] if names[k] != "" else "Without a corps", a, d, c, h, "", true])
+		for u in l: out.append([u.title, u.n0, down(u), u.captured, u.kills + u.taken, "lost" if u.men <= 0 or u.state == "gone" else "ran" if u.state == "rout" else "ran and came back" if u.routs > 0 else "held", false])
+	return out
+
+static func guns(b, side: int) -> Array: # [guns brought, guns lost]
+	var all := 0
+	var gone := 0
+	for u in b.units:
+		if is_instance_valid(u) and u.side == side and u.d.k == "art":
+			all += u.d.guns
+			gone += u.d.guns - u.guns_left()
+	return [all, gone]
+
+static func honours(b) -> Array: # who is named, and for what
+	var out := []
+	var mine: Array = b.units.filter(func(u): return is_instance_valid(u) and u.side == 0 and not u.ally)
+	var by := mine.duplicate()
+	by.sort_custom(func(p, q): return p.kills + p.taken > q.kills + q.taken)
+	for i in mini(3, by.size()):
+		var u = by[i]
+		if u.kills + u.taken < 8: break
+		out.append("%s under %s: %d enemies put out of the fight%s." % [u.title, u.officer, u.kills + u.taken, "" if u.taken == 0 else ", %d of them prisoners" % u.taken])
+	var rock = null
+	for u in mine:
+		if u.routs == 0 and u.men > 0 and u.state == "ready" and float(down(u)) / maxi(1, u.n0) >= 0.25 and (rock == null or down(u) > down(rock)): rock = u
+	if rock != null and not by.slice(0, 3).has(rock): out.append("%s under %s lost %d of %d men and never gave way." % [rock.title, rock.officer, down(rock), rock.n0])
+	elif rock != null: out.append("The %s lost %d of %d men and never gave way." % [rock.title, down(rock), rock.n0])
+	var foe = null
+	for u in b.units:
+		if is_instance_valid(u) and u.side == 1 and (foe == null or u.kills + u.taken > foe.kills + foe.taken): foe = u
+	if foe != null and foe.kills + foe.taken >= 8: out.append("The enemy's best: the %s, who put %d of your men out of the fight." % [foe.title, foe.kills + foe.taken])
+	return out
+
+# ---------- the page ----------
+
+static func page(m, v: VBoxContainer) -> void: # three leaves under the totals: how it went, every regiment, the map
+	var b = m.battle
+	if b == null or b.tale.events.is_empty() and b.tale.curve.is_empty(): return
+	var leaves := []
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 6)
+	v.add_child(tabs)
+	var hold := Control.new()
+	hold.name = "leaves"
+	hold.custom_minimum_size = Vector2(1020, clampf(m.get_viewport().get_visible_rect().size.y * 0.53, 330.0, 700.0)) # with the head and the buttons the window takes about nine tenths of the height
+	v.add_child(hold)
+	var names := ["How it went", "Your regiments", "The enemy's", "The field"]
+	var btns := []
+	for i in names.size():
+		var leaf: Control
+		if i == 0: leaf = story(m, b)
+		elif i == 3: leaf = Field.new(b)
+		else: leaf = roll(m, b, i - 1)
+		leaf.set_anchors_preset(Control.PRESET_FULL_RECT)
+		leaf.visible = i == 0
+		hold.add_child(leaf)
+		leaves.append(leaf)
+		var bt: Button = m.button(names[i], func(): pass)
+		bt.name = "leaf%d" % i
+		bt.toggle_mode = true
+		bt.button_pressed = i == 0
+		btns.append(bt)
+		tabs.add_child(bt)
+	for i in btns.size():
+		btns[i].pressed.connect(func():
+			for j in leaves.size():
+				leaves[j].visible = j == i
+				btns[j].button_pressed = j == i)
+
+static func scroll(inside: Control) -> ScrollContainer:
+	var s := ScrollContainer.new()
+	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.add_child(inside)
+	return s
+
+static func story(m, b) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 18)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	for q in chosen(b):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var at: Label = m.label(clock(q[0]), 15, Color(0.70, 0.73, 0.80))
+		at.custom_minimum_size.x = 44
+		at.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		at.autowrap_mode = TextServer.AUTOWRAP_OFF
+		row.add_child(at)
+		var l: Label = m.label(q[1], 15, Color(0.80, 0.92, 0.74) if q[2] else Color(1.0, 0.74, 0.66))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		v.add_child(row)
+	if v.get_child_count() == 0: v.add_child(m.label("Nothing worth telling happened.", 15, Color(0.70, 0.73, 0.80)))
+	var left := scroll(v)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.5
+	h.add_child(left)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 5)
+	var c := Curve_.new(b)
+	c.custom_minimum_size = Vector2(300, 96)
+	right.add_child(c)
+	var g0 := guns(b, 0)
+	var g1 := guns(b, 1)
+	var took := 0
+	var gave := 0
+	for u in b.units:
+		if not is_instance_valid(u): continue
+		if u.side == 0: gave += u.captured
+		else: took += u.captured
+	var facts := []
+	if g0[0] + g1[0] > 0: facts.append("Guns: you lost %d of %d, the enemy %d of %d." % [g0[1], g0[0], g1[1], g1[0]])
+	facts.append("Prisoners: you took %s, the enemy took %s." % [m.comma(took), m.comma(gave)])
+	for f in facts + honours(b):
+		var l: Label = m.label(f, 14, Color(0.96, 0.90, 0.68))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		right.add_child(l)
+	h.add_child(scroll(right))
+	h.get_child(1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return h
+
+static func roll(m, b, side: int) -> Control:
+	var g := GridContainer.new()
+	g.columns = 6
+	g.add_theme_constant_override("h_separation", 22)
+	g.add_theme_constant_override("v_separation", 2)
+	for t in ["", "Began", "Lost", "Prisoners", "Put out of the fight", "At the end"]:
+		var l: Label = m.label(t, 13, Color(0.70, 0.73, 0.80))
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		g.add_child(l)
+	for q in table(b, side):
+		var col := Color(0.96, 0.84, 0.50) if q[6] else Color(1.0, 0.70, 0.62) if q[5] in ["lost", "ran"] else Color(0.95, 0.93, 0.86)
+		for i in 6:
+			var l: Label = m.label(str(q[i]) if i == 0 or i == 5 else m.comma(q[i]), 15 if q[6] else 14, col)
+			l.autowrap_mode = TextServer.AUTOWRAP_OFF
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if i == 0 else HORIZONTAL_ALIGNMENT_RIGHT if i < 5 else HORIZONTAL_ALIGNMENT_CENTER
+			if i == 0: l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			g.add_child(l)
+	return scroll(g)
+
+class Curve_ extends Control: # the men of both armies over the time of the battle
+	var b
+	func _init(b_) -> void: b = b_
+	func _draw() -> void:
+		var l: Array = b.tale.curve
+		var r := Rect2(Vector2(0, 14), size - Vector2(0, 28))
+		draw_rect(r, Color(0, 0, 0, 0.25))
+		draw_rect(r, Color(0.66, 0.50, 0.23, 0.6), false, 1.0)
+		var f := Paper.serif()
+		draw_string(f, Vector2(0, 10), "Men in the ranks", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.70, 0.73, 0.80))
+		for s in 2: draw_string(f, Vector2(0, 10), Data.NATION[b.nations[s]].n, HORIZONTAL_ALIGNMENT_RIGHT, size.x - (0.0 if s == 1 else f.get_string_size(Data.NATION[b.nations[1]].n, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 12.0), 12, Data.NATION[b.nations[s]].side.lightened(0.35))
+		if l.size() < 2: return
+		var top := 1.0
+		for q in l: top = maxf(top, maxf(q[1], q[2]))
+		var t0: float = l[0][0]
+		var t1: float = l[l.size() - 1][0]
+		for s in 2:
+			var p := PackedVector2Array()
+			for q in l: p.append(r.position + Vector2(r.size.x * (q[0] - t0) / maxf(1.0, t1 - t0), r.size.y * (1.0 - q[1 + s] / top * 0.94)))
+			draw_polyline(p, Data.NATION[b.nations[s]].side.lightened(0.35), 2.0, true)
+		draw_string(f, Vector2(0, size.y - 1), Tale.clock(t0), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.70, 0.73, 0.80))
+		draw_string(f, Vector2(0, size.y - 1), Tale.clock(t1), HORIZONTAL_ALIGNMENT_RIGHT, size.x, 11, Color(0.70, 0.73, 0.80))
+
+class Field extends Control: # the field from above: where each regiment began, its way, and where it ended
+	var b
+	func _init(b_) -> void: b = b_
+	func _draw() -> void:
+		var t: Dictionary = b.tale
+		var box := Rect2()
+		var any := false
+		for id in t.ways:
+			for p in t.ways[id]:
+				box = Rect2(p, Vector2.ZERO) if not any else box.expand(p)
+				any = true
+		for u in b.units:
+			if is_instance_valid(u) and u.state == "ready" and u.men > 0:
+				box = Rect2(u.centre(), Vector2.ZERO) if not any else box.expand(u.centre())
+				any = true
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.16, 0.20, 0.13, 0.9))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.66, 0.50, 0.23, 0.7), false, 1.0)
+		if not any: return
+		box = box.grow(60.0)
+		var k := minf(size.x / box.size.x, size.y / box.size.y)
+		var o := (size - box.size * k) * 0.5
+		var to := func(p: Vector2) -> Vector2: return o + Vector2(p.x - box.position.x, box.end.y - p.y) * k # his side is at the bottom
+		var f := Paper.serif()
+		var big: bool = b.units.size() > 44 # a great battle: one arrow for each corps (or side), and every regiment only where it ended
+		if big:
+			var sums := {}
+			for u in b.units:
+				if not is_instance_valid(u) or not t.from.has(u.get_instance_id()) or u.state != "ready" or u.men <= 0: continue
+				var key_ := "%d/%d" % [u.side, u.corps]
+				if not sums.has(key_): sums[key_] = [Vector2.ZERO, Vector2.ZERO, 0, u.key.left(2)]
+				sums[key_][0] += t.from[u.get_instance_id()]
+				sums[key_][1] += u.centre()
+				sums[key_][2] += 1
+			for key_ in sums:
+				var q: Array = sums[key_]
+				var a: Vector2 = to.call(q[0] / q[2])
+				var z: Vector2 = to.call(q[1] / q[2])
+				if a.distance_to(z) < 10.0: continue
+				var col_: Color = Data.NATION[q[3]].side.lightened(0.30)
+				var d := (z - a).normalized()
+				draw_line(a, z - d * 10.0, Color(col_, 0.55), 3.0, true)
+				draw_colored_polygon(PackedVector2Array([z, z - d * 13.0 + d.orthogonal() * 6.0, z - d * 13.0 - d.orthogonal() * 6.0]), Color(col_, 0.75))
+		for u in b.units:
+			if not is_instance_valid(u): continue
+			var id: int = u.get_instance_id()
+			if not t.ways.has(id): continue
+			var col: Color = Data.NATION[u.key.left(2)].side.lightened(0.30)
+			var l: PackedVector2Array = t.ways[id]
+			var pts := PackedVector2Array()
+			for p in l: pts.append(to.call(p))
+			if u.state == "ready" and u.men > 0: pts.append(to.call(u.centre()))
+			if not big: draw_rect(Rect2(pts[0] - Vector2(4, 1.5), Vector2(8, 3)), Color(col, 0.28))
+			if pts.size() > 1 and not big: draw_polyline(pts, Color(col, 0.26), 0.8, true)
+			var e := pts[pts.size() - 1]
+			if not big and pts.size() > 1 and pts[pts.size() - 2].distance_to(e) > 6.0: # an arrowhead
+				var d := (e - pts[pts.size() - 2]).normalized()
+				draw_colored_polygon(PackedVector2Array([e - d * 6.0, e - d * 11.0 + d.orthogonal() * 2.5, e - d * 11.0 - d.orthogonal() * 2.5]), Color(col, 0.4))
+			if u.men <= 0 or u.state == "gone":
+				for s in [-1.0, 1.0]: draw_line(e + Vector2(-4 * s, -4), e + Vector2(4 * s, 4), col.lightened(0.3), 2.0, true)
+			elif u.state == "rout": draw_arc(e, 4.0, 0, TAU, 12, Color.WHITE, 1.6, true)
+			else:
+				var w := 15.0 if u.d.k == "inf" else 11.0
+				draw_rect(Rect2(e - Vector2(w * 0.5, 3.5), Vector2(w, 7)), col.lightened(0.15))
+				draw_rect(Rect2(e - Vector2(w * 0.5, 3.5), Vector2(w, 7)), Color(0, 0, 0, 0.9), false, 1.0)
+				if u.d.k == "cav": draw_line(e + Vector2(-w * 0.5, 2), e + Vector2(w * 0.5, -2), Color(0, 0, 0, 0.8), 1.0)
+				elif u.d.k == "art": draw_circle(e, 1.3, Color(0, 0, 0, 0.9))
+		for c in b.corps: # the names of the corps where their men ended
+			var at := Vector2.ZERO
+			var n := 0
+			for u in b.units:
+				if is_instance_valid(u) and u.corps >= 0 and u.corps < b.corps.size() and b.corps[u.corps] == c and u.men > 0 and u.state != "gone":
+					at += u.centre()
+					n += 1
+			if n > 0:
+				var p: Vector2 = to.call(at / n)
+				draw_string_outline(f, p + Vector2(-60, -7), c.n, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color(0, 0, 0, 0.8))
+				draw_string(f, p + Vector2(-60, -7), c.n, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color(1.0, 0.93, 0.74))
+		draw_string(f, Vector2(8, size.y - 8), ("Arrow: where each corps went.  " if big else "Pale mark: where they began.  Thin line: their way.  ") + "Bar: where they stood at the end.  Ring: running.  Cross: lost.", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.86, 0.84, 0.76))
+		var bar_ := 200.0 * k
+		draw_line(Vector2(size.x - 14 - bar_, 14), Vector2(size.x - 14, 14), Color.WHITE, 2.0)
+		draw_string(f, Vector2(size.x - 14 - bar_, 28), "200 m", HORIZONTAL_ALIGNMENT_CENTER, bar_, 11, Color.WHITE)

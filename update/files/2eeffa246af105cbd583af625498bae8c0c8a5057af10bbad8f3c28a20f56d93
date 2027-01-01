@@ -1,0 +1,570 @@
+class_name Works
+# Field works on the battlefield: redoubt, fleche, breastwork, gun position, felled trees, chevaux-de-frise, wolf pits.
+# They are part of the ground: drawn once into a picture of heights that Land.h() and land() in ground.gdshaderinc both read.
+# A piece is a dictionary: k (kind), at (middle of its crest), out (1.0: its front is towards +z), hx (half its width), cond (0 to 1), u (who holds it), guns
+# Only static functions. During a battle the march threads read them, and nothing here changes then except cond and u, on the main thread.
+# How they come to be there is in sites.gd
+
+static var on := false
+static var side := 0                  # whose they are
+static var list := []
+static var high := PackedFloat32Array() # metres above or below the old ground, and what lies there: two numbers for each cell
+static var code := PackedByteArray()  # what a man meets there: 0 nothing, 1 bank or ditch, 2 felled trees, 3 chevaux-de-frise, 4 pits
+static var x0 := 0.0
+static var z0 := 0.0
+static var pic: ImageTexture
+
+const CELL := 0.5
+const NX := 1536
+const NZ := 384
+const LINE := 152.0                   # where the crests lie, from the middle of the field
+const AHEAD := 40.0                   # and how far before them the obstacles
+
+static func W(k: String): return Data.WORKS[k]
+
+static var bare := Rect2()            # no tree stands here
+
+static func wanted(s: String) -> Dictionary: # for tests: 0:redoubt=1,breast=2 is what side 0 has dug
+	var o := {"side": int(s.get_slice(":", 0)), "what": {}}
+	for q in s.get_slice(":", 1).split(","): o.what[q.get_slice("=", 0)] = int(q.get_slice("=", 1))
+	return o
+
+static func off() -> void:
+	on = false
+	bare = Rect2()
+	list = []
+	high = PackedFloat32Array()
+	code = PackedByteArray()
+	RenderingServer.global_shader_parameter_set("field_dig", Vector4(0, 0, 0, 0))
+
+# ---------- the shape ----------
+
+static func up(x: float, z: float) -> float: # must match dug() in ground.gdshaderinc
+	var u := (x - x0) / CELL - 0.5
+	var v := (z - z0) / CELL - 0.5
+	if u < 0.0 or v < 0.0 or u >= NX - 1 or v >= NZ - 1: return 0.0
+	var i := int(u)
+	var j := int(v)
+	var a := u - i
+	var b := v - j
+	var q := (j * NX + i) * 2
+	return (high[q] * (1.0 - a) + high[q + 2] * a) * (1.0 - b) + (high[q + NX * 2] * (1.0 - a) + high[q + NX * 2 + 2] * a) * b
+
+static func what(x: float, z: float) -> int: # what a man meets here
+	var i := int((x - x0) / CELL)
+	var j := int((z - z0) / CELL)
+	return code[j * NX + i] if x > x0 and z > z0 and i < NX and j < NZ else 0
+
+static func own(p: Dictionary, x: float, z: float) -> Vector2: return Vector2(x - p.at.x, (z - p.at.y) * p.out) # in its own axes: y is outward
+
+static func away(p: Dictionary, q: Vector2) -> float: # metres outside its crest, below zero inside. 99 where it has none
+	match p.k:
+		"redoubt": # closed all round, but for the way in
+			var h: float = p.hx
+			var a := absf(q.x) - h
+			var b := absf(q.y + h) - h
+			return maxf(a, b) if a <= 0.0 or b <= 0.0 else Vector2(a, b).length()
+		"fleche": return (q.y - (0.5 * p.hx - absf(q.x)) * SLANT) / sqrt(1.0 + SLANT * SLANT) if absf(q.x) <= p.hx else 99.0
+		"breast", "battery", "gabion": return q.y if absf(q.x) <= p.hx else 99.0
+	return 99.0
+
+const SLANT := 0.62                   # how sharply the two faces of a fleche run back
+# metres outside the crest, metres high: a bank, the ditch it came out of, and inside a step to stand on
+const SHAPE := {
+	"redoubt": [[-4.4, 0.0], [-3.2, 1.0], [-0.5, 1.0], [-0.05, 2.3], [1.5, 2.05], [3.4, -0.1], [4.0, -1.5], [5.6, -1.5], [7.0, 0.0]],
+	"fleche": [[-4.2, 0.0], [-3.0, 0.7], [-0.5, 0.7], [-0.05, 1.95], [1.3, 1.75], [3.0, -0.1], [3.6, -1.2], [5.0, -1.2], [6.2, 0.0]],
+	"breast": [[-0.5, 0.0], [-0.05, 1.25], [1.0, 1.15], [2.2, 0.0], [2.8, -0.7], [3.9, -0.7], [4.9, 0.0]],
+	"battery": [[-0.5, 0.0], [-0.05, 1.3], [1.9, 1.2], [3.2, 0.0], [3.8, -0.8], [5.0, -0.8], [6.2, 0.0]],
+	"gabion": [[-0.3, 0.0], [-0.05, 0.3], [0.9, 0.3], [1.5, 0.0]]} # v0.073: two rows of baskets on a low heap of earth, no ditch: quick to set up
+
+static func height(p: Dictionary, q: Vector2) -> float:
+	var s: Array = SHAPE[p.k]
+	var d := away(p, q)
+	if d >= s[-1][0] or d <= s[0][0]: return 0.0
+	var h := 0.0
+	for i in s.size() - 1:
+		if d <= s[i + 1][0]:
+			h = lerpf(s[i][1], s[i + 1][1], (d - s[i][0]) / (s[i + 1][0] - s[i][0]))
+			break
+	if p.k == "redoubt":
+		if q.y < -p.hx and absf(q.x) < 5.0: h *= smoothstep(2.4, 3.6, absf(q.x)) # the way in
+	else: h *= smoothstep(0.0, 1.6, p.hx - absf(q.x))
+	if p.k == "battery" and d > -0.6 and d < 3.2: # an opening before each gun
+		for g in p.guns: h *= lerpf(0.42, 1.0, smoothstep(0.55 + maxf(0.0, d) * 0.3, 0.95 + maxf(0.0, d) * 0.45, absf(q.x - g)))
+	return h * lerpf(0.75, 1.0, p.cond)
+
+static func reach(p: Dictionary) -> Rect2: # the ground it covers, in its own axes
+	match p.k:
+		"redoubt": return Rect2(-p.hx - 8.0, -p.hx * 2.0 - 8.0, p.hx * 2.0 + 16.0, p.hx * 2.0 + 16.0)
+		"fleche": return Rect2(-p.hx - 1.0, -p.hx * 0.5 * SLANT - 7.0, p.hx * 2.0 + 2.0, p.hx * SLANT + 17.0)
+		"abatis": return Rect2(-p.hx, -3.5, p.hx * 2.0, 7.0)
+		"horses": return Rect2(-p.hx, -1.1, p.hx * 2.0, 2.2)
+		"stakes": return Rect2(-p.hx, -1.6, p.hx * 2.0, 3.2)
+		"gabion": return Rect2(-p.hx - 1.0, -2.5, p.hx * 2.0 + 2.0, 5.0)
+		"pits": return Rect2(-p.hx, -4.6, p.hx * 2.0, 9.2)
+	return Rect2(-p.hx - 1.0, -2.5, p.hx * 2.0 + 2.0, 10.0)
+
+static func pit(q: Vector2, hx: float) -> float: # metres from the middle of the nearest pit
+	var r := clampf(roundf(q.y / 2.6), -1.0, 1.0)
+	var s := 1.4 if absf(r) == 1.0 else 0.0
+	var c := clampf(roundf((q.x - s) / 2.8) * 2.8 + s, -hx + 1.0, hx - 1.0)
+	return Vector2(q.x - c, q.y - r * 2.6).length()
+
+static func build() -> void: # everything in the list into the ground
+	x0 = -NX * CELL * 0.5
+	z0 = -LINE - 66.0 if side == 0 else LINE + 66.0 - NZ * CELL
+	high.resize(NX * NZ * 2)
+	high.fill(0.0)
+	code.resize(NX * NZ)
+	code.fill(0)
+	for p in list:
+		var r := reach(p)
+		var a := Vector2(p.at.x + r.position.x, p.at.y + (r.position.y if p.out > 0.0 else -r.end.y))
+		for j in range(maxi(0, int((a.y - z0) / CELL)), mini(NZ, int((a.y + r.size.y - z0) / CELL) + 1)):
+			for i in range(maxi(0, int((a.x - x0) / CELL)), mini(NX, int((a.x + r.size.x - x0) / CELL) + 1)):
+				var q := own(p, x0 + (i + 0.5) * CELL, z0 + (j + 0.5) * CELL)
+				if not r.has_point(q): continue
+				var n := j * NX + i
+				match p.k:
+					"abatis": code[n] = 2
+					"horses": code[n] = 3
+					"stakes": code[n] = 5
+					"pits":
+						var l := pit(q, p.hx)
+						high[n * 2] = -1.0 * (1.0 - smoothstep(0.45, 0.95, l)) + 0.12 * (1.0 - smoothstep(0.1, 0.5, absf(l - 1.2)))
+						high[n * 2 + 1] = 2.0 if l < 1.5 else maxf(high[n * 2 + 1], 1.0)
+						code[n] = 4
+					_:
+						var h := height(p, q)
+						var d := away(p, q)
+						if h != 0.0: high[n * 2] = h
+						high[n * 2 + 1] = 2.0 if h != 0.0 or p.k != "breast" and d < 0.0 and d > -6.0 else maxf(high[n * 2 + 1], 1.0)
+						if h != 0.0 and d > -0.5 and absf(h) > 0.25: code[n] = 1
+	pic = ImageTexture.create_from_image(Image.create_from_data(NX, NZ, false, Image.FORMAT_RGF, high.to_byte_array()))
+	RenderingServer.global_shader_parameter_set("field_works", pic.get_rid())
+	RenderingServer.global_shader_parameter_set("field_dig", Vector4(x0, z0, 1.0 / CELL, 1.0))
+	on = true
+
+# ---------- where each stands, and who holds it ----------
+
+const STAKES := 10.0 # metres before the line
+static func lay(b: Battle, s: int, what_: Dictionary, cond := 1.0) -> void: # what_: how many of each kind
+	off()
+	side = s
+	var out := 1.0 if s == 0 else -1.0
+	var main := []
+	var troops := b.units.filter(func(u): return u.side == s and not u.ally)
+	var guns := troops.filter(func(u): return u.d.k == "art")
+	guns.sort_custom(func(p, q): return p.d.guns - (20 if p.d.has("lob") else 0) > q.d.guns - (20 if q.d.has("lob") else 0)) # howitzers fire over everything and need no opening
+	for k in ["redoubt", "fleche", "battery", "breast", "gabion"]:
+		for q in mini(int(what_.get(k, 0)), int(W(k).most)):
+			var p := {"k": k, "out": out, "cond": cond, "u": null, "hx": W(k).half, "guns": []}
+			if k == "battery":
+				var n: int = guns.pop_front().d.guns if not guns.is_empty() else 4
+				p.hx = n * 6.5 + 1.0
+				for g in n: p.guns.append((g - (n - 1) * 0.5) * 13.0)
+			main.append(p)
+	# the strongest in the middle, the others beside it, turn about
+	var row := []
+	for i in main.size():
+		if i % 2 == 0: row.append(main[i])
+		else: row.push_front(main[i])
+	var wide := row.reduce(func(t, p): return t + p.hx * 2.0 + 16.0, -16.0) as float
+	while wide > NX * CELL - 60.0: wide -= row.pop_back().hx * 2.0 + 16.0
+	var x := -wide * 0.5
+	for p in row:
+		p.at = Vector2(x + p.hx, -LINE * out)
+		x += p.hx * 2.0 + 16.0
+		list.append(p)
+	var before := [] # trees and stakes some way ahead of them, pits before those
+	for k in ["abatis", "horses", "pits"]: for q in mini(int(what_.get(k, 0)), int(W(k).most)): before.append({"k": k, "out": out, "cond": cond, "u": null, "hx": W(k).half, "guns": []})
+	# v0.073: stakes stand close before the muskets, so that horses come to grief at point-blank range
+	var n_st := mini(int(what_.get("stakes", 0)), int(W("stakes").most))
+	var w_st: float = n_st * (W("stakes").half * 2.0 + 9.0) - 9.0
+	for q in n_st: list.append({"k": "stakes", "out": out, "cond": cond, "u": null, "hx": W("stakes").half, "guns": [], "at": Vector2(-w_st * 0.5 + W("stakes").half + q * (W("stakes").half * 2.0 + 9.0), (-LINE + STAKES) * out)})
+	var deep := 0
+	while not before.is_empty() and deep < 3:
+		var line := before.slice(0, maxi(2, int(maxf(wide, 180.0) / 58.0)))
+		before = before.slice(line.size())
+		var w := line.reduce(func(t, p): return t + p.hx * 2.0 + 9.0, -9.0) as float
+		x = -w * 0.5
+		for p in line:
+			p.at = Vector2(x + p.hx, (-LINE + AHEAD + 14.0 * deep) * out)
+			x += p.hx * 2.0 + 9.0
+			list.append(p)
+		deep += 1
+	if list.is_empty(): return
+	build()
+	man(b)
+
+static func holds(p: Dictionary, u: Battalion) -> bool: # is this work of use to them?
+	return u.d.k == "art" if p.k == "battery" else u.d.k == "inf" and not u.d.get("wild", false) if p.k in ["redoubt", "fleche", "breast", "gabion"] else false
+
+static func post(p: Dictionary, u: Battalion) -> Dictionary: # where they stand in it, as Placing wants it
+	var yaw := 0.0 if p.out > 0.0 else PI
+	match p.k:
+		"redoubt": return {"u": u, "at": p.at - Vector2(0, p.hx * p.out), "yaw": yaw, "w": p.hx * 2.0, "form": "square"}
+		"battery": return {"u": u, "at": p.at - Vector2(0, 3.1 * p.out), "yaw": yaw, "w": u.width, "form": "guns"}
+	return {"u": u, "at": p.at - Vector2(0, (1.0 if p.k == "fleche" else 0.8) * p.out), "yaw": yaw, "w": minf(p.hx * 2.0 - 3.0, u.natural_width("line")), "form": "line"}
+
+static func man(b: Battle) -> void: # the regiments nearest to them go in, the others make room
+	var troops := b.units.filter(func(u): return u.side == side and not u.ally and u.state == "ready")
+	for p in list:
+		var best: Battalion = null
+		var bd := 1e9
+		for u in troops:
+			if u.work >= 0 or not holds(p, u): continue
+			var l: float = u.pos2().distance_to(p.at) + (300.0 if u.role in ["back", "wing"] else 0.0) + (150.0 if u.d.get("light", false) and p.k != "breast" else 0.0) + (absf(u.d.guns - p.guns.size()) * 250.0 + (900.0 if u.d.has("lob") else 0.0) if u.d.k == "art" else 0.0)
+			if l < bd:
+				bd = l
+				best = u
+		if best == null: continue
+		var g := post(p, best)
+		settle(best, p)
+		Placing.set_down(b, g)
+		if best.role == "back": best.role = "front"
+	for u in b.units.filter(func(o): return o.side == side and o.work < 0):
+		var at: Vector2 = u.pos2()
+		for q in 24:
+			if clear(u) and not b.units.any(func(o): return o != u and o.side == side and Placing.clash(u, o)): break
+			var g := Placing.now_at(u)
+			g.at = at - Vector2(0, (q + 1) * 9.0 * (1.0 if side == 0 else -1.0))
+			Placing.set_down(b, g)
+
+static func clear(u: Battalion) -> bool: # does he stand on none of them?
+	for p in list:
+		var r := reach(p).grow(3.0)
+		for i in 9: for z in [u.z0, (u.z0 + u.z1) * 0.5, u.z1]:
+			var w := u.to_field(lerpf(-u.hx, u.hx, i / 8.0), z)
+			if r.has_point(own(p, w.x, w.y)): return false
+	return true
+
+static func settle(u: Battalion, p: Dictionary) -> void: # they are at home in it
+	leave(u)
+	p.u = u
+	u.work = list.find(p)
+	u.bend = SLANT if p.k == "fleche" else 0.0
+	u.round_ = p.hx - 0.8 if p.k == "redoubt" else 0.0
+
+static func leave(u: Battalion) -> void:
+	if u.work < 0: return
+	if u.work < list.size() and list[u.work].u == u: list[u.work].u = null
+	u.work = -1
+	u.bend = 0.0
+	u.round_ = 0.0
+
+static func near(u: Battalion, at: Vector2) -> Dictionary: # a work that is free for them where they are sent
+	if not on: return {}
+	var best := {}
+	var bd := 1e9
+	for p in list:
+		if u.side != side or not holds(p, u) or p.u != null and p.u != u and p.u.state == "ready" and p.u.men > 0: continue
+		if p.k == "battery" and u.d.guns > p.guns.size() + 1: continue
+		var q := own(p, at.x, at.y)
+		if absf(q.x) > p.hx + 4.0 or q.y > 7.0 or q.y < (-p.hx * 2.0 - 4.0 if p.k == "redoubt" else -14.0): continue
+		var l: float = at.distance_to(p.at)
+		if l < bd:
+			bd = l
+			best = p
+	return best
+
+static func piece(u: Battalion) -> Dictionary: return list[u.work] if on and u.work >= 0 and u.work < list.size() else {}
+
+static func there(u: Battalion) -> bool: # they stand in it now, and are not only on the way
+	var p := piece(u)
+	if p.is_empty() or u.state != "ready": return false
+	var m := own(p, u.mid.x, u.mid.y)
+	return reach(p).grow_side(SIDE_TOP, 9.0).has_point(m) and m.y < 2.0 # the ranks stand behind the bank
+
+# ---------- what they are good for ----------
+
+static func over(p: Dictionary, from: Vector2, to: Vector2) -> bool: # does the way from outside to him lead over the parapet?
+	var a := own(p, from.x, from.y)
+	var b := own(p, to.x, to.y)
+	if p.k == "redoubt": return away(p, b) < 0.4 and away(p, a) > 1.0 and not (a.y < -p.hx * 2.0 and absf(a.x + (b.x - a.x) * clampf((-p.hx * 2.0 - a.y) / maxf(0.01, b.y - a.y), 0.0, 1.0)) < 2.6)
+	if b.y > 4.0 or b.y < -13.0 or absf(b.x) > p.hx: return false
+	var db := away(p, b)
+	if db > 0.4 or db < -9.0: return false
+	if p.k == "fleche": # its own slant, carried on beyond its ends
+		var da: float = (a.y - (0.5 * p.hx - absf(a.x)) * SLANT) / sqrt(1.0 + SLANT * SLANT)
+		return da > 1.0 and absf(b.x + (a.x - b.x) * -db / maxf(0.01, da - db)) < p.hx
+	return a.y > 1.0 and absf(b.x + (a.x - b.x) * -b.y / maxf(0.01, a.y - b.y)) < p.hx
+
+static func cover(from: Vector2, to: Vector2) -> float: # the part of the balls that still find him
+	for p in list:
+		if not SHAPE.has(p.k) or absf(to.x - p.at.x) > p.hx + 2.0 or absf(to.y - p.at.y) > 40.0: continue
+		if over(p, from, to): return lerpf(1.0, W(p.k).cover, p.cond)
+	return 1.0
+
+static func strike(b: Battle, shot: Dictionary, a: Vector3, z: Vector3) -> bool: # round shot buries itself in the bank, or skims over it
+	for p in list:
+		if not SHAPE.has(p.k): continue
+		if minf(absf(a.x - p.at.x), absf(z.x - p.at.x)) > p.hx + 9.0 or minf(absf(a.z - p.at.y), absf(z.z - p.at.y)) > 44.0: continue
+		var n := maxi(1, int(Vector2(z.x - a.x, z.z - a.z).length() / 0.8))
+		for i in n:
+			var w := a.lerp(z, (i + 1.0) / n)
+			var q := own(p, w.x, w.z)
+			var d := away(p, q)
+			if d < -0.2 or d > 3.2 or up(w.x, w.z) < 0.3: continue
+			if w.y > Land.h(w.x, w.z): continue
+			if shot.by.work >= 0 and list[shot.by.work] == p: return false # his own gun fires through its opening
+			p.cond = maxf(0.0, p.cond - W("shot_wear"))
+			p.hits = p.get("hits", 0) + 1
+			b.dirt(Vector2(w.x, w.z), 1.6, Vector2(shot.v.x, shot.v.z).normalized())
+			b.sound("thud", Vector2(w.x, w.z), 0.9)
+			if p.u != null and p.u.state == "ready": p.u.last.gun = b.now
+			return true
+	return false
+
+static func edge(u: Battalion, e: Battalion) -> float: # u strikes at e, who stands behind a bank: how much of it tells
+	if e.work < 0: return 1.0
+	var p := piece(e)
+	if p.is_empty() or not there(e): return 1.0
+	var q := own(p, u.mid.x, u.mid.y)
+	if p.k != "redoubt" and (q.y < -2.0 or absf(q.x) > p.hx + 6.0): return 1.0 # round the end of it
+	return lerpf(1.0, W("melee"), p.cond)
+
+static func turned(e: Battalion, from: Vector2) -> bool: # is he before their works, not behind them?
+	var p := piece(e)
+	if p.is_empty() or not there(e): return false
+	return p.k == "redoubt" or own(p, from.x, from.y).y > -2.0
+
+static func bars(x: float, z: float, nx: float, nz: float) -> bool: # horses do not go over a bank, a ditch or felled trees
+	var c := what(nx, nz)
+	return c > 0 and c < 4 and not (what(x, z) in [1, 2, 3])
+
+static func slow(c: int) -> float: return Data.WORKS.climb[c - 1] # metres a second for a man on foot
+
+static func way(x: float, z: float, tx: float, tz: float) -> Vector2: # the next spot on a rider's way round them
+	for p in list:
+		if p.k == "pits" or p.k == "stakes": continue # nobody has told him of those, and the stakes he sees too late
+		if maxf(x, tx) < p.at.x - p.hx - 9.0 or minf(x, tx) > p.at.x + p.hx + 9.0 or maxf(z, tz) < p.at.y - 48.0 or minf(z, tz) > p.at.y + 48.0: continue
+		var r := reach(p)
+		r.position.y += 2.0 if p.k in ["breast", "battery", "gabion"] else 0.0
+		var a := own(p, x, z)
+		var b := own(p, tx, tz)
+		var in_a := r.has_point(a)
+		var in_b := r.has_point(b)
+		if in_a and in_b: continue
+		var rear := Vector2(0.0, r.position.y - 3.0)
+		var to := rear if in_b else b
+		if in_a: to = rear
+		elif not cuts(r, a, to):
+			if in_b and a.distance_to(rear) < 4.0: return Vector2(tx, tz)
+			if not in_b: continue
+		else:
+			var s := 1.0 if a.x + to.x * 0.5 >= 0.0 else -1.0
+			var ex: float = s * (r.end.x + 3.5)
+			var front := Vector2(ex, r.end.y + 3.0)
+			var back := Vector2(ex, r.position.y - 3.0)
+			if absf(a.x) < r.end.x + 1.5: to = front if a.y > 0.0 else back
+			else: to = back if to.y < a.y else front
+		return Vector2(p.at.x + to.x, p.at.y + to.y * p.out)
+	return Vector2(tx, tz)
+
+static func cuts(r: Rect2, a: Vector2, b: Vector2) -> bool: # does the straight way lead through it?
+	var lo := 0.0
+	var hi := 1.0
+	for i in 2:
+		var d := b[i] - a[i]
+		if absf(d) < 0.001:
+			if a[i] < r.position[i] or a[i] > r.end[i]: return false
+			continue
+		var p := (r.position[i] - a[i]) / d
+		var q := (r.end[i] - a[i]) / d
+		lo = maxf(lo, minf(p, q))
+		hi = minf(hi, maxf(p, q))
+	return hi > lo
+
+static func tick(b: Battle, dt: float) -> void: # what lies in wait before them, and who has gone
+	for u in b.units:
+		if u.work >= 0 and (u.state != "ready" or u.men <= 0): leave(u)
+	for p in list:
+		if p.k == "stakes": # v0.073: a horse at speed runs onto them; at a walk it picks its way through
+			var box := Rect2(p.at - Vector2(p.hx, 1.6), Vector2(p.hx * 2.0, 3.2))
+			for u in b.units:
+				if not u.is_cav() or u.state == "gone" or u.men <= 0 or not u.near_box(box.get_center(), p.hx + 6.0): continue
+				for i in u.n0:
+					if u.mf[i] < 0 or u.ac[i] == 4 or not box.has_point(Vector2(u.px[i], u.pz[i])): continue
+					var v := Vector2(u.vx[i], u.vz[i])
+					var fast := v.length()
+					if fast < W("stake_pace") or randf() > dt * W("stake_horse") * fast * p.cond: continue
+					if randf() < W("stake_kill"): u.hurt(i, 9.0, null, "ball", v * 0.3)
+					else: u.bowl_over(i, v * 0.5)
+					u.mo[i] = 0.0 # the charge of this one is over
+					p.hit = p.get("hit", 0) + 1
+			continue
+		if p.k != "pits": continue
+		var r := Rect2(p.at - Vector2(p.hx, 4.6), Vector2(p.hx * 2.0, 9.2))
+		for u in b.units:
+			if u.state == "gone" or u.men <= 0 or not u.near_box(r.get_center(), p.hx + 6.0): continue
+			for i in u.n0:
+				if u.mf[i] < 0 or u.ac[i] == 4 or not r.has_point(Vector2(u.px[i], u.pz[i])): continue
+				var v := Vector2(u.vx[i], u.vz[i])
+				var fast := v.length()
+				if fast < 1.0 or randf() > dt * (W("pit_horse") if u.is_cav() else W("pit_foot")) * minf(fast, 6.0) * p.cond: continue
+				if randf() < (0.45 if u.is_cav() else 0.2): u.hurt(i, 9.0, null, "ball", v * 0.4)
+				else: u.bowl_over(i, v * 0.35)
+
+static func keeps(b: Battle, u: Battalion) -> bool: # a computer army that has dug in waits for the other side to come
+	if not on or u.side != side or b.now > W("wait") or u.is_cav() or not u.fighting.is_empty(): return false
+	if there(u): # they do not leave their bank for a while, unless somebody comes from behind
+		return not b.units.any(func(e): return e.side != side and e.alive() and e.seen and u.gap_to(e) < 25.0 and not turned(u, e.centre()))
+	return not b.units.any(func(e): return e.side != side and e.alive() and e.seen and e.state != "rout" and u.gap_to(e) < 95.0)
+
+static func left() -> float: # how much of them has survived
+	var n := 0
+	var s := 0.0
+	for p in list:
+		n += 1
+		s += p.cond
+	return s / maxi(1, n)
+
+# ---------- what they look like ----------
+
+static func show(into: Node3D, ground: Material) -> void:
+	var logs := Wall.stone(Color(0.42, 0.33, 0.21))
+	logs.set_shader_parameter("wood", 1.0)
+	var beams := [] # small pieces of wood, all in one go
+	var baskets := []
+	var trees := [[], [], []]
+	for p in list:
+		if SHAPE.has(p.k) or p.k == "pits": patch(into, ground, p)
+		var at := func(q: Vector2) -> Vector2: return Vector2(p.at.x + q.x, p.at.y + q.y * p.out)
+		match p.k:
+			"redoubt":
+				for s in 4:
+					var turn := Basis(Vector3.UP, s * PI * 0.5)
+					for i in int(p.hx):
+						var x: float = -p.hx + 1.0 + i * 2.0
+						if s == 2 and absf(x) < 4.0: continue
+						var o := turn * Vector3(x, 0, p.hx)
+						face(beams, at.call(Vector2(o.x, o.z - p.hx)), s * PI * 0.5, 2.0, 1.0, 2.35)
+			"fleche":
+				var a := atan(SLANT)
+				for s in [-1.0, 1.0]:
+					var n := int(p.hx / cos(a) / 2.0)
+					for i in n:
+						var x: float = s * (i + 0.5) / n * p.hx
+						face(beams, at.call(Vector2(x, (0.5 * p.hx - absf(x)) * SLANT)), s * a * p.out, 2.0, 0.7, 2.0)
+			"breast":
+				for i in int(p.hx) - 1: face(beams, at.call(Vector2(-p.hx + 2.0 + i * 2.0, 0)), 0.0, 2.0, 0.0, 1.32)
+			"gabion": # baskets side by side, a second row on the gaps behind
+				var n := int(p.hx * 2.0 / 0.9)
+				for i in n:
+					baskets.append(at.call(Vector2(-p.hx + 0.45 + i * 0.9, 0.2)))
+					if i % 2 == 0: baskets.append(at.call(Vector2(-p.hx + 0.9 + i * 0.9, 0.95)))
+			"stakes": # two rows of sharpened stakes, breast high, slanting at the enemy
+				for r in 2: for i in int(p.hx * 2.0 / 0.55):
+					var q: Vector2 = at.call(Vector2(-p.hx + 0.3 + i * 0.55 + r * 0.27 + randf_range(-0.06, 0.06), -0.6 + r * 1.2))
+					stake(beams, q, Vector3(randf_range(-0.08, 0.08), 0.62, p.out * 0.78), randf_range(1.7, 2.0), 0.075)
+			"battery":
+				var n := int(p.hx * 2.0 / 0.95)
+				for i in n:
+					var x: float = -p.hx + 0.8 + i * (p.hx * 2.0 - 1.6) / (n - 1)
+					if p.guns.any(func(g): return absf(g - x) < 0.95): continue
+					baskets.append(at.call(Vector2(x, -0.35)))
+				for g in p.guns: for s in [-1.0, 1.0]: for k in 2: baskets.append(at.call(Vector2(g + s * (1.12 + 0.32 * (k + 1)), 0.55 + 0.9 * k)))
+			"abatis":
+				var n := int(p.hx * 2.0 / 2.3)
+				for i in n: for k in 2:
+					var q: Vector2 = at.call(Vector2(-p.hx + 1.3 + i * 2.3 + randf_range(-0.6, 0.6) + k * 1.1, -2.4 + k * 1.6 + randf_range(-0.4, 0.4)))
+					trees[randi() % 3].append([q, (0.0 if p.out > 0.0 else PI) + randf_range(-0.45, 0.45)])
+				for i in int(p.hx * 1.6): # sharpened boughs between them
+					var q: Vector2 = at.call(Vector2(randf_range(-p.hx, p.hx), randf_range(0.0, 2.6)))
+					stake(beams, q, Vector3(randf_range(-0.6, 0.6), randf_range(0.35, 0.8), p.out), randf_range(1.5, 2.4), 0.07)
+			"horses":
+				var n := int(p.hx * 2.0 / 3.4)
+				for i in n:
+					var x: float = -p.hx + (i + 0.5) * p.hx * 2.0 / n
+					var q: Vector2 = at.call(Vector2(x, 0))
+					var h := Land.h(q.x, q.y)
+					beams.append(Transform3D(Basis.from_scale(Vector3(3.1, 0.2, 0.2)), Vector3(q.x, h + 0.72, q.y)))
+					for k in 9: for s in [-1.0, 1.0]:
+						var w := Vector2(q.x - 1.4 + k * 0.35, q.y)
+						var way_ := Vector3(0, 0.74, s).normalized()
+						beams.append(Transform3D(lie(way_, 2.1, 0.065), Vector3(w.x + s * 0.04, h + 0.74, w.y)))
+			"pits":
+				for r in [-1, 0, 1]: for i in range(-int(p.hx / 2.8), int(p.hx / 2.8) + 1):
+					var x: float = i * 2.8 + (1.4 if r != 0 else 0.0)
+					if absf(x) < p.hx - 1.0: stake(beams, at.call(Vector2(x, r * 2.6)), Vector3(0, 1, 0.05), 1.0, 0.08)
+	many(into, BoxMesh.new(), logs, beams)
+	if not baskets.is_empty():
+		var g := CylinderMesh.new()
+		g.top_radius = 0.42
+		g.bottom_radius = 0.38
+		g.height = 1.15
+		g.radial_segments = 9
+		g.rings = 1
+		var wicker := Wall.stone(Color(0.50, 0.40, 0.25))
+		wicker.set_shader_parameter("wood", 1.0)
+		many(into, g, wicker, baskets.map(func(q): return Transform3D(Basis(Vector3.UP, q.x * 7.0), Vector3(q.x, Land.ground(q.x, q.y) + 0.60, q.y))))
+	for k in 3:
+		if trees[k].is_empty(): continue
+		var m: Mesh
+		var paint: Material
+		if Fields.has():
+			m = Fields.keep_tree(k)
+			paint = Fields.paint("tree", ["leaves", "bark"])
+		else:
+			var c := CylinderMesh.new()
+			c.top_radius = 0.0
+			c.bottom_radius = 1.4
+			c.height = 6.0
+			m = c
+			var s_ := StandardMaterial3D.new()
+			s_.albedo_color = Color(0.13, 0.19, 0.08)
+			paint = s_
+		many(into, m, paint, trees[k].map(func(q):
+			var f := randf_range(0.42, 0.6)
+			return Transform3D(Basis(Vector3.UP, q[1]) * Basis(Vector3.RIGHT, PI * 0.5 - 0.10) * Basis(Vector3.UP, randf() * TAU) * Basis.from_scale(Vector3(f * 0.8, f, f * 0.8)), Vector3(q[0].x, Land.h(q[0].x, q[0].y) + 0.45, q[0].y))), true)
+
+static func lie(way_: Vector3, l: float, thick: float) -> Basis: # a pole that points this way
+	var y := way_.normalized()
+	var x := y.cross(Vector3(0.31, 0.2, 0.93)).normalized()
+	return Basis(x * thick, y * l, x.cross(y) * thick)
+
+static func stake(beams: Array, q: Vector2, way_: Vector3, l: float, thick: float) -> void:
+	beams.append(Transform3D(lie(way_, l, thick), Vector3(q.x, Land.h(q.x, q.y), q.y) + way_.normalized() * l * 0.35))
+
+static func face(beams: Array, q: Vector2, yaw: float, wide: float, from: float, to: float) -> void: # planks and posts that hold the earth on the inside
+	var y := Land.ground(q.x, q.y)
+	var b := Basis(Vector3.UP, yaw)
+	var in_ := -1.0 if side == 0 else 1.0
+	var back := b * Vector3(0, 0, 0.32 * in_)
+	var rows := maxi(2, roundi((to - from) / 0.34))
+	for i in rows: # bundles of brushwood, one above the other
+		var h := lerpf(from, to, (i + 0.5) / rows)
+		beams.append(Transform3D(b * Basis.from_scale(Vector3(wide * 1.02, (to - from) / rows * 0.94, 0.24)), Vector3(q.x, y + h, q.y) + back * (1.0 + 0.12 * (i % 2))))
+	beams.append(Transform3D(b * Basis.from_scale(Vector3(0.12, to - from + 0.35, 0.12)), Vector3(q.x, y + (from + to) * 0.5 + 0.05, q.y) + back * 1.6))
+
+static func many(into: Node3D, m: Mesh, paint: Material, spots: Array, marked := false) -> void:
+	if spots.is_empty(): return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = marked
+	mm.mesh = m
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		mm.set_instance_transform(i, spots[i])
+		if marked: mm.set_instance_custom_data(i, Color(randf(), randf(), 0, 0))
+	var o := MultiMeshInstance3D.new()
+	o.multimesh = mm
+	o.material_override = paint
+	into.add_child(o)
+
+static func patch(into: Node3D, paint: Material, p: Dictionary) -> void: # the ground under it, fine enough for a ditch
+	var r := reach(p).grow(16.0)
+	var o := MeshInstance3D.new()
+	var m := PlaneMesh.new()
+	m.size = r.size
+	m.subdivide_width = int(r.size.x / 0.5)
+	m.subdivide_depth = int(r.size.y / 0.5)
+	o.mesh = m
+	var mid := r.get_center()
+	o.position = Vector3(p.at.x + mid.x, 0, p.at.y + mid.y * p.out)
+	var s: ShaderMaterial = paint.duplicate()
+	s.set_shader_parameter("fine_patch", 1.0)
+	o.material_override = s
+	o.custom_aabb = AABB(Vector3(-r.size.x * 0.5, -40, -r.size.y * 0.5), Vector3(r.size.x, 90, r.size.y))
+	into.add_child(o)

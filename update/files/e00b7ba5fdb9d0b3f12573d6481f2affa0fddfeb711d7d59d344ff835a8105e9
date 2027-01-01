@@ -1,0 +1,112 @@
+extends "res://tools/ntw/build.gd"
+# The bands of the regiments and the music of the game.
+#   godot --headless --path . --script tools/ntw/music.gd -- bands     the marches of every nation, the drum and cornet signals (ntw/snd)
+#   godot --headless --path . --script tools/ntw/music.gd -- score     the music of map, battle and sea (ntw/music, about 260 MB, not in Git)
+# The mod keeps the old file names but puts other tunes into them: its four "irishpipes" are drum and fife. The titles come from the files themselves.
+
+const MOD := "(N)_LME4_Music_Project"
+const ERAS := "(A)_ERAS_EPIC_HISTORY_MUSIC"
+const MARCH := {"b01": ["sound", "ntw_bfm01_"], "b02": ["sound", "ntw_bfm02_"], "b05": ["sound", "ntw_bfm05_"], "b06": ["sound", "ntw_bfm06_"], "b07": ["sound", "ntw_bfm07_"], # NTW's own; its fourth is silent
+	"l01": [MOD, "ntw_bfm01_"], "l02": [MOD, "ntw_bfm02_"], "l04": [MOD, "ntw_bfm04_"], "l05": [MOD, "ntw_bfm05_"], "l06": [MOD, "ntw_bfm06_"], # l02 Grenadiermarsch, l04 The British Grenadiers, l06 Toque de Retreta of 1761
+	"p1": [MOD, "irishpipes_1_"], "p2": [MOD, "irishpipes_2_"], "p3": [MOD, "irishpipes_3_"], "p4": [MOD, "irishpipes_4_"],
+	"pipes1": ["sound", "irishpipes_1_"], "pipes2": ["sound", "irishpipes_2_"], "pipes3": ["sound", "irishpipes_3_"], "pipes4": ["sound", "irishpipes_4_"], # real pipes
+	"turk1": ["sound", "egyptianmusicians_01_"], "turk2": ["sound", "egyptianmusicians_02_"], "turk3": ["sound", "egyptianmusicians_03_"], "turk4": ["sound", "egyptianmusicians_04_"], "turk5": ["sound", "egyptianmusicians_05_"]}
+const SIGNAL := ["march", "run", "halt", "fire", "fireatwill", "holdfire", "guard", "rally", "retreat", "charge", "roll"]
+const PIECE := {"map": ["campaign_map/europe/"], "eve": ["music/deployment/"], "war": ["ntw/music/land/"], "sea": ["ntw/music/naval/"], "menu": ["front_end_music/ntw_mus01"]}
+const LAND_OF := {"guitar": "europe_guitar_", "duduk": "arabic_duduk_"} # Spain and Portugal, the Ottomans
+
+func _init() -> void:
+	var a := OS.get_cmdline_user_args()
+	if a.is_empty() or a[0] == "bands": bands()
+	if a.is_empty() or a[0] == "score": score()
+	quit()
+
+func measure(d: PackedByteArray) -> Array: # how much louder it must be, how long it is, where it begins
+	var m := AudioStreamMP3.new()
+	m.data = d
+	var len_ := m.get_length()
+	if len_ < 1.0: return []
+	var rate := int(AudioServer.get_mix_rate())
+	var all := []
+	var begin := -1.0
+	var spots := [0.0] if len_ < 200.0 else [0.0, len_ * 0.2, len_ * 0.4, len_ * 0.6, len_ * 0.8]
+	for s in spots:
+		var pb := m.instantiate_playback()
+		pb.start(s)
+		var t := 0.0
+		while t < (len_ if spots.size() == 1 else 25.0):
+			var x: PackedVector2Array = pb.mix_audio(1.0, rate / 2)
+			if x.is_empty(): break
+			var sum := 0.0
+			for i in range(0, x.size(), 4): sum += x[i].x * x[i].x + x[i].y * x[i].y
+			var r := sqrt(sum / maxf(1.0, x.size() / 2.0))
+			if s == 0.0 and begin < 0.0 and r > 0.004: begin = maxf(0.0, t - 0.1)
+			if r > 0.004: all.append(r)
+			t += 0.5
+	if all.is_empty(): return []
+	all.sort()
+	return [snappedf(clampf(linear_to_db(0.12 / all[int(all.size() * 0.7)]), -14.0, 14.0), 0.1), snappedf(len_, 0.1), snappedf(maxf(0.0, begin), 0.1)]
+
+func take(pack: String, bit: String) -> PackedByteArray:
+	where = {}
+	index(pack)
+	var l := where.keys()
+	l.sort()
+	for f in l: if bit in f and f.ends_with(".mp3"): return grab(f)
+	return PackedByteArray()
+
+func bands() -> void:
+	DirAccess.make_dir_recursive_absolute(OUT + "snd")
+	var list := {}
+	for k in MARCH:
+		var d := take(MARCH[k][0], MARCH[k][1])
+		if d.is_empty() and MARCH[k][0] == MOD: d = take("sound", MARCH[k][1]) # without the mod
+		if d.is_empty(): continue
+		var q := measure(d)
+		if q.is_empty(): continue
+		FileAccess.open(OUT + "snd/m_%s.dat" % k, FileAccess.WRITE).store_buffer(d)
+		list[k] = q
+		print("  ", k, " ", q)
+	where = {}
+	index("sound")
+	var names := where.keys()
+	names.sort()
+	for s in SIGNAL: for w in [["snare", "sn_"], ["cornet", "co_"]]:
+		var n := 0
+		for f in names:
+			if not ("%s_%s_0" % [w[0], s] in f and f.ends_with(".wav")) or n > 2: continue
+			var x := AudioStreamWAV.load_from_buffer(grab(f), {"compress/mode": 2, "force/mono": true, "force/max_rate": true, "force/max_rate_hz": 32000})
+			if x: x.loop_mode = AudioStreamWAV.LOOP_DISABLED # NTW's roll carries a repeat mark that comes out as nonsense and crashes the engine when played (v0.073)
+			if x and ResourceSaver.save(x, OUT + "snd/%s%s%d.res" % [w[1], s, n], ResourceSaver.FLAG_COMPRESS) == OK: n += 1
+		print("  ", w[1], s, " ", n)
+	FileAccess.open(OUT + "snd/bands.json", FileAccess.WRITE).store_string(JSON.stringify(list))
+
+func score() -> void:
+	DirAccess.make_dir_recursive_absolute(OUT + "music")
+	var list := []
+	var seen_ := {}
+	for pack in [ERAS, "sound"]:
+		if not FileAccess.file_exists(HOME + pack + ".pack"): continue
+		where = {}
+		index(pack)
+		var names := where.keys()
+		names.sort()
+		var jobs := PIECE.duplicate()
+		if pack == "sound": jobs.merge({"guitar": [LAND_OF.guitar], "duduk": [LAND_OF.duduk]})
+		for mood in jobs:
+			var n := 0
+			for f in names:
+				if n >= 20: break
+				if not (jobs[mood][0] in f and f.ends_with(".mp3")): continue
+				var d := grab(f)
+				var h := hash(d)
+				if seen_.has(h): continue # the mod has one long piece twice
+				seen_[h] = true
+				var q := measure(d)
+				if q.is_empty(): continue
+				var name_ := "%s_%s%d" % ["eras" if pack == ERAS else "ntw", mood, n]
+				FileAccess.open(OUT + "music/%s.dat" % name_, FileAccess.WRITE).store_buffer(d)
+				list.append({"f": name_, "set": "eras" if pack == ERAS else "ntw", "mood": mood, "db": q[0], "len": q[1]})
+				n += 1
+			print("  ", pack, " ", mood, " ", n)
+	FileAccess.open(OUT + "music/music.json", FileAccess.WRITE).store_string(JSON.stringify(list))

@@ -281,16 +281,16 @@
 			20
 		],
 		"arms.gd": [
-			"6f5b970b2e7e465fa6e3c4c0915bdc7fafc445b39832f06d680414ba7f3877f7",
-			11815
+			"02303c7aaae16d9d2dbf02b1cafe89fc3b71f17a5390a6f772a6b066a70c4406",
+			12850
 		],
 		"arms.gd.uid": [
 			"c5bd6d38e45b7c6feebe207dae7dd7cd8ded0cc5197189b16a7f8724fe698812",
 			20
 		],
 		"battalion.gd": [
-			"075be1ff02fe8feb5d73bb44c54aa8f83a6d86a79bd89b03a2631b9c7b6ad761",
-			167410
+			"7476c14c82ebce38f15887ce0ad474180ad4df2c2893f6053de1c76063f6caf4",
+			168201
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
@@ -401,8 +401,8 @@
 			20
 		],
 		"data.gd": [
-			"5e489cee86217060213faef7b77fe7fe16700a6c21f92ec298d903f7e7687f4f",
-			30225
+			"a3499e31a47f1b0f5b7e620942adad14c0fa2e49879cf9a37040cbf1f0c0abd5",
+			31518
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -417,8 +417,8 @@
 			19
 		],
 		"digging.gd": [
-			"67e20d6a2f26d02800980843fe1111dff0276cbefa5d06be1a08b26c0917bd1d",
-			15896
+			"b8aaf3581ad5664f11e42b7caefc39bb2883097401ad9b081910555395e4d9e8",
+			16327
 		],
 		"digging.gd.uid": [
 			"1ac2e237b97612a9dc218506720bf5e18e34944a86932360b5fd782f39f50a8b",
@@ -537,8 +537,8 @@
 			19
 		],
 		"general.gd": [
-			"5ea868848b14ae388047468e91f075c9bd6ada0b2fe5cf11cf7170fff3248971",
-			62467
+			"04e5778770b12ff81652b12d9aa81540cf85be9372fe9b84dcb381c56fdb966b",
+			72621
 		],
 		"general.gd.uid": [
 			"78eafe854c84af755a868370c047450e8095f233de333c5e13e90f74f8dcebe7",
@@ -625,8 +625,8 @@
 			19
 		],
 		"hud.gd": [
-			"32f9386f62353478348a3f4008232fd2792d701d546f97c699ae18be1cb2261d",
-			77191
+			"d74fe251bf1c07dfe6650a09ffff6f432c91b10c90a6fd32d171eb72ec592bf1",
+			78046
 		],
 		"hud.gd.uid": [
 			"98158fb98f5356f4933d4c3602420cbc90c6a142b77d19bddca8590f080e36f5",
@@ -709,8 +709,8 @@
 			19
 		],
 		"main.gd": [
-			"c880f30488e0cb77c20bb8d33be045b6f4646820f2a5e821a14bed447dbab8ab",
-			176318
+			"7751f08635a51cf6d3cd4fdbc34c01cc3304be374e4562b080850f6c455a05ff",
+			178359
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -873,8 +873,8 @@
 			1341
 		],
 		"proving.gd": [
-			"6734a17d6cdb6abc0f8a8122da898166b4769d87ff25d8cdd2da63325a5e7248",
-			6728
+			"b29abdad43fbc33bc36f6c0fee9a79ae3f9d6ca46669f99c04c978b4ab2cb1f3",
+			7348
 		],
 		"proving.gd.uid": [
 			"c9a57e9564e2485aa45b283a6f90e07d4e6ffe0ffac5a88c9a038ba1f28b9c69",
@@ -1017,8 +1017,8 @@
 			20
 		],
 		"sites.gd": [
-			"e2b1a6179d1de634e0092ea923da9083e1291774de64c939d5025ec9774a81ba",
-			13766
+			"0a7551baa567d53e628f3b8debbb4879707335a702dde6c5edddfd1d466a21b3",
+			13807
 		],
 		"sites.gd.uid": [
 			"302116027de6c666a73fb7ca1eecf2f812bab400934a08f947f5295c56ffaa31",
@@ -1281,8 +1281,8 @@
 			476
 		],
 		"sound_box.gd": [
-			"7c7b2ec44dd661a84d698ae7e027395f2579db9d78ef195d0c3c1e6fa5469931",
-			23488
+			"c9db553f8f7d407e97870f904bc8cac99b3e36b767f9285db0d90845471f8a68",
+			24464
 		],
 		"sound_box.gd.uid": [
 			"c59cc0fa2fd983c56bc0d9da8f92c96e8a7339a75a1991c95fa34a6fd16704d8",
@@ -1353,8 +1353,8 @@
 			20
 		],
 		"tale.gd": [
-			"a9624c588f1437923cf106ccf5ec07e46b822d06f37c1c7afd00b23df14a96c0",
-			20816
+			"8e3533acacdf383b9f631acedc0ec8a68b686f9c77e328d4822e61023d10161b",
+			20968
 		],
 		"tale.gd.uid": [
 			"db1458b47bfa250af93f06e7e1eb23a9cfa2db7a0d20cb761e365830c9ffa011",
@@ -1381,8 +1381,8 @@
 			9479
 		],
 		"tools/ntw/music.gd": [
-			"3448adcecce54a2dcf74bdd911d373a6790c4ceb4896e6eaa3916da1c4b987fb",
-			5570
+			"e00b7ba5fdb9d0b3f12573d6481f2affa0fddfeb711d7d59d344ff835a8105e9",
+			5728
 		],
 		"tools/ntw/ships.gd": [
 			"82bafaee66a4878e6198253c1bf650069f22cad75b0539c9010772bba6fc06bd",
@@ -1485,8 +1485,8 @@
 			20
 		],
 		"works.gd": [
-			"74ad513f1dde95d7a0e0ef615d49db3d89ee54d51a57367c86145d7ea597491e",
-			25307
+			"2eeffa246af105cbd583af625498bae8c0c8a5057af10bbad8f3c28a20f56d93",
+			27598
 		],
 		"works.gd.uid": [
 			"c5e901d4da52be576b03044c3b07d24d332a0a20196e3ea06a448d2fecbc3ad3",
@@ -1498,6 +1498,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# A new battle screen\nSmaller and tidier, so that more of the battle shows. Every order button now carries its name and its key, all on one slim dark panel. The regiment cards are smaller and show three thin bars: men, cartridges and breath. With a big army each corps has one panel with its general, what he is doing, how it goes for him and every regiment as a sign; a corps that is losing gets a red edge.\n\n# What you have in hand\nA new card at the bottom left for the regiment, the regiments or the corps you have picked: what they are doing, whom they shoot at, and four bars with words for men, spirits, cartridges and breath. Your own card stands above it.\n\n# A report after the battle\nThe result is a large window with four pages. How it went: the key moments in order with their time, a curve of both armies' strength, guns lost, prisoners, and who distinguished himself. Your regiments and the enemy's: every regiment with what it began with, what it lost, its prisoners, how many enemies it put out of the fight and how it ended. The field: a map with where each regiment began, its way, and where it stood at the end.\n\n# Men cheer their general\nWhen you ride up and say a word to a regiment or rally it, and when confident men drive an enemy off with a general close by, they call his name in their own language: Vive Davout, Vivat Erzherzog Karl, Huzzah, Ura.\n\n# Smaller things\nNames and portraits over the field no longer show through the banner and the clock, and the line that says the game is paused has its own plate.\n\n# Buttons that answer\nLimber and Unlimber now work on the first click, in battle and while you place your army, and a line tells you what the guns are doing. Before, every further click made the crews start again. The Detach button did nothing and now works. A second click on a formation takes the regiment back to its usual one, and every switch (fire at will, melee, guard, run, initiative) goes off again on the second click. The whole button takes the click: picture, name and key.",
-	"version": "0.072"
+	"notes": "# Probe, pin or go in\nWhen you send a corps round a flank (Attack left, Attack right) you can now say how: Probe sends one battalion of light troops and some horse to look, report what stands there and come back. Pin sends about a third to hold the enemy there with fire. Go in sends nearly half, and they attack. Three new buttons on the corps bar, keys Ctrl 1, 2 and 3. Leave them alone and the general chooses by his temper: a bold one goes in, a steady one pins, a careful one probes first. He tells you which.\n\n# Feints\nA new order, Feint (Shift 1): the corps marches up as if to attack, halts out of musket range and shows itself, then goes back. Its general tells you whether the enemy moved men against it. The enemy can do the same to you, and nobody will tell you which of his attacks is real.\n\n# Stakes, gabions and a sign for cover\nTwo new field works to dig on the map before a battle. Stakes stand a few steps in front of your line and bring charging horses down. Gabions are a wall of earth-filled baskets that stops about half the musket balls. A regiment in cover shows a small green sign on its card, and its card tells you how much the cover is worth. Both can be tried on the test range.\n\n# 12-pounders cost more\nThe 12-pounder is now the dearest battery of every nation. There is no limit on how many you may have.\n\n# A crash is gone\nThe game could close by itself in a battle when a drummer beat the long roll after an order. The recording from NTW had a fault that the engine could not take. Found with the button check and cured.\n\n# Smaller things\nLimber on a firing battery works on the first click. If the crew has run from its guns, the message says so. The test range page shows all its setups.\nOn the test range the target sometimes stood far off to one side of where it should; it now stands where the test puts it.",
+	"version": "0.073"
 }
