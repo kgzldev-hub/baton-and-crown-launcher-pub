@@ -1,0 +1,495 @@
+class_name Data
+# Every number the battle uses. Units follow the averages of the 1805 cards (Chapter VII) in the user's own Napoleon: Total War
+# mod, ranges follow Boss_DILFs, with his own rules on top: grenadiers shoot a little worse than line, dragoons sit between
+# light and heavy cavalry, cuirassiers charge best. Hit chances and gun reloading are ours.
+
+# men, acc = accuracy, rel = reloading skill, ammo, atk = attack, chg = charge bonus, def = defence, mor = morale,
+# reach = metres its muskets carry, can = canister range, scare = the enemy fears it, walk / run / rush = metres a second, mass = weight of a charge, disc = discipline (0-1)
+const OWN := {
+	"fr_line": {"n": "Line infantry", "k": "inf", "look": "line", "men": 360, "acc": 22, "rel": 58, "ammo": 45, "atk": 10, "chg": 13, "def": 10, "mor": 8, "walk": 1.32, "run": 2.45, "rush": 4.4, "mass": 1.0, "disc": 0.7, "reach": 90.0},
+	"fr_gren": {"n": "Grenadiers", "k": "inf", "look": "gren", "men": 360, "acc": 20, "rel": 61, "ammo": 45, "atk": 15, "chg": 17, "def": 11, "mor": 11, "walk": 1.32, "run": 2.41, "rush": 4.87, "mass": 1.5, "disc": 0.85, "reach": 90.0, "scare": true},
+	"fr_light": {"n": "Light infantry", "k": "inf", "look": "light", "light": true, "men": 270, "acc": 27, "rel": 77, "ammo": 55, "atk": 10, "chg": 9, "def": 6, "mor": 8, "walk": 1.51, "run": 2.58, "rush": 4.48, "mass": 1.0, "disc": 0.7, "reach": 90.0},
+	"fr_skir": {"n": "Voltigeurs", "k": "inf", "look": "light", "light": true, "small": true, "men": 88, "acc": 27, "rel": 59, "ammo": 50, "atk": 4, "chg": 2, "def": 5, "mor": 8, "walk": 1.43, "run": 4.4, "rush": 6.05, "mass": 0.6, "disc": 0.7, "reach": 130.0},
+	"fr_hus": {"n": "Hussars", "k": "cav", "look": "hus", "men": 140, "atk": 7, "chg": 12, "def": 2, "mor": 10, "walk": 3.7, "run": 8.0, "rush": 14.2, "mass": 1.0, "disc": 0.65, "hunt": 1.6},
+	"fr_drag": {"n": "Dragoons", "k": "cav", "look": "drag", "men": 134, "atk": 13, "chg": 13, "def": 5, "mor": 12, "walk": 3.2, "run": 7.4, "rush": 12.0, "mass": 1.35, "disc": 0.75, "hunt": 1.1},
+	"fr_heavy": {"n": "Cuirassiers", "k": "cav", "look": "cui", "men": 150, "atk": 15, "chg": 16, "def": 10, "mor": 14, "walk": 2.8, "run": 7.0, "rush": 10.0, "mass": 2.3, "disc": 0.85, "hunt": 0.7, "scare": true, "steel": 0.35, "back": true},
+	"fr_guard": {"n": "National Guard", "k": "inf", "look": "line", "men": 360, "acc": 18, "rel": 42, "ammo": 45, "atk": 7, "chg": 7, "def": 4, "mor": 6, "walk": 1.25, "run": 2.35, "rush": 4.2, "mass": 1.0, "disc": 0.45, "reach": 90.0},
+	"at_guard": {"n": "Garrison infantry", "k": "inf", "look": "line", "men": 400, "acc": 17, "rel": 38, "ammo": 45, "atk": 6, "chg": 6, "def": 4, "mor": 4, "walk": 1.08, "run": 2.0, "rush": 4.1, "mass": 1.05, "disc": 0.42, "reach": 90.0, "thick": true},
+	"xx_band": {"n": "Band", "k": "inf", "look": "hat", "light": true, "wild": true, "men": 130, "acc": 19, "rel": 38, "ammo": 25, "atk": 7, "chg": 6, "def": 4, "mor": 4, "walk": 1.4, "run": 3.8, "rush": 4.6, "mass": 0.8, "disc": 0.42, "reach": 90.0},
+	"xx_des": {"n": "Company of deserters", "k": "inf", "look": "hat", "light": true, "wild": true, "men": 130, "acc": 21, "rel": 46, "ammo": 30, "atk": 8, "chg": 8, "def": 6, "mor": 6, "walk": 1.4, "run": 3.8, "rush": 4.4, "mass": 0.95, "disc": 0.55, "reach": 90.0}, # old soldiers: they load faster and hold longer
+	"at_line": {"n": "Line infantry", "k": "inf", "look": "line", "men": 440, "acc": 20, "rel": 44, "ammo": 45, "atk": 7, "chg": 9, "def": 8, "mor": 5, "walk": 1.08, "run": 2.0, "rush": 4.18, "mass": 1.1, "disc": 0.58, "reach": 90.0, "thick": true},
+	"at_gren": {"n": "Grenadiers", "k": "inf", "look": "gren", "men": 400, "acc": 25, "rel": 50, "ammo": 45, "atk": 11, "chg": 13, "def": 10, "mor": 8, "walk": 1.21, "run": 2.28, "rush": 4.83, "mass": 1.4, "disc": 0.8, "reach": 90.0, "scare": true},
+	"at_light": {"n": "Grenzer", "k": "inf", "look": "light", "light": true, "men": 310, "acc": 24, "rel": 58, "ammo": 45, "atk": 6, "chg": 7, "def": 4, "mor": 4, "walk": 1.3, "run": 2.5, "rush": 4.18, "mass": 0.9, "disc": 0.45, "reach": 90.0},
+	"at_skir": {"n": "Tyrolean rifles", "k": "inf", "look": "light", "light": true, "small": true, "men": 76, "acc": 32, "rel": 35, "ammo": 45, "atk": 2, "chg": 1, "def": 4, "mor": 7, "walk": 1.32, "run": 4.18, "rush": 5.98, "mass": 0.6, "disc": 0.7, "reach": 220.0, "slow": 1.12},
+	"at_hus": {"n": "Hungarian hussars", "k": "cav", "look": "hus", "men": 126, "atk": 6, "chg": 12, "def": 1, "mor": 9, "walk": 3.6, "run": 8.0, "rush": 13.8, "mass": 1.0, "disc": 0.6, "hunt": 1.6},
+	"xx_horse": {"n": "Mounted brigands", "k": "cav", "look": "lan", "men": 100, "atk": 5, "chg": 7, "def": 1, "mor": 5, "walk": 3.4, "run": 7.6, "rush": 11.0, "mass": 0.9, "disc": 0.4, "hunt": 1.2}, # so far only as figures on the map
+	"at_lan": {"n": "Uhlans", "k": "cav", "look": "lan", "men": 134, "atk": 6, "chg": 15, "def": 0, "mor": 9, "walk": 3.6, "run": 8.0, "rush": 13.8, "mass": 1.0, "disc": 0.6, "hunt": 1.4, "lance": true},
+	"at_heavy": {"n": "Cuirassiers", "k": "cav", "look": "cui", "men": 150, "atk": 12, "chg": 14, "def": 9, "mor": 12, "walk": 2.8, "run": 6.8, "rush": 10.0, "mass": 2.3, "disc": 0.8, "hunt": 0.7, "scare": true, "steel": 0.28},
+}
+
+static var T: Dictionary = every()        # all regiment types of all nations
+static var NATION: Dictionary = Nations.nations(LAND)
+static var DRESS: Dictionary = Nations.dress()
+
+static func every() -> Dictionary:
+	var out: Dictionary = Nations.units()
+	for k in OWN: out[k] = OWN[k].duplicate()
+	Arms.batteries(out)
+	Arms.issue(out)
+	for k in out: # NTW's men trot at 3 m/s: slower than 2.3 it looks like a stroll. The slow stay behind the quick
+		if out[k].k == "inf" and out[k].run < 2.4: out[k].run = 2.3 + (out[k].run - 2.0) * 0.25
+	return out
+
+static func coat(k: String) -> Color: # the main colour of a regiment
+	return Nations.paint(DRESS[k].c)
+
+static var known := {} # regiments he renamed: their name now -> the one they were raised with, which decides the facings
+
+static func face(k: String, who := "") -> Color: # collar and cuffs. Regiments of one army differ; the name decides
+	who = known.get(who, who)
+	var l := String(Nations.FACINGS.get(k.left(2), "")).split(" ", false)
+	if who != "" and l.size() > 0 and (k.ends_with("_line") or k.ends_with("_heavy") or k.ends_with("_drag")) and k != "fr_drag": return Nations.paint(l[absi(who.hash()) % l.size()])
+	return Nations.paint(DRESS[k].f)
+
+static func army(nat: String) -> Dictionary:
+	if not ARMY.has(nat): return Nations.army(nat)
+	var a: Dictionary = ARMY[nat].duplicate()
+	a.gun = Arms.pick(nat, Nations.GUNS)
+	return a
+
+const LAND := {
+	"fr": {"n": "France", "adj": "French", "army": "Grande Armée", "coat": Color(0.10, 0.15, 0.38), "face": Color(0.62, 0.10, 0.10), "side": Color(0.36, 0.55, 0.95),
+		"men": ["Duval", "Ferrand", "Roussel", "Marchais", "Delorme", "Vasseur", "Chabert", "Bonnard", "Gauthier", "Pelletier", "Moreau", "Lacroix", "Renaud", "Colbert", "Fournier"]},
+	"xx": {"n": "Brigands", "adj": "Brigand", "army": "Brigands", "coat": Color(0.30, 0.22, 0.15), "face": Color(0.35, 0.28, 0.20), "side": Color(0.70, 0.55, 0.40),
+		"men": ["Black Peter", "the Captain", "One-Eye", "the Smith", "Red Jean", "the Parson", "Long Karl", "the Tinker"]},
+	"at": {"n": "Austria", "adj": "Austrian", "army": "Imperial army", "coat": Color(0.86, 0.84, 0.77), "face": Color(0.48, 0.10, 0.12), "side": Color(0.95, 0.80, 0.32),
+		"men": ["Steiner", "Hofer", "Lindauer", "Kolowitz", "Brandl", "Radics", "Weiss", "Novak", "Egger", "Thurn", "Szabo", "Kray", "Auer", "Pichler", "Lorenz"]},
+}
+
+# Austria brings more men: both armies come to about the same total on the 1805 cards (small: 3200 v 3160 points)
+const ARMY := { # front line, second line, wings (cavalry), guns
+	"fr": {"front": ["fr_line", "fr_line", "fr_gren", "fr_line", "fr_line", "fr_line"], "back": ["fr_line", "fr_gren", "fr_line"], "cav": ["fr_hus", "fr_heavy", "fr_drag", "fr_drag"], "light": ["fr_skir", "fr_light", "fr_skir"]},
+	"at": {"front": ["at_line", "at_line", "at_gren", "at_line", "at_line", "at_line"], "back": ["at_line", "at_line", "at_gren", "at_line"], "cav": ["at_hus", "at_heavy", "at_lan", "at_hus"], "light": ["at_skir", "at_light", "at_skir"]},
+}
+
+# ---- morale, as the mod's developer explained it on 29 Dec 2026. A hidden scale: every regiment starts from the same base,
+# good company lifts it to about +16, losses and weariness pull it down, and at -6 it runs. The value on the card is
+# only a small bonus on top: a 9 is worth +3.
+# ---- a general on the field. Ours, not from the mod, except that a general near is worth about 3 there
+const HAIL := {"reach": 200.0, "wait": 45.0, "chance": 0.6, "show": 4.5} # v0.072, ours: men cheer a general within this many metres, a regiment at most this often (s), confident men this often when an enemy before them runs, and the words stay this long
+const CHIEF := {
+	"near": 150.0,         # metres round him in which regiments take heart
+	"skill": 50.0,         # and so much more with the best leadership
+	"lift": 3.0,           # what it is worth while he is there
+	"deputy": 1.0,         # and when an unknown colonel has taken over
+	"inspire": 3.0,        # a word to one regiment: at once, and as much again for a while
+	"inspire_for": 60.0,
+	"inspire_wait": 60.0,  # until he can do it again
+	"rally": 5.0,          # everybody in his circle who is about to break
+	"rally_wait": 120.0,
+	"rally_runs": 2,       # who has run more often than this does not listen any more
+	"death": 0.06,         # the player: a cannonball that hits him kills him this often. Nothing else ever does
+	"seize": 3.5,          # seconds with enemies all round him until he is taken; with only one of them near three times as long
+	"flight": 8.6,         # metres a second when he runs: hussars catch him, cuirassiers hardly
+	"shock": 2.5,          # what it costs his men to see their general taken
+	"rally_clear": 45.0,   # nobody turns round with the enemy this close behind
+}
+const FEINT := {"halt": 150.0, "close": 105.0, "last": 210.0, "least": 45.0, "watch": 450.0, # v0.073, ours: where a feint halts (metres from their line), how near they may come before it goes back, how long it stands, and the ground on which it counts who came
+	"ai": 0.3}             # how often a computer commander with three or more corps of foot opens with one
+const FLANK := {"hold": {"bold": 20.0, "steady": 40.0, "careful": 60.0}, # seconds a faced column takes to form before it goes in (Go in)
+	"watch": 180.0}        # seconds a probe that found the flank open holds there before it comes back
+const PACE := { # v0.081: the rules go at a fixed rate of their own. All ours
+	"small": 1.0 / 60.0, "upto_small": 12000, # seconds to a step of the rules, and up to how many men on the field
+	"middle": 1.0 / 30.0, "upto_middle": 28000,
+	"great": 0.05,
+	"near": 0.0, "mid": 0.066, "far": 0.1, # seconds between two workings-out of a regiment on the move, by its distance from the eye (160 and 380 m)
+	"stretch_middle": 1.3, "stretch_great": 2.0, # times that in a middling and a great battle
+	"fight": 0.1, # never longer for horse and for men at grips
+	"think_great": 1.4, # in a great battle regiments and their officers think that much less often
+}
+const PLAN := {"first": 14.0, "review_slow": 240.0, "review_quick": 75.0, "change_least": 0.25, "noise": 0.8, "fav": 6.0, "spent": 0.5, # v0.083, all ours: when a commander first makes his plan (s), how often a poor and a good one look at it again, how likely the poorest is to change a failing one, how much a poor one misjudges, what a famous man's own way counts, how worn his striking corps must be for the stroke to count as spent
+	"retreat_under": 0.62, "retreat_turn": 75.0, "help_wait": 420.0, # odds under which he thinks of going back, seconds each part of the army holds while the other goes, how far off help may be to wait for it (s)
+	"crest_fore": 4.0, "crest_back": 2.5, "reverse_back": 55.0, "reverse_near": 130.0, "reverse_wait": 330.0, # a ridge worth standing behind (m it rises over 120 m before and 70 m behind), how far behind its top he stands, how near they must come, how long he waits
+	"grand_far": 250.0, "grand_fire": 170.0, "grand_gap": 34.0, "grand_most": 6.0, # how far from them his line halts while the guns work, for how long, metres between batteries, batteries at most
+	"refused_back": 130.0, "refused_turn": 0.3, "refused_wait": 110.0, "bait_bite": 90.0, "bait_wait": 280.0, # how far and how much turned the wing he holds back stands, how long the other wing fights first; how far they must follow the bait, how long he waits for it
+	"storm_form": 150.0, "storm_go": 115.0, "sign_hidden": 100.0, "sign_still": 170.0} # columns form beyond this and go in with the bayonet inside that; when his scouts remark that little is to be seen, or that nobody moves
+
+const KIN := { # peoples and their trust since v0.085, see kin.gd. All ours. Trust is 0 to 100, changes are points a month
+	"ruling": 78.0, "cousins": 50.0, "home": 60.0, "taken": [20.0, 34.0], "settler": 80.0, "neighbour": 55.0, # where each starts: the ruling people, the same people under a new ruler, others at home, a conquered people, settlers, neighbours who move to a new place
+	"cap": 72.0, "accept": 62.0,   # how far a tolerated people can come, and from where it counts as accepted by itself (never in a conquered town: there it takes the measure)
+	"fed": 0.3, "hungry": -0.9, "safe": 0.3, "tax_low": 0.4, "tax_high": -0.6, "work": 0.3, "own": 0.5,
+	"raided": -1.5, "grudge": -0.8, "burnt": -1.0, "siege": -0.6, "drafted": -0.3, "hope": -0.5, "no_hope": 0.2, "losing": -0.4, "beside": -2.0,
+	"forget": 0.94,                # what is left of the anger of kin elsewhere after a month
+	"calm": 0.04,                  # how fast the mood of a town follows its trust
+	"sour": 35.0, "sour_heat": 1.1, # under this trust a town is nearer to a rising, by up to so much
+	"loud": 0.04,                  # a town that gains or loses this share in a month is talked about
+	"hear": 60.0, "post": 120.0, "print": 0.35, "wrong": 0.3, # km he hears at once; km a day for newspapers; share of small news printed; share printed wrong
+	"worry": 30.0, "ruler_chance": 0.05, # another ruler acts on a people under this trust, with this chance a month at worst
+	"temper": {"TR": 0.5, "RU": 0.4, "PR": 0.3, "ES": 0.3, "FR": 0.25, "AT": 0.2, "GB": 0.2}, # how readily a state reaches for the hard measures
+	"retire": 0.12, "follow": 12.0, "colonist": 6.0, "family": 3.0, # settlers: share of a veteran regiment that may retire, soldiers to one camp follower, francs a colonist, people a man brings
+	"win": {"drift": 0.8, "cost": 6.0},                                          # francs a month for each 1,000 people
+	"pay": {"drift": -0.5, "head": 8.0, "share": 0.17, "back": 0.15},              # francs a head, share asked by default, share that comes back
+	"sup": {"drift": -1.0, "guard": 60.0, "cost": 2.0, "tax": 0.10, "ire": 0.2, "heat": 0.0},
+	"rep": {"drift": -3.0, "guard": 40.0, "loot": 1.5, "tax": 0.25, "flee": 0.02, "ire": 1.0, "renown": 2.0, "favour": -2.0, "heat": 0.9},
+	"dep": {"drift": -3.0, "guard": 25.0, "head": 3.0, "share": 1.0, "dead": 0.05, "ire": 3.0, "renown": 6.0, "favour": -5.0, "heat": 0.0}}
+const POW := { # prisoners of war since v0.084, see pows.gd. All ours
+	"guard": 10.0, # prisoners one man can watch
+	"column": 60.0, # from this many a computer army sends them off by road
+	"hold": 3.0, # more than this many times his own men cannot be watched at all
+	"eat": 0.5, # of a soldier's bread, from his wagons, when he is cut off
+	"slip": 0.006, # share that gets away in a night; more on a forced march, when hungry, at work, or with too few to watch them
+	"toil": 0.35, # work of one prisoner with a spade, in the measure of Sites.rate()
+	"head": 2.0, # francs a head from the state
+	"join": 0.12, "join_small": 0.32, # share who take his coat: of a great power, of a small state
+	"leave": 0.04, # of those a month who desert again; three times that when hungry or unpaid
+	"swap": 0.5, # of what both states hold of each other, exchanged each month
+	"offer_gap": 20.0, "parley": 120.0, # days between offers to him; an army of theirs this near (km) to treat with
+	"noq": 0.02, "noq_back": 0.3, "noq_bold": 0.04, # chance a victor gives no quarter: always, in return for the same, under a bold general
+	"bitter": 3.0, # from this much remembered nobody yields and nobody exchanges
+	"w_noq": 3.0, "w_kill": 6.0, # what is remembered for no quarter in a fight, for shooting prisoners afterwards
+	"noq_renown": 3.0, "kill_renown": 8.0,
+}
+const LINE := { # how regiments keep their places in the line, since v0.069. Metres and seconds, all ours
+	"touch": -2.5,         # two of them may overlap by this much before one looks for another place
+	"beside": 5.0,         # the gap to the next one in that place
+	"behind": 14.0,        # and between two lines
+	"stop": 5.0,           # they halt this far behind a friend who stands in their way
+	"wait": 18.0,          # so long they wait or look for a way round, then they squeeze through
+	"quit_worn": 0.72,     # v0.079: a computer army that is the weaker one leaves the field in a lull only once it is down to this part of its men (or its corps are all beaten, as before)
+	"detour": 130.0, "detour_horse": 240.0, "detour_loose": 65.0, # v0.079: so many metres longer a way round a friend may be before they go through him instead (was 65 for all)
+	"shade": 1.6,          # a ball that would pass a friend closer than this is not fired
+	"melee": 4.5,          # and when the friend is fighting hand to hand
+	"reach": 16.0,         # how far from his own place a man goes for an opponent in a melee
+	"rush": 30.0,          # the same during the run-in of a charge
+	"support": 75.0,       # a bayonet charge needs a steady friend this close
+	"weaker": 0.65,        # and an enemy who is shaken, or worth less than this against us
+	"ask": 6.0,            # so long the player can refuse it
+	"round_out": 150.0,    # v0.070: those who go round stay this far from their line, and pass this far beyond its end
+	"round_face": 200.0,   # an enemy who faces them within this: they halt and hold
+	"idle": 120.0,         # so long guns stay where they are without a target, before they make one move
+	"alarm": 230.0,        # enemy horsemen this close to our guns call up our own
+	"fire": 72.0,          # the front of a corps halts this far from the enemy
+	"bound": 32.0,         # and goes forward by so much at a time
+	"dress": 25.0,         # after a melee they may take so long to stand in ranks before anything else
+}
+const RELIEF := { # a fresh regiment takes the place of a tired one. All ours
+	"tired": 3200.0,       # generals think of it from here on (well winded)
+	"thin": 2150.0,        # or already here (winded), when a quarter of the men are gone
+	"fresh": 2150.0,       # and who comes must be better than this (not even winded)
+	"far": 320.0,          # metres to look for one
+	"close": 3.0,          # metres between the two while they wait
+	"back": 34.0,          # metres the tired men go back
+	"look": 3.0,           # seconds between two looks
+}
+const BASE := 3.0
+const CARD := 1.0 / 3.0
+const TOP := 18.0
+const BROKEN := -6.0
+const WAVER := -4.0
+const SHAKEN := 2.0
+const CONFIDENT := 8.0
+const TOTAL_LOSS := [[0.8, -45.0], [0.6, -40.0], [0.4, -25.0], [0.2, -10.0]] # the mod's steps: not used since v0.071
+# v0.071, morale reworked (his words: "both feel not like NTW MOD and closer to base game"). All ours
+const LOSS := [[0.05, 0.0], [0.10, -2.0], [0.20, -5.0], [0.30, -9.0], [0.40, -14.0], [0.50, -20.0], [0.60, -28.0], [0.80, -44.0]] # share of the men lost, and what it weighs; in between it is a straight line
+const FRESH := [0.03, 0.08]               # "hardly touched" counts fully up to here, and nothing from here
+const DUEL := 0.05                        # a firefight is won or lost from this share of a regiment down in a minute
+const UNDER_FIRE := 0.5                   # spirits sink this fast under fire alone (1: as before v0.071). Shocks are as fast as ever
+const WAVERS := {"calm": 30.0, "load": 1.3, "near": 40.0, "back": 18.0, "sink": 0.5} # sink: once wavering, fire alone drives them on this much slower still.
+# wavering ends after so long without being shot at; they load this much slower; the computer's men give way when an enemy is this close, by so many metres
+const STUBBORN := {"ru": 0.8, "gb": 0.9, "elite": 0.85, "militia": 1.2, "light": 1.1} # losses count this much: nation; grenadiers and cuirassiers; militia, garrison troops and bands; light troops
+const RALLIED := [8.0, 180.0]             # men who ran and came back: their spirits stay under this, for so long
+const RALLY := {"general": 1.5, "friends": 1.3, "reach": 150.0} # they come back sooner with a general or steady friends this near
+
+static func curve(c: Array, x: float) -> float:
+	if x <= c[0][0]: return c[0][1]
+	for k in range(1, c.size()):
+		if x <= c[k][0]: return lerpf(c[k - 1][1], c[k][1], (x - c[k - 1][0]) / (c[k][0] - c[k - 1][0]))
+	return c[-1][1]
+const RECENT_LOSS := [[0.5, -30.0], [0.33, -15.0], [0.15, -8.0], [0.10, -5.0], [0.06, -3.0]] # within half a minute
+const STEADY_LOSS := [[0.5, -10.0], [0.33, -7.0], [0.15, -4.0], [0.10, -1.5]] # over four minutes: half the mod's figures, because ours come on top of the total
+
+# ---- fatigue: points a second, the mod's weights
+const TIRE := {"idle": -9.5, "walk": 0.0, "run": 5.0, "run_cav": 4.5, "charge": 15.0, "fight": 30.0, "fire": 5.0, "push": 42.0, "shot": 260.0, "under": 3.0, "shelled": 8.0} # shot: for every round a regiment fires. shelled: the mod has 25, ours is softer
+const HAND := 45.0          # metres a crew will push its guns by hand; further than that they fetch the horses
+const HAND_SPEED := 0.6     # m/s: a ton of gun over grass
+const ACTIVE := 715.0
+const WINDED := 2150.0
+const TIRED := 4290.0       # tired from here
+const VERY_TIRED := 7150.0
+const EXHAUSTED := 11450.0
+
+const HALF_HIT := 28.0      # the mod's distance for a half chance to hit
+const LOAD := 40.0          # seconds a raw man needs to load; his skill shortens it (NTW footage and history: 20 to 30 s)
+const MISFIRE := 0.12
+const DOWN := {"back": 1.7 + 11.0, "front": 2.5 + 12.2, "dazed": 1.5} # a man on foot knocked flat: seconds of the mod's recordings of the fall and of getting up again, on his back or on his face, and up to so long that he lies dazed between them (that last one is ours)
+const CHARGE := {"run": 30.0} # infantry sent in with the bayonet marches at the enemy with bayonets levelled and breaks into the charge this many metres from him (the distance is the mod's)
+# v0.071, his words: "too accurate even from a far", "men should also fall over on a ripple from volleys". All ours
+const FAR_AIM := [0.89, 0.56]             # a musket shot counts this, less that for the whole of its range: 0.70 at a third of it, 0.34 at the end
+const RIPPLE := [1.5, 1.0, 1.2, 1.7]      # seconds a volley takes to run along the line; a point of discipline more or less; shortest; longest
+const FLINCH := [0.6, 1.6, 0.35, 0.3]      # beside a man who falls to a ball: how many start, within so many metres, how hard they step away, how far they lean back. Looks only
+const REEL := [0.05, 0.45, 0.2, 1.0, 2.0] # a man hit by a musket ball goes down after so long, to so long; the share who stagger first; and how long those stay up
+# rain and snow (v0.065). misfire: on top of MISFIRE. load, sight, charge, foot, guns, skip (how far a ball skips on), tire: times the usual. idle: how men recover (from the mod). The rest is ours
+const WEATHER := {
+	"dry": {"misfire": 0.0, "load": 1.0, "sight": 1.0, "charge": 1.0, "foot": 1.0, "guns": 1.0, "skip": 1.0, "tire": 1.0, "idle": -9.5, "mud": 0.0},
+	"damp": {"misfire": 0.0, "load": 1.0, "sight": 1.0, "charge": 0.93, "foot": 0.97, "guns": 0.75, "skip": 0.85, "tire": 1.1, "idle": -9.5, "mud": 0.5},
+	"rain": {"misfire": 0.18, "load": 1.08, "sight": 0.78, "charge": 0.88, "foot": 0.95, "guns": 0.67, "skip": 0.8, "tire": 1.2, "idle": -6.8, "mud": 0.7},
+	"storm": {"misfire": 0.33, "load": 1.15, "sight": 0.6, "charge": 0.8, "foot": 0.9, "guns": 0.5, "skip": 0.68, "tire": 1.35, "idle": -6.8, "mud": 1.0},
+	"snow": {"misfire": 0.1, "load": 1.12, "sight": 0.62, "charge": 0.82, "foot": 0.88, "guns": 0.6, "skip": 0.85, "tire": 1.35, "idle": -5.4, "mud": 0.4}}
+# orders carried by aides (v0.065). near: who stands this close obeys at once. speed: metres a second. write: seconds before he sets off. risk: chance to be shot, for each second close to enemy muskets. group: regiments this close together share a rider
+const AIDE := {"group": 160.0, "light": {"near": 280.0, "speed": 17.0, "write": 0.0, "risk": 0.0}, "real": {"near": 130.0, "speed": 11.0, "write": 3.0, "risk": 0.10}}
+const STORE := { # supply since v0.066: see stores.gd, forage.gd, drafts.gd. All ours, meant to be changed
+	"shot": 12000.0, "ball": 150.0, "muskets": 120.0, "horses": 40.0, # how many of them are one load in the store of a town
+	"food": [10.0, 16.0, 24.0], "spare_shot": [15.0, 35.0, 65.0], "spare_ball": [20.0, 50.0, 90.0], "spare_arms": [0.02, 0.05, 0.10], # what the quartermaster keeps on the wagons: little, enough, plenty
+	"low_shot": 20.0, "low_ball": 14.0, # rounds a man and a gun below which he sends for a convoy
+	"share": 0.7,          # the part of its store a town will sell
+	"clumsy": 0.14,        # paid too much by somebody who knows nothing of supply
+	"skim": 0.18, "crooked": 0.22, # what a thief adds to the bill, and how many quartermasters are thieves
+	"ask": 500.0,          # above this sum, or two fifths of the chest, he asks before he buys muskets, horses or guns
+	"skirmish": 0.12, "battle": 0.55, # part of the rounds fired in a battle nobody watched: a small one, and so much more in the hardest
+	"won_arms": 0.25, "won_horses": 0.65, "broken": 0.02, "thrown": 0.08, # muskets and horses of the fallen lost by the winner (the loser loses all); broken among the living; thrown away in a defeat
+	"found": 0.30, "prize": 60, # muskets picked up for each enemy lost, francs for a captured gun
+	"lame": 0.004,         # horses that go lame on a day of tired marching
+	"pace": 25.0,          # kilometres a day of a convoy
+	"escort": [20, 90, 320], "escort_pay": [0, 40, 180], # men with a convoy, and what they cost
+	"camp_left": 0.35,     # chance that a beaten army leaves its camp behind
+	"depot": 400, "depots": 3, "depot_guard": 60, "depot_food": 20.0, "depot_shot": 40.0, "depot_ball": 50.0, # price, how many, men on guard, days of bread, rounds a man and a gun kept there
+	"army_bread": 8.0, "army_low": 0.45, "starve": 0.004, # armies of the computer: days of bread on their wagons, when they send for powder, men lost on a hungry day
+}
+const PARK := { # the camp behind an army in battle since v0.066: see park.gd. All ours, a proposal
+	"least": 300,          # a smaller force has no camp
+	"shot": 12000.0, "ball": 90.0, # musket shots and cannon shots on one wagon
+	"spare": 0.6,          # single battles: the camp holds this part of what fills everybody once
+	"men_wagon": 1100.0,   # men for each wagon that can go out at once (2 to 8)
+	"behind": 110.0,       # metres behind the last line
+	"near": 105.0,         # so close to it regiments fill up and rest by themselves
+	"beat": 1.0,           # seconds for one round a man there
+	"rest": 2.0,           # and how much faster they catch their breath
+	"low": 0.35,           # a wagon drives out to whoever has less than this left
+	"hand": 0.8,           # seconds for one round a man from a wagon
+	"load": 12.0,          # seconds to load it again
+	"speed": 4.0,          # metres a second on the way
+	"blow": 0.7,           # chance that round shot blows it up
+	"seen": 430.0,         # from here the enemy sees it
+	"reach": 30.0, "guard": 60.0, "hold": 12.0, # enemies this close plunder it, friends this close stop them, seconds until it is lost
+	"ride": 700.0, "cover": 170.0, # how far cavalry of the computer rides for one, and how far off its guards must be
+	"lost_food": 0.5, "loot_arms": 0.02, # campaign: bread lost with the camp; muskets found in theirs for each of their men
+}
+const WORKS := { # field works since v0.067: works.gd (in battle) and sites.gd (on the map). All ours, meant to be changed
+	# days: man-days of an engineer's gang (see hands). wood: how much of it. most: of one kind in one place. half: half its width in metres. cover: part of the balls that still hit
+	"redoubt": {"n": "Redoubt", "work": 1600.0, "wood": 2.0, "most": 2, "half": 17.0, "cover": 0.28, "t": "A closed earthwork for one regiment. It can be held from every side."},
+	"fleche": {"n": "Flèche", "work": 420.0, "wood": 1.0, "most": 3, "half": 26.0, "cover": 0.34, "t": "Two banks in the shape of an arrow, open behind. For one regiment."},
+	"battery": {"n": "Gun position", "work": 380.0, "wood": 2.0, "most": 3, "half": 40.0, "cover": 0.40, "t": "Baskets filled with earth before one battery, with an opening for each gun."},
+	"breast": {"n": "Breastwork", "work": 260.0, "wood": 1.0, "most": 4, "half": 34.0, "cover": 0.45, "t": "A straight bank, chest high. For one regiment."},
+	"gabion": {"n": "Gabion wall", "work": 110.0, "wood": 2.0, "most": 4, "half": 34.0, "cover": 0.52, "t": "Wicker baskets filled with earth, set up in two rows. Quick to build, no ditch. For one regiment."},
+	"stakes": {"n": "Stakes", "work": 70.0, "wood": 2.0, "most": 5, "half": 24.0, "t": "Two rows of sharpened stakes slanting at the enemy. Horses that charge into them are spitted or thrown; at a walk they get through."},
+	"abatis": {"n": "Felled trees", "work": 160.0, "wood": 3.0, "most": 5, "half": 25.0, "t": "Trees with their boughs towards the enemy. Foot must climb through, horse cannot pass."},
+	"horses": {"n": "Chevaux-de-frise", "work": 190.0, "wood": 2.0, "most": 4, "half": 21.0, "t": "Beams full of stakes. They stop cavalry."},
+	"pits": {"n": "Wolf pits", "work": 210.0, "wood": 0.0, "most": 3, "half": 22.0, "t": "Rows of holes with a stake in each. Horses break their legs in them."},
+	"fort": {"n": "Fort", "work": 1800.0, "wood": 3.0, "most": 1, "half": 0.0, "t": "A closed fort with a palisade. 200 men stay in it. In a war it holds the land around it. 900 francs."},
+	"star": {"n": "Bastions", "work": 3000.0, "wood": 1.0, "most": 1, "half": 0.0, "t": "Your fort gets high walls of earth and a deep ditch. 1,500 francs."},
+	"bridge": {"n": "Blow up the bridge", "work": 90.0, "wood": 0.0, "most": 1, "half": 0.0, "t": "Whoever comes over the river here must first find another way."},
+	"climb": [0.62, 0.5, 0.9, 1.3, 1.0], # metres a second on foot: over a bank or through a ditch, through felled trees, past stakes, among pits, between the planted stakes
+	"stake_pace": 3.2, "stake_horse": 0.55, "stake_kill": 0.55, # v0.073: a horse faster than this (metres a second) risks so much for each metre among the stakes, and so many of those are killed
+	"melee": 0.55,         # how much of the blows from outside tells
+	"calm": 4.0,           # courage for those who stand in them
+	"rest": 1.12,          # better aim with the musket on the bank
+	"shot_wear": 0.012,    # each cannonball in the bank
+	"pit_horse": 0.16, "pit_foot": 0.03, # chance to fall for each metre
+	"wait": 600.0,         # seconds a computer army waits in its works for the enemy
+	"engineers": 0.02, "least": 20, "hands": 3.4, # part of the men who are engineers, at least so many; what one of them gets done in a day with the men who dig for him
+	"tools": 40,           # spades and axes of a regiment
+	"near": 3.0,           # kilometres round a site in which a battle is fought in it
+	"behind": 1.75,        # radians: whoever comes further round than this meets only the closed works
+	"rot": 0.012, "rot_trees": 0.03, # lost on a day when nobody keeps them up. 0: they stay for ever
+	"worth": {"redoubt": 0.12, "fleche": 0.06, "battery": 0.06, "breast": 0.05, "gabion": 0.035, "stakes": 0.012, "abatis": 0.02, "horses": 0.015, "pits": 0.015}, # what each adds in a battle nobody watches
+	"worth_most": 0.5,
+	"mend": 25.0,          # days a blown bridge is out of use
+	"detour": 0.35,        # and how slow the enemy is there
+}
+const MARCH := { # how the land carries an army on the map since v0.080: see ways.gd. All ours, meant to be changed
+	"road": 1.25,          # against the pace of his kind: on a road (as before v0.080)
+	"open": 0.7,           # across open country (before: 1.0)
+	"wood": 0.5,           # through woods (before: 0.8)
+	"hill": 0.32,          # over mountains (before: 0.5)
+	"shore": 0.3,
+	"few": 40,             # fewer men than this (a rider, a patrol) find a ferryman anywhere, lose only the time of wading, and cross open country at the old pace
+	"wade": 0.25,          # days lost wading a small river
+	"boats": 1.5,          # days lost where a great river has to be crossed without a bridge: only in corners no road leads to, and for whoever was sent straight across
+	"wade_rivers": ["Ariège", "Franz Canal", "Jordan", "Douro", "Ebro", "Garonne", "Dalälven", "Glomma", "Vorma", "Kokemäenjoki"], # can be waded anywhere. Every other river of map/rivers.json needs a bridge, a ferry or pontoons
+	"pontoon_days": 1.5,   # for his engineers to lay a bridge of boats over a great river
+	"pontoon_tools": 40,   # and the tools it takes
+	"pontoon_keep": 12.0,  # days it stays when nobody is near
+	"blow_flee": 30.0,     # a computer army that gives way blows up a bridge behind it when the enemy is within so many kilometres
+}
+const FORT := { # forts in the field since v0.067: see forts.gd. All ours
+	"price": 900, "better": 1500,      # francs for the fort, and for bastions of earth later
+	"guard": 200, "most": 3, "theirs": 3, # men left in it, how many the player may have, and each side of the computer
+	"apart": 50.0, "land": 40.0,         # kilometres between two of them, and how far each holds the land in a war
+	"grip": 12.0, "slow": 0.65,          # enemies this near march slower
+	"bread": 25.0, "full": 40.0,         # days of bread at the start, and at most from the villages
+	"village": 45.0, "tax": 1.2,         # rations and francs a day from each place it holds
+	"sally": 20.0, "catch": 0.30,        # enemy wagons so near are taken, chance on a day
+	"habit": 0.05,                       # chance on a day that a waiting army of the computer builds one in enemy land
+	"beside": 0.8,                       # chance that a conquered border town under a fort is kept at the peace (0.4 without)
+}
+const ROAD := { # lines of communication since v0.067: see lines.gd. All ours
+	"cut": 9.0, "danger": 25.0, "band": 12.0, "least": 80, # kilometres from the road at which an enemy cuts it, or is a danger; robbers; men needed
+	"wait": 1.0, "quiet": 20.0,           # days before the player is told, and days until he is told again
+	"heard": 0.7,                        # part of the wagons that hear of the enemy ahead in time, and wait
+	"behind": 30.0,                      # how far behind the enemy a brigade sits down on his road
+	"long": 60.0, "habit": 0.35,         # the computer does it when the player's road is this long (chance each time it thinks of raids)
+	"gloom": 0.012, "most": 0.14,        # spirit lost for each day without a road, and at most
+	"hungry": 6.0,                       # after so many days a hungry army of the computer turns back for its road
+}
+const SPY := { # spies and letters since v0.067: see spies.gd. All ours
+	"price": 180, "keep": 24,          # francs to send one, and a month
+	"far": 520.0, "pace": 60.0,        # kilometres away at most, and how fast he travels
+	"every": 9.0, "sees": 70.0,        # days between letters, and how far he knows of armies
+	"suspect": 0.007, "letter": 0.03, "caught": 0.03, # suspicion a day and with each letter, chance to be caught a day at full suspicion
+	"hint": 0.45,                      # chance that a letter names the place of their plan
+	"catch": 0.16,                     # chance to catch a messenger who passes, each time somebody looks (every few hours)
+	"lost": 0.30,                      # chance that a rider of ours is caught where the enemy stands
+	"theirs": 0.012,                   # chance a day that they have somebody in his camp
+}
+const SIGNS := {"gold_full": 3.0, "gold_low": 1.0, "months_full": 6.0, "months_low": 2.0, "men_full": 0.85, "men_low": 0.6} # the pictures in the top bar of the campaign: money against months of his own pay and how long the chest lasts, men against full ranks (ours)
+const RATION := { # food and money since v0.076: ration.gd. All ours, meant to be changed
+	"reserve": 14.0,      # days of bread on his own wagons while he is connected
+	"refill": 1.5,        # days of reserve won back on a day connected
+	"forage_bare": 0.6,           # foragers find nothing more once the district is this bare (v0.078)
+	"low": 6.0, "hungry": 2.0, # days of reserve below which the light is yellow, and red
+	"land": 0.72,         # part of a day's bread that ordinary country gives an army that has just arrived
+	"bare": 0.02,         # so much barer each day it stays in one district
+	"fresh": 28.0,        # kilometres to country nobody has eaten in
+	"mountain": 0.5, "forest": 0.8, "poor": 0.75, "winter": 0.55, "harvest": 1.2, "hostile": 0.85,
+	"size": 4000.0,       # men above which one district cannot feed them all
+	"sick": [0.004, 0.003, 0.001, 0.0], # part of the men lost in a day: nothing left, red, yellow, fed
+	"slow": 0.12,         # of the pace lost by hungry men
+	"depot_km": 40.0,     # a depot of his own with bread feeds him within this distance
+	"keep": 0.18,         # the part of his pay that is his own to spend. v0.078: was 0.35; Claude's pick while he was away (a division taking jobs had 72,000 to 92,000 francs after 400 days), NOT his decision: put 0.35 back to undo
+	"late": 0.03,         # men who leave in each further month without pay
+}
+
+const SEASON := { # v0.077: winter and the seasons on the map, and the aide. All ours
+	"south": 1880.0,              # south of this line on the map winter is mild (Italy, Spain, the Balkans)
+	"east": 2700.0, "east_to": 1500.0, # east of this and north of that it is the Russian winter
+	"pace": [0.93, 0.70, 0.50],   # the march in a mild, hard and deadly winter
+	"mud": 0.90,                  # March and early April, with guns
+	"heat": 0.93,                 # July and August in the south
+	"weekly": [0.0, 0.005, 0.015], # share of the men who fall sick or die in a week in the open: 1 in 200, 3 in 200
+	"grace": 14,                  # days of cold in the open that only slow
+	"hungry": 2.0,                # a hungry army loses twice as many
+	"hills": 1.4,                 # in the mountains
+	"kit": 0.5,                   # with coats, shoes and extra wagons
+	"wagons": 0.8,                # connected to the depots
+	"peace": 0.1,                 # in peacetime winter barely matters
+	"sick": 0.7,                  # of those lost, so many are sick and come back in spring
+	"ward_km": 150.0,             # if a friendly town is this near to take them
+	"roof_km": 9.0,               # a friendly town this near is a roof
+	"village": 900,               # a village has room for so many
+	"seek_km": 260.0,             # how far the aide looks for quarters
+	"surprise_km": 14.0,          # an enemy army this near finds the army in its quarters
+	"away": 0.33, "away_warned": 0.08, # men not with the colours when surprised; with outposts or good scouts
+	"warned": 40.0,               # scouting skill that gives warning
+	"heal": 1.0,                  # extra days a day by which the wounded mend in quarters
+	"drill": 0.12,                # experience a day for new regiments in quarters
+	"kit_cost": 1.2,              # francs a man for coats, shoes, bread and wagons
+	"kit_days": 10.0,             # until they arrive
+	"again": 14.0,                # days until the aide asks again
+	"asleep": 0.8,                # the might of an army caught in its quarters
+}
+
+const WORK := { # money and jobs (v0.068), all ours
+	"bread": 0.33,        # francs a man eats in a month
+	"spare": 0.19,        # of his pay is left over
+	"war": 0.5,           # of the allowance while a campaign is on
+	"low": 0.12,          # of a month's upkeep: the bottom of the purse
+	"again": 40.0, "again_war": 90.0, # days between two advances
+	"fee": 70.0, "share": 0.065, # a job pays this much and this part of his monthly upkeep
+	"pays": 0.34,         # v0.079: every job pays this part of that. Claude's pick while he was away (a division taking jobs had about 70,000 francs after 400 days), NOT his decision: 1.0 puts it back
+	"open": 3,            # jobs at a time
+	"near": 10.0}         # km: close enough to guard a place
+const UNREST := { # see unrest.gd. All ours
+	"warn": 1.8,                       # how much is too much: one raid counts about 1
+	"hunger": 30.0,                    # so many days without bread count as one raid
+	"fade": 0.011,                     # what is forgotten a day: a raid in three months
+	"grace": 14.0,                     # days from the warning to the rising
+	"lasts": 35.0, "still": 45.0,      # days it lasts, days of quiet after it was made right
+	"wise": 0.15,                      # chance a day that the magistrates of others calm it themselves
+	"near": 70.0,                      # a village goes over when a town of the other side is this close
+}
+const FORAGE := { # see forage.gd. All ours
+	"reach": 60.0, "most": 2,      # how far they ride (km), how many parties at once
+	"carry": 60.0,                 # rations that one man brings back with the wagons
+	"part": {"pay": 0.4, "take": 0.7, "raid": 0.95}, # of the grain in the village
+	"work": {"pay": 0.4, "take": 0.7, "raid": 1.0},  # days they are busy there
+	"anger": {"pay": 0.0, "take": 0.12, "raid": 0.45}, "foreign": 0.15, # chance that armed peasants come for them, and more in enemy country
+	"see": 22.0, "warn": 0.35, "warn_skill": 0.055, # an enemy so near may be seen in time: chance, and more for each step of scouting
+	"purse": 220.0, "shame": 9.0,  # francs found in a rich village, favour lost for raiding one of his own side
+	"auto": 5.0,                   # days of bread at which the quartermaster sends them by himself
+}
+const FAIR := { # v0.080: the computer plays by his rules, see fair.gd. All ours
+	"margin": 1.22, "start": 3.0, "reserve": 1.0, # a state's taxes in peace against what its armies cost when the campaign begins; months of that in the chest at the start; months kept back before anything new is bought
+	"gap": 0.06, "again": 8.0, "far": 400.0,      # an army sends for recruits when this share of its men is missing; days between two orders; how far the town may be
+	"reborn": 20.0, "first": 4,                   # days before a destroyed army begins to be raised again (his own fresh start takes as long); regiments that must be ready before it marches
+	"back_won": 0.55, "back_lost": 0.25,          # share of the lost who are only hurt and come back: the same as for him
+	"sight": 45.0, "horse": 12.0, "van": 35.0, "fort": 35.0, "town": 24.0, # how far their armies, detached horse, forts and towns see: his own figures
+	"near": 60.0, "rider": 120.0, "stale": 30.0,  # a report from this near is known at once, from further off it rides so many km a day; days until it is forgotten (his markers: 30)
+	"error": 0.30,                                # how far off a count may be (his own: 0.42 less his scouting)
+	"ship": 5000.0,                               # francs for a ship of the line from the yards
+}
+const DRAFT := {"days": 3.0, "a_day": 160.0, "new": 6.0, "hold": 0.4} # see drafts.gd: days to begin, men armed on a day, days more for a new regiment, share that must be left to march on. All ours
+const RAINY := [0.36, 0.34, 0.32, 0.30, 0.26, 0.22, 0.20, 0.20, 0.24, 0.32, 0.36, 0.38] # chance of rain or snow on a day, January to December
+const MUSKET_HIT := 0.80    # shots that strike, before range and skill. About four in five of those men go down
+const CANISTER_HIT := 0.34
+
+static func gun_spread(part: float) -> float: # how wide round shot goes astray, by the share of the gun's range: fair up close, poor at the end of it
+	return 0.35 + 3.7 * part * part + 1.6 * part ** 6
+
+# ---- what a formation does to infantry. The figures are the mod's own.
+const FORM := {
+	"line": {"atk": -1.0, "chg": -1.0, "def": -2.0, "rush": 0.85, "mass": 0.8},
+	"march": {"go": 1.15, "rush": 1.15, "mass": 1.15, "def": -3.0},
+	"attack": {"atk": 1.0, "chg": 1.0, "rush": 1.10, "mass": 1.25},
+	"wedge": {"chg": 4.0, "mass": 1.65, "def": -2.0}, # horse only, after NTW: goes in deep, but its sides are open
+	"diamond": {"def": 1.0, "mass": 0.95},
+}
+const FORM_NAME := {"two": "Two lines", "line": "Line", "square": "Square", "march": "Marching column", "attack": "Attack column", "loose": "Loose order", "block": "Squadrons", "wedge": "Wedge", "diamond": "Diamond", "guns": "Battery", "mob": "Mob"}
+
+const TALKS := { # armistice, peace talks, treaties and those who refuse them since v0.090, see talks.gd. All ours.
+	"truce": 14.0, "truce_more": 10.0, # days from the armistice to the treaty (Austerlitz to Pressburg 24, Friedland to Tilsit 23)
+	"ask_day": 3.0, "ask_rank": 3, "ask_wins": 2, # when the ruler asks him: from corps commander, on the winning side, with victories in this war
+	"heed": 0.45, "heed_fav": 0.006, # the chance that the ruler takes his advice, and what a point of favour adds
+	"town": 1.0, "month": 1.2, "land": 0.65, # what a point of a town's weight and a month of the loser's taxes count on the scales
+	"bear": 2.0, "bear_will": 10.0, "bear_arms": 6.0, "bear_land": 0.05, # what a loser will sign: always something, more the lower his will, the weaker his armies and the more he has lost
+	"fill": [0.4, 0.72, 1.12], # how much of that a generous, a fair and a hard victor asks
+	"months": [0.0, 1.0, 2.5, 5.0], # the steps of an indemnity, in months of the loser's taxes
+	"nerve": [0.92, 1.2], # how much more or less than his envoys think the loser really signs
+	"year": 12, # months over which an indemnity is paid
+	"off": 45.0, # days of war after talks have failed before anybody talks again
+	"wait": 30.0, "tries": 3, "try_days": 3.0, # a ruler who is the player: days the envoys wait for him, offers before they leave, days an offer takes
+	"floor": 0.45, "floor_will": 0.5, # how much of his demand a victor insists on: more while his own will is strong
+	"choose": 10.0, # days after the treaty in which he may still refuse it
+	"stay": 0.3, "stay_spirit": 0.3, "stay_old": 0.15, "stay_wins": 0.04, "stay_like": 15.0, # who follows a general who refuses: a share by spirit, old soldiers more, each victory of this war, officers who like him
+	"outlaw": 30.0, # days he is given to lay down his command
+	"leave": 0.004, # of his men who go home each day once he is outlawed
+	"submit": [0.8, -35.0], "trial": [0.5, -45.0, 60.0, 0.8], # coming back in time: renown kept, favour; after it: renown, favour, days in a fortress, money kept
+	"parley": 15.0, # days without a fight before the enemy lets him go
+	"loot": 0.5, # of an ordinary sack, when a rebel takes a town he cannot keep
+	"defy": 0.05, "defy_days": [40.0, 80.0], "defy_men": 300, "defy_quit": 0.4, # a bold computer general of the beaten side does the same: chance, how long, how small he may be, the share of his men at which he gives up
+}
+
+const CONF := { # the peace conference since v0.090, see conf.gd. All ours.
+	"won": 40.0, "took": 8.0, "per_lost": 40.0, "capital": 150.0, # score: a battle won, a point of weight of a town taken, so many men lost for one point, the enemy's capital held
+	"least": 60.0, "seat_state": 20.0, # the chief victor always has this much; an ally needs this much for a seat
+	"seat": 40.0, "share_most": 0.5, # a general needs this much of his own for a voice, and never has more than this share of his country's score
+	"town": 40.0, "village": 8.0, "more": 0.2, # what a point of a town's weight and a village count in the price of a region; each region a state already has in this treaty makes its next one so much dearer
+	"far": 1.6, "apart": 1.3, "rival": 1.25, "gift": 0.7, # dearer where no victor's soldier stands, where it does not touch the taker, where another victor wants it; cheaper as a gift to an ally
+	"near": 130.0, # kilometres between towns that count as touching
+	"ease": 9.0, "dear": [0.6, 3.0], # prices are multiplied by this over what the loser will bear (Talks.bears), within these limits
+	"raze": 25.0, "pay": 60.0, "pay_most": 5, "cap": 400.0, # a level of walls razed, a month of the loser's taxes, how many months at most, his army limited
+	"cap_years": 5.0, "cap_share": 0.6, # for so long, to this share of what he could keep
+	"aims": 3, "like_held": 2.0, "like_near": 1.4, # how many regions a state sets its heart on, and what standing in one and touching it add
+	"hard": 0.12, "hard_lands": 4, "mild_months": 2, # a peace is hard from this share of the loser's land or so many regions taken; generous with no land, no limit on his army and at most so many months of taxes
+	"fav_aim": 2.0, "fav_other": -2.0, "fav_gift": -4.0, "fav_leave": 50.0, "fav_leave_most": 6.0, # a general's favour: a region his ruler wanted, another one, land for an ally; a point for so much score left to the ruler, at most
+	"wait": 10.0, # days the envoys wait for him
+}
