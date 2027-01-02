@@ -1,0 +1,92 @@
+extends SceneTree
+# Looks into the packs of an installed Napoleon: Total War with the mod. It only reads.
+#   Godot --headless --path . -s res://tools/ntw/peek.gd -- list PACK [word]     names in a pack (that hold the word)
+#   Godot --headless --path . -s res://tools/ntw/peek.gd -- take PACK NAME FILE  writes one file out
+#   Godot --headless --path . -s res://tools/ntw/peek.gd -- find word            which packs hold names with the word
+var HOME := OS.get_environment("NTW_HOME") if OS.get_environment("NTW_HOME") else "D:/Steam/steamapps/common/Napoleon Total War/data/"
+
+func _init() -> void:
+	var a := OS.get_cmdline_user_args()
+	if a[0] == "list":
+		var w := index(a[1])
+		var l: Array = w.keys()
+		l.sort()
+		for n in l: if a.size() < 3 or a[2] in n: print(w[n][1], " ", n)
+	elif a[0] == "take":
+		var w := index(a[1])
+		var e = w.get(a[2].to_lower())
+		if e == null: print("MISSING")
+		else:
+			var f := FileAccess.open(HOME + a[1] + ".pack", FileAccess.READ)
+			f.seek(e[0])
+			FileAccess.open(a[3], FileAccess.WRITE).store_buffer(f.get_buffer(e[1]))
+			print("wrote ", e[1])
+	elif a[0] == "dump": # dump PACK word FOLDER: every file whose name holds the word, except the recordings themselves
+		var w := index(a[1])
+		var f := FileAccess.open(HOME + a[1] + ".pack", FileAccess.READ)
+		DirAccess.make_dir_recursive_absolute(a[3])
+		for n in w: if a[2] in n and not n.ends_with(".anim"):
+			f.seek(w[n][0])
+			FileAccess.open(a[3] + "/" + n.get_file(), FileAccess.WRITE).store_buffer(f.get_buffer(w[n][1]))
+			print(n)
+	elif a[0] == "db": # db FILE: a table read by guessing: words where there are words, else numbers
+		var d := FileAccess.get_file_as_bytes(a[1])
+		var q := 5
+		var line := ""
+		while q < d.size() - 1:
+			var n := d.decode_u16(q)
+			var word := n > 2 and n < 80 and q + 2 + n * 2 <= d.size()
+			if word: for i in n:
+				var c := d.decode_u16(q + 2 + i * 2)
+				if c < 32 or c > 126: word = false
+			if word:
+				var s := ""
+				for i in n: s += char(d.decode_u16(q + 2 + i * 2))
+				if line.count("\"") >= 4 and line.split(" ").size() > 8:
+					print(line)
+					line = ""
+				line += "\"" + s + "\" "
+				q += 2 + n * 2
+			elif q + 4 <= d.size():
+				var f := d.decode_float(q)
+				var i := d.decode_s32(q)
+				line += (str(i) if absi(i) < 100000 and i != 0 else "0" if i == 0 else str(snappedf(f, 0.001))) + " "
+				q += 4
+			else: break
+		print(line)
+	elif a[0] == "find":
+		for p in DirAccess.get_files_at(HOME):
+			if not p.ends_with(".pack"): continue
+			var w := index(p.trim_suffix(".pack"))
+			var c := 0
+			for n in w: if a[1] in n and not n.ends_with(".anim"):
+				c += 1
+				if c <= 12: print(p, "  ", n, " ", w[n][1])
+			if c > 12: print(p, "  ... ", c, " in all")
+	quit()
+
+func index(p: String) -> Dictionary:
+	var where := {}
+	var f := FileAccess.open(HOME + p + ".pack", FileAccess.READ)
+	if f == null: return where
+	var h := f.get_buffer(24)
+	var magic := h.slice(0, 4).get_string_from_ascii()
+	var kind := h.decode_u32(4)
+	var deps := h.decode_u32(12)
+	var n := h.decode_u32(16)
+	var size := h.decode_u32(20)
+	var head := 24 if magic == "PFH0" else 32 if magic in ["PFH2", "PFH3"] else 28
+	f.seek(head + deps)
+	var ix := f.get_buffer(size)
+	var at := head + deps + size
+	var q := 0
+	var more := 8 if magic != "PFH0" and kind & 0x40 else 0
+	for i in n:
+		var s := ix.decode_u32(q)
+		q += 4 + more
+		var e := ix.find(0, q)
+		var name_ := ix.slice(q, e).get_string_from_ascii().to_lower().replace("\\", "/")
+		q = e + 1
+		where[name_] = [at, s]
+		at += s
+	return where
