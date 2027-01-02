@@ -1,0 +1,3748 @@
+extends Node3D
+# Baton & Crown, version 0.022: the first playable battle. Camera, controls, menus.
+
+const VERSION := "0.093"
+var battle: Battle
+var sounds: SoundBox
+var hud: Hud
+var ui: CanvasLayer
+var cam: Camera3D
+var sun: DirectionalLight3D
+var trees: Node3D
+var mode := "menu"               # menu, play, over, map
+var speed := 0.0
+var owed := 0.0                     # battle time the rules have not yet caught up with
+var extra := [0, 0, 0, 0, 0]          # what the rest of a picture costs, for COST=1
+var last_speed := 1.0
+var wall := 0.0
+var chosen: Array = []
+var hover: Battalion = null
+var groups := {}
+var ghosts: Array = []
+var ghost_until := 0.0          # and how long the places of a corps are still shown after the order
+var next_ghost := 0.0
+var show_marks := true
+var box_from = null
+var drag_from = null             # right mouse button: where the line begins, on the ground
+var drag_px := Vector2.ZERO
+var press_px := Vector2.ZERO
+var carry := []                  # before the battle: the regiments he is moving with the mouse, and from where
+var carry_unit: Battalion = null
+var carry_camp := false
+var carry_from := Vector2.ZERO
+var carry_turn := 0.0
+var ready_bar: Control            # start the battle, line up again
+var end_bar: Button               # v0.092: the enemy is beaten and marching off: the victor may end the battle
+var last_click := 0.0
+var last_unit: Battalion = null
+var look := Vector2(0, -230)
+var yaw := 0.0
+var pitch := -0.42
+var dist := 150.0
+var menu: Control
+var bar: Control
+var pace: Control                # pause, slower, faster, menu
+var btn := {}
+var mine := "fr"
+var foe := "at"
+var size := 1
+var sky_ := "any"                 # single battles: any, dry, rain or snow
+var fog := true                  # single battles: each side sees only what its own men see
+var practice := false            # against an enemy that only stands there
+var shot := ""
+var ground: MeshInstance3D
+var tufts: MultiMeshInstance3D    # grass round the camera
+var counted := 0
+var stake := {}                  # a battle of the campaign: whose regiments meet
+var campaign: Campaign           # the map of Europe, when a campaign is being played
+var staged: Battle               # the soldiers behind the army and meeting windows of the campaign
+var staged_what := []
+var life := {} # who he is and how he looks, from the character creator. Empty: an ordinary life
+var face_of := {}
+var with := 0 # how much he commands at the start of a campaign, see Realm.BEGIN
+var my_name := "Étienne Moreau"
+
+var score: Score
+var marks := Marks.new()
+
+func _ready() -> void:
+	var set_ := ConfigFile.new()
+	set_quality(clampi(set_.get_value("screen", "quality", 2), 0, 2) if set_.load(Options.FILE) == OK else int(OS.get_environment("QUALITY")) if OS.get_environment("QUALITY") else 2)
+	if set_.has_section_key("screen", "size"): ui_size = clampi(set_.get_value("screen", "size"), 0, UI_SIZE.size() - 1)
+	if OS.get_environment("UISIZE"): ui_size = int(OS.get_environment("UISIZE"))
+	fog = set_.get_value("screen", "fog", true)
+	sky_ = set_.get_value("screen", "sky", "any")
+	if set_.get_value("screen", "full", false) and shot == "" and not Engine.is_embedded_in_editor(): get_window().mode = Window.MODE_FULLSCREEN
+	get_window().size_changed.connect(fit_screen)
+	fit_screen()
+	add_child(marks)
+	var chance := int(Time.get_unix_time_from_system() * 1000.0) % 1000000007 # known afterwards, from the log
+	if OS.get_environment("CHANCE") != "": chance = int(OS.get_environment("CHANCE"))
+	seed(chance)
+	print("== chance ", chance)
+	make_world()
+	sounds = SoundBox.new()
+	sounds.cam = cam
+	score = Score.new(self)
+	add_child(score)
+	Options.load_all(self)
+	add_child(sounds)
+	ui = CanvasLayer.new()
+	add_child(ui)
+	hud = Hud.new()
+	hud.main = self
+	ui.add_child(hud)
+	make_bar()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot="): shot = a.trim_prefix("--shot=")
+	if shot != "":
+		Realm.SAVE = "user://pictures.sav"
+		take_shots()
+		return
+	if DisplayServer.get_name() != "headless" and OS.get_environment("KIND") == "": add_child(Fps.new())
+	var diary := Diary.new()
+	diary.main = self
+	add_child(diary)
+	show_menu()
+	for a in OS.get_cmdline_user_args(): # to measure the speed: -- --auto=map, small, medium or large, together with --print-fps
+		if a.begins_with("--auto="): Realm.SAVE = "user://pictures.sav"
+		if a == "--auto=sea":
+			begin_sea(Sea.fleet(0, 2, "gb"), Sea.fleet(1, 2, "fr"), ["gb", "fr"])
+			sea.ai[0] = true
+			for q in 3600: sea.tick(0.05)
+			look = sea.ships[0].at
+			continue
+		if a == "--auto=stress": # ON=10000,7000 LATE=5000,3000
+			for k in [["ON", Stress.on], ["LATE", Stress.late]]:
+				var x := OS.get_environment(k[0]).split_floats(",", false)
+				for s in x.size(): k[1][s] = int(x[s])
+			if OS.get_environment("STOP") != "": Stress.stop = float(OS.get_environment("STOP"))
+			start_stress(true)
+			for q in int(OS.get_environment("SKIP").to_float() * 20.0): battle.tick(0.05)
+			continue
+		if a == "--auto=map": start_campaign(not FileAccess.file_exists(Realm.SAVE))
+		if a == "--auto=map" and campaign and OS.get_environment("DIST") != "": campaign.dist = float(OS.get_environment("DIST"))
+		elif a.begins_with("--auto=") and a != "--auto=map":
+			size = ["small", "medium", "large"].find(a.trim_prefix("--auto="))
+			if a == "--auto=tide": stake = Realm.tide(int(OS.get_environment("MANY")) if OS.get_environment("MANY") != "" else 40, int(OS.get_environment("TIMES")) if OS.get_environment("TIMES") != "" else 1)
+			close_menu()
+			begin()
+			battle.ai_sides = [0, 1]
+			battle.started = true
+			for q in int(OS.get_environment("SKIP").to_float() * 20.0): battle.tick(0.05) # measure in the thick of it
+			speed = 1.0
+
+# ---------- the world ----------
+
+func make_world() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.24, 0.31, 0.40)
+	sm.sky_horizon_color = Color(0.64, 0.65, 0.62)
+	sm.ground_horizon_color = Color(0.60, 0.62, 0.58)
+	sm.ground_bottom_color = Color(0.42, 0.45, 0.40)
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.85
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_sky_affect = 0.15
+	env.fog_light_color = Color(0.58, 0.60, 0.58)
+	env.fog_density = 0.0005
+	var we := WorldEnvironment.new()
+	we.environment = env
+	sky_env = env
+	set_quality(quality)
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-40, -58, 0)
+	sun.light_color = Color(1.0, 0.94, 0.83)
+	sun.light_energy = 1.3
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 260.0
+	if Fields.has(): Fields.light(env, sun)
+	add_child(sun)
+	var g := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(5200, 4800)
+	pm.subdivide_width = 400
+	pm.subdivide_depth = 370
+	g.mesh = pm
+	var gm := ShaderMaterial.new()
+	gm.shader = load("res://ground.gdshader")
+	if Fields.has(): gm = Fields.paint("fieldground", ["tile", "worn", "green", "dry", "litter", "clouds", "farm"])
+	g.material_override = gm
+	g.custom_aabb = AABB(Vector3(-2600, -30, -2400), Vector3(5200, 330, 4800))
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(g)
+	ground = g
+	if Fields.has():
+		tufts = Fields.grass()
+		add_child(tufts)
+	cam = Camera3D.new()
+	cam.far = 5000.0
+	cam.near = 0.3
+	cam.fov = 52.0
+	add_child(cam)
+
+func plant(woods: Array[Vector3]) -> void:
+	if trees: trees.queue_free()
+	trees = Node3D.new()
+	add_child(trees)
+	if Fields.has():
+		Fields.plant(trees, woods)
+		var list := PackedVector3Array()
+		for w in woods: list.append(w)
+		list.resize(24)
+		for m in [ground.material_override, tufts.material_override]:
+			m.set_shader_parameter("woods", list)
+			m.set_shader_parameter("woods_n", mini(24, woods.size()))
+			m.set_shader_parameter("crops_n", 0)
+			m.set_shader_parameter("lane", Vector4.ZERO)
+			m.set_shader_parameter("wear", null)
+		Fields.weather(sky_env, sun, "austerlitz")
+		return
+	var spots := []
+	for w in woods:
+		for q in int(w.z * w.z * 0.018):
+			var a := randf() * TAU
+			var d := sqrt(randf()) * w.z
+			spots.append(Vector2(w.x + cos(a) * d, w.y + sin(a) * d))
+	for k in 70: # woods beyond the field
+		var a := randf() * TAU
+		var c := Vector2(cos(a), sin(a)) * randf_range(820, 2100)
+		for q in 34: spots.append(c + Vector2(randfn(0, 46), randfn(0, 34)))
+	for k in 60: spots.append(Vector2(randf_range(-700, 700), randf_range(-650, 650)))
+	var parts := [[ball(2.7, 5.4), 5.1, Color(0.17, 0.26, 0.09)], [ball(1.9, 3.6), 7.4, Color(0.21, 0.31, 0.11)], [trunk(), 1.6, Color(0.24, 0.17, 0.11)]]
+	for p in parts:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = p[0]
+		mm.instance_count = spots.size()
+		for i in spots.size():
+			var s: Vector2 = spots[i]
+			var k := 0.75 + fposmod(s.x * 7.13 + s.y, 0.7)
+			var off := Vector2(fposmod(s.x * 3.1, 1.2) - 0.6, fposmod(s.y * 2.7, 1.2) - 0.6) if p[1] > 6.0 else Vector2.ZERO
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, s.x).scaled(Vector3(k, k, k)), Vector3(s.x + off.x, Land.h(s.x, s.y) + p[1] * k, s.y + off.y)))
+			mm.set_instance_color(i, (p[2] as Color).lightened(fposmod(s.y * 1.7, 0.14)))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = true
+		m.roughness = 1.0
+		mi.material_override = m
+		trees.add_child(mi)
+
+func ball(r: float, h: float) -> Mesh:
+	var s := SphereMesh.new()
+	s.radius = r
+	s.height = h
+	s.radial_segments = 9
+	s.rings = 5
+	return s
+
+func trunk() -> Mesh:
+	var s := CylinderMesh.new()
+	s.top_radius = 0.2
+	s.bottom_radius = 0.34
+	s.height = 3.6
+	s.radial_segments = 6
+	s.rings = 0
+	return s
+
+func begin() -> void:
+	if battle: battle.queue_free()
+	battle = Battle.new()
+	var woods: Array[Vector3] = []
+	var land_: Dictionary = stake.get("field", {})
+	if land_.is_empty(): Land.set_spot(Vector2.ZERO, 1.0)
+	else: Land.set_spot(land_.spot, land_.rough, land_.snow, land_.dry)
+	var falls: String = stake.get("weather", "dry") if not stake.is_empty() else "dry" if practice or Stress.live or Proving.live else OS.get_environment("WEATHER") if OS.get_environment("WEATHER") else Weather.chance() if sky_ == "any" else sky_
+	if falls == "snow" and land_.get("snow", 0.0) < 0.6: # what falls stays on the ground
+		land_ = land_.duplicate() if not land_.is_empty() else {"spot": Vector2.ZERO, "rough": 1.0, "dry": 0.0, "woods": 0.4}
+		land_.snow = 0.75
+		Land.set_spot(land_.spot, land_.rough, land_.snow, land_.dry)
+	var town_: Dictionary = stake.get("siege", {})
+	var works_: Dictionary = stake.get("works", {}) # what has been dug here before the battle, see sites.gd
+	if OS.get_environment("WORKS"): works_ = Works.wanted(OS.get_environment("WORKS"))
+	if not town_.is_empty() or practice and stake.is_empty(): works_ = {}
+	Wall.off()
+	Works.off()
+	battle.siege = town_
+	if not town_.is_empty():
+		Land.set_spot(land_.spot, minf(land_.rough, 0.55), land_.snow, land_.dry) # towns stand on level ground
+		battle.rosters = [stake.mine, stake.foe]
+		battle.fortify()
+	for k in 0 if Proving.live else 7 if land_.is_empty() else 1 + int(land_.woods * 17.0):
+		for tries in 20:
+			var w := Vector3(randf_range(-560, 560), randf_range(-90, 90) if k < 3 else randf_range(-480, 480), randf_range(26, 52))
+			if absf(w.y) > 130 and absf(w.y) < 330 and absf(w.x) < 500: continue
+			var ok := not Wall.on or absf(w.x) > Wall.half + w.z + 25.0 or w.y > Wall.front + Wall.depth + w.z + 25.0
+			for o in woods: ok = ok and Vector2(o.x - w.x, o.y - w.y).length() > o.z + w.z + 60
+			if ok:
+				woods.append(w)
+				break
+	if not stake.is_empty() and stake.nat[1] == "xx": # brigands wait among trees of their own choosing
+		var own := Battle.lairs(stake.foe.size())
+		for o in woods: if own.all(func(w): return Vector2(o.x - w.x, o.y - w.y).length() > o.z + w.z + 20): own.append(o)
+		woods = own
+	battle.woods = woods
+	if not works_.is_empty(): Works.bare = Rect2(-250, -230 if works_.side == 0 else 80, 500, 150)
+	plant(woods)
+	if Fields.has():
+		var luck := RandomNumberGenerator.new()
+		luck.seed = randi()
+		Fields.weather(sky_env, sun, "grey" if falls in ["rain", "storm", "snow"] else Fields.pick_weather(luck, land_.get("snow", 0.0)), falls)
+		Fields.farm([ground.material_override, tufts.material_override], luck, Wall.on or land_.get("snow", 0.0) > 0.3)
+	Weather.set_kind(falls, land_.get("snow", 0.0) > 0.3)
+	Weather.show(battle, quality == 0)
+	add_child(battle)
+	if battle.worn_pic: for m_ in [ground.material_override, tufts.material_override]: m_.set_shader_parameter("wear", battle.worn_pic)
+	if Wall.on:
+		battle.parts = Wall.show(battle)
+		battle.add_child(Wall.ground_patch(ground.material_override))
+		battle.show_guns()
+		Wall.houses(battle, Campaign.house_mesh(), Campaign.house_mesh(true))
+	battle.noise.connect(sounds.hear)
+	battle.throat.connect(sounds.throat)
+	sounds.field = battle
+	if sounds.speech: sounds.speech.fresh()
+	battle.news.connect(hud.note)
+	battle.flash.connect(hud.flash)
+	hud.big = []
+	battle.practice = practice and stake.is_empty()
+	battle.fog = not battle.practice and not Wall.on and (fog or not stake.is_empty()) and OS.get_environment("FOG") != "0"
+	if stake.is_empty():
+		if Stress.live:
+			Stress.fill(battle, [mine, foe])
+			Stress.begin()
+			if Stress.watch: battle.fog = false
+		if Proving.live: Proving.lay(battle, [mine, foe])
+		else: battle.deploy(mine, foe, 0 if Stress.live else size)
+		battle.leaders[0] = {"n": "General " + battle.stranger(0), "player": true}
+		battle.form_corps()
+	else:
+		battle.stores_of = stake.get("loads", [-1.0, -1.0])
+		battle.rosters = [stake.mine, stake.foe]
+		battle.allies = stake.get("friends", [])
+		battle.brigs = stake.get("brigs", [])
+		battle.names_of = stake.get("names", [[], []])
+		battle.aid = stake.get("aid", [])
+		battle.deploy(stake.nat[0], stake.nat[1], 0)
+		if stake.has("me"): battle.leaders[0] = {"n": stake.me, "player": true, "lead": campaign.realm.me.sk.get("lead", 0.0) if campaign else 0.0}
+		if campaign and Fate.lame(campaign.realm): # he lies in a carriage: somebody else rides
+			battle.leaders[0] = {"n": Fate.cap(Fate.deputy(campaign.realm)), "spared": true}
+		if battle.names_of[1].size() > 0: battle.leaders[1] = {"n": battle.names_of[1][0]}
+		battle.form_corps(stake.get("corps", []) if not Wall.on else [])
+	if Proving.live and not Proving.works().is_empty(): works_ = {"side": 1, "what": Proving.works()}
+	if not works_.is_empty():
+		Works.lay(battle, works_.side, works_.what, works_.get("cond", 1.0))
+		if Works.on: Works.show(battle, ground.material_override)
+		for k in battle.corps.size(): General.settle(battle, k)
+	hud.log_.clear()
+	ghosts.clear()
+	if battle.practice: hud.log_.append(["Practice: the enemy will not move, shoot or run", true, wall])
+	chosen.clear()
+	groups.clear()
+	hover = null
+	look = Vector2(0, -225)
+	yaw = 0.0
+	pitch = -0.40
+	dist = 135.0
+	mode = "play"
+	speed = 0.0
+	last_speed = 1.0
+	corps_on = -1
+	leader_on = false
+	cheering = false
+	if not battle.practice and Wall.on == false and battle.nations[1] != "xx" and not Proving.live: # the enemy looks for a good place too. Not on the test range: there it moved the target up to 160 m aside (found in v0.073)
+		Placing.ground(battle, 1)
+		if battle.parks[1] != null: battle.parks[1].settle()
+	battle.tick(0.001)
+	Placing.remember(battle)
+	battle.to_place = true
+	if battle.fog: Fog.tick(battle, true)
+	carry = []
+	carry_unit = null
+	look = Vector2(0, -205)
+	dist = 235.0
+	pitch = -0.62
+	bar.visible = true
+	refresh_bar()
+
+# ---------- menus ----------
+
+func style(c: Color, r := 6) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.set_corner_radius_all(r)
+	s.set_content_margin_all(9)
+	s.content_margin_left = 15
+	s.content_margin_right = 15
+	return s
+
+func button(t: String, f: Callable, big := false) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 24 if big else 16)
+	b.add_theme_stylebox_override("normal", style(Color(0.17, 0.21, 0.30, 0.95)))
+	b.add_theme_stylebox_override("hover", style(Color(0.26, 0.32, 0.45)))
+	b.add_theme_stylebox_override("pressed", style(Color(0.80, 0.66, 0.28)))
+	b.add_theme_stylebox_override("disabled", style(Color(0.13, 0.14, 0.18, 0.7)))
+	if Gilt.has():
+		for q in [["normal", Paper.DARK, Color(Paper.GOLD, 0.6)], ["hover", Paper.PICK, Paper.TITLE], ["pressed", Paper.PICK.darkened(0.25), Paper.TITLE], ["disabled", Color(0.10, 0.10, 0.10, 0.5), Color(Paper.GOLD, 0.2)]]: b.add_theme_stylebox_override(q[0], Paper.box(q[1], q[2], 1, 18, 10 if big else 7))
+		b.add_theme_font_override("font", Paper.serif())
+		b.add_theme_color_override("font_color", Paper.INK)
+	b.pressed.connect(f)
+	return b
+
+func label(t: String, s: int, col := Color(0.95, 0.93, 0.86)) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", s)
+	l.add_theme_color_override("font_color", col)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if Gilt.has(): l.add_theme_font_override("font", Paper.serif())
+	return l
+
+func open_menu(w: float) -> VBoxContainer:
+	if menu: menu.queue_free()
+	menu = ColorRect.new()
+	(menu as ColorRect).color = Color(0.05, 0.06, 0.09, 0.62)
+	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(menu)
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(c)
+	var p := PanelContainer.new()
+	var s := style(Color(0.10, 0.12, 0.17, 0.96), 12)
+	s.set_content_margin_all(30)
+	p.add_theme_stylebox_override("panel", s)
+	if Gilt.has():
+		menu.theme = Paper.theme()
+		(menu as ColorRect).color = Color(0.0, 0.0, 0.0, 0.42)
+		var g := Paper.box(Paper.GLASS, Color(Paper.GOLD, 0.85), 1, 34, 28)
+		g.shadow_color = Color(0, 0, 0, 0.4)
+		g.shadow_size = 14
+		p.add_theme_stylebox_override("panel", g)
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = w
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	return v
+
+func pick(v: VBoxContainer, items: Array, now_, f: Callable) -> void:
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 10)
+	v.add_child(h)
+	for q in items:
+		var b := button(q[0], func(): f.call(q[1]), false)
+		b.custom_minimum_size = Vector2(180 if items.size() < 4 else 128 if items.size() < 6 else 92, 0)
+		if q[1] == now_: b.add_theme_stylebox_override("normal", Paper.box(Paper.PICK, Paper.TITLE, 1) if Gilt.has() else style(Color(0.62, 0.48, 0.16)))
+		h.add_child(b)
+
+func to_sea() -> void: # a battle at sea between the two chosen nations, or the nearest that have a fleet
+	var a := mine if Sea.NAMES.has(mine) else "gb"
+	var z := foe if Sea.NAMES.has(foe) else "fr"
+	close_menu()
+	begin_sea(Sea.fleet(0, size, a), Sea.fleet(1, size, z), [a, z])
+
+func front_page(part: String) -> void:
+	open_menu(10)
+	for c in menu.get_children(): c.queue_free()
+	(menu as ColorRect).color = Color(0, 0, 0, 0.0)
+	var shade := TextureRect.new() # dark at the left, clear at the right
+	var g := GradientTexture2D.new()
+	g.gradient = Gradient.new()
+	g.gradient.offsets = PackedFloat32Array([0.0, 0.30, 0.62])
+	g.gradient.colors = PackedColorArray([Color(0.02, 0.02, 0.025, 0.96), Color(0.02, 0.02, 0.025, 0.82), Color(0.02, 0.02, 0.025, 0.0)])
+	shade.texture = g
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(shade)
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	v.offset_left = 64
+	v.offset_right = 494
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 4)
+	menu.add_child(v)
+	var t := Paper.title("BATON & CROWN", 46)
+	t.autowrap_mode = TextServer.AUTOWRAP_OFF
+	v.add_child(t)
+	v.add_child(Paper.Rule.new())
+	v.add_child(Paper.text("Rise from the ranks. Rule Europe.", 18, Paper.LIGHT, false))
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 26
+	v.add_child(gap)
+	if Realm.SAVE == "":
+		var all := Saves.campaigns()
+		var good := all.filter(func(c): return not c.top.is_empty())
+		if not good.is_empty(): v.add_child(Paper.item("Continue", "%s, %s" % [good[0].top.n, good[0].top.date], load_save.bind(good[0].top.path, show_saves)))
+		if not all.is_empty(): v.add_child(Paper.item("Load a campaign", "%d campaign%s" % [all.size(), "" if all.size() == 1 else "s"], show_saves))
+	elif Saves.any(): v.add_child(Paper.item("Continue", "", start_campaign.bind(false)))
+	v.add_child(Paper.item("New campaign", "1805", make_man))
+	v.add_child(Paper.item("Single battle", "", show_menu.bind("battle"), part == "battle"))
+	v.add_child(Paper.item("Settings", "", show_menu.bind("look"), part == "look"))
+	v.add_child(Paper.item("How to play", "", show_help))
+	v.add_child(Paper.item("Quit", "", func(): get_tree().quit()))
+	var low := Paper.text("Version " + VERSION, 13, Paper.FADED)
+	low.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	low.offset_left = 66
+	low.offset_top = -34
+	low.offset_right = 300
+	menu.add_child(low)
+	if part == "": return
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.offset_left = 520
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(c)
+	var a: Array = Paper.sheet(600, 30)
+	c.add_child(a[0])
+	var w: VBoxContainer = a[1]
+	w.add_theme_constant_override("separation", 14)
+	if part == "look":
+		w.add_child(Paper.title("Settings", 28))
+		Options.rows(self, w, show_menu.bind("look"))
+		return
+	if part == "stress": return stress_page(w)
+	if part == "range": return range_page(w)
+	w.add_child(Paper.title("Single battle", 28))
+	w.add_child(Paper.Rule.new())
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 26)
+	w.add_child(h)
+	for s in 2:
+		var q := VBoxContainer.new()
+		q.add_theme_constant_override("separation", 8)
+		h.add_child(q)
+		var nat: String = [mine, foe][s]
+		q.add_child(Paper.text(["Your army", "The enemy"][s], 15, Paper.FADED, false))
+		var row := HBoxContainer.new() # three of their soldiers
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 5)
+		q.add_child(row)
+		for k in ["line", "cav", "gun"]:
+			var kind := show_kind(nat, k)
+			var p := TextureRect.new()
+			p.texture = Gilt.card(kind)
+			p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			p.custom_minimum_size = Vector2(80, 108)
+			var f := PanelContainer.new()
+			f.add_theme_stylebox_override("panel", Paper.box(Data.NATION[nat].side.darkened(0.6), Color(Paper.GOLD, 0.7), 1, 1, 1))
+			f.add_child(p)
+			row.add_child(f)
+		q.add_child(choose_nation(nat, func(x):
+			if s == 0: mine = x
+			else: foe = x
+			show_menu("battle")))
+	pick(w, [["Small", 0], ["Medium", 1], ["Large", 2]], size, func(x): size = x; show_menu("battle"))
+	w.add_child(Paper.text(["About 5,000 men", "About 7,500 men", "About 19,000 men, for strong computers"][size], 15, Paper.FADED, false))
+	pick(w, [["Fog of war", 1], ["See everything", 0]], int(fog), func(x): fog = x == 1; remember("fog", fog); show_menu("battle"))
+	w.add_child(Paper.text("You only see what your own men can see. The enemy too." if fog else "Both armies are always in sight.", 15, Paper.FADED, false))
+	pick(w, [["Any weather", "any"], ["Dry", "dry"], ["Rain", "rain"], ["Snow", "snow"]], sky_, func(x): sky_ = x; remember("sky", x); show_menu("battle"))
+	w.add_child(button("Fight", func(): close_menu(); practice = false; begin(), true))
+	var two := HBoxContainer.new()
+	two.add_theme_constant_override("separation", 12)
+	w.add_child(two)
+	if Ship.has(): two.add_child(button("Fight at sea", to_sea))
+	two.add_child(button("Practice: the enemy just stands there", func(): close_menu(); practice = true; begin()))
+	two.add_child(button("Stress test", func(): show_menu("stress")))
+	two.add_child(button("Test range", func(): show_menu("range")))
+	for b in two.get_children(): b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func stress_page(w: VBoxContainer) -> void: # his idea: how much can this computer take?
+	w.add_child(Paper.title("Stress test", 28))
+	w.add_child(Paper.text("Two great armies, with more troops on the road for both. At the end you see how many frames a second your computer managed.", 15, Paper.FADED, false))
+	w.add_child(Paper.Rule.new())
+	for s in 2:
+		var nat: String = [mine, foe][s]
+		w.add_child(Paper.text(Data.NATION[nat].n, 17, Paper.TITLE, false))
+		w.add_child(Paper.text("On the field at the start", 14, Paper.FADED, false))
+		pick(w, Stress.SOME.map(func(n): return [comma(n), n]), Stress.on[s], func(x): Stress.on[s] = x; show_menu("stress"))
+		w.add_child(Paper.text("Coming later", 14, Paper.FADED, false))
+		pick(w, Stress.THEN.map(func(n): return [comma(n) if n > 0 else "Nobody", n]), Stress.late[s], func(x): Stress.late[s] = x; show_menu("stress"))
+	w.add_child(Paper.text("%s men in all." % comma(Stress.all()) + (" That is very many: it can become slow or even stop on most computers." if Stress.all() > Stress.MUCH else ""), 16, Paper.TITLE if Stress.all() > Stress.MUCH else Paper.INK, false))
+	w.add_child(button("Watch it: generals lead both armies", start_stress.bind(true), true))
+	w.add_child(button("Play it: you lead your army", start_stress.bind(false)))
+	w.add_child(button("Back", func(): show_menu("battle")))
+
+func range_page(w: VBoxContainer) -> void: # his idea: one kind of unit against another, close up and quick
+	var st := Proving.setup()
+	w.add_child(Paper.title("Test range", 28))
+	w.add_child(Paper.text("A few regiments that start close to each other. At the end you see what the fire or the charge did, and when they wavered and ran.", 15, Paper.FADED, false))
+	w.add_child(Paper.Rule.new())
+	for from in range(0, Proving.SETUP.size(), 4): pick(w, Proving.SETUP.slice(from, from + 4).map(func(s): return [s.n, s.id]), Proving.what, func(x): Proving.pick(x); show_menu("range"))
+	for s in 2:
+		var nat: String = [mine, foe][s]
+		var l := Proving.kinds(nat, st.a if s == 0 else st.b)
+		var now_ := Proving.choose(s, nat)
+		w.add_child(Paper.text("%s: %s" % [["Yours", "Theirs"][s], Data.NATION[nat].n], 15, Paper.FADED, false))
+		for from in range(0, l.size(), 6): pick(w, l.slice(from, from + 6).map(func(k): return [Data.T[k].n, k]), now_, func(x): Proving.key[s] = x; show_menu("range"))
+		pick(w, [["One regiment", 1], ["Two", 2], ["Three", 3]], Proving.many[s], func(x): Proving.many[s] = x; show_menu("range"))
+	w.add_child(Paper.text("Distance between them", 15, Paper.FADED, false))
+	pick(w, st.fars.map(func(m): return ["%d m" % m, m]), Proving.far, func(x): Proving.far = x; show_menu("range"))
+	pick(w, [["They only stand and take it", false], ["They fight back", true]], Proving.back, func(x): Proving.back = x; show_menu("range"))
+	w.add_child(Paper.text("The nations are the two of the single battle. You can give your regiments orders while it runs.", 14, Paper.FADED, false))
+	w.add_child(button("Start", start_range, true))
+	w.add_child(button("Back", func(): show_menu("battle")))
+
+func start_range() -> void:
+	close_menu()
+	practice = false
+	Stress.live = false
+	Proving.live = true
+	begin()
+	battle.started = true
+	dist = clampf(Proving.far * 0.9 + 70.0, 90.0, 330.0)
+	look = Vector2.ZERO
+	yaw = PI * 0.5
+	speed = 1.0
+
+func range_rows(v: VBoxContainer) -> void:
+	var t := GridContainer.new()
+	t.columns = 2
+	t.add_theme_constant_override("h_separation", 22)
+	t.add_theme_constant_override("v_separation", 5)
+	for q in Proving.result(battle):
+		t.add_child(cell(q[0], Color(0.70, 0.73, 0.80)))
+		t.add_child(cell(q[1]))
+	var c := CenterContainer.new()
+	c.add_child(t)
+	v.add_child(c)
+
+func again() -> void:
+	if Proving.live: return start_range()
+	if Stress.live: start_stress(Stress.watch)
+	else: begin()
+
+func start_stress(watch: bool) -> void:
+	close_menu()
+	practice = false
+	Stress.watch = watch
+	Stress.live = true
+	begin()
+	if watch:
+		battle.ai_sides = [0, 1]
+		battle.to_place = false
+		battle.started = true
+		dist = 330.0
+		look = Vector2.ZERO
+		speed = 1.0
+
+func show_kind(nat: String, what: String) -> String: # a regiment that stands for a nation
+	var first := ""
+	for k in Data.T:
+		if not k.begins_with(nat + "_"): continue
+		if first == "": first = k
+		if what == "line" and k == nat + "_line": return k
+		if what != "line" and Data.T[k].k == {"cav": "cav", "gun": "art"}[what]: return k
+	return first
+
+func show_menu(part := "") -> void:
+	mode = "menu"
+	Stress.live = false
+	Proving.live = false
+	bar.visible = false
+	cbar.visible = false
+	if ready_bar: ready_bar.visible = false
+	if end_bar: end_bar.visible = false
+	if battle == null: # a quiet battlefield behind the menu
+		battle = Battle.new()
+		battle.woods = [Vector3(-90, 60, 40), Vector3(160, 120, 45)] as Array[Vector3]
+		plant(battle.woods)
+		add_child(battle)
+		for k in 3: battle.put(0, "fr_line", Vector2(-75 + k * 75, -20))
+		battle.put(0, "fr_heavy", Vector2(-20, -70))
+		battle.put(0, "fr_gun", Vector2(120, 0))
+		battle.tick(0.01)
+	if Gilt.has(): return front_page(part)
+	var v := open_menu(620)
+	v.add_child(label("BATON & CROWN", 54, Color(0.96, 0.84, 0.50)))
+	v.add_child(label("Rise from the ranks. Rule Europe.", 20, Color(0.78, 0.80, 0.86)))
+	if Saves.any(): v.add_child(button("Continue your campaign", func(): start_campaign(false), true))
+	if Realm.SAVE == "" and Saves.any(): v.add_child(button("Load a campaign", show_saves))
+	v.add_child(button("New campaign, 1805", make_man, true))
+	v.add_child(HSeparator.new())
+	v.add_child(label("Or a single battle. Your army, and the enemy:", 18))
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 14)
+	v.add_child(h)
+	h.add_child(choose_nation(mine, func(x): mine = x))
+	var ag := label("against", 18)
+	ag.custom_minimum_size.x = 80
+	h.add_child(ag)
+	h.add_child(choose_nation(foe, func(x): foe = x))
+	v.add_child(label("Size of the battle", 18))
+	pick(v, [["Small", 0], ["Medium", 1], ["Large", 2]], size, func(x): size = x; show_menu())
+	v.add_child(label(["About 5,000 men", "About 7,500 men", "About 19,000 men, for strong PCs"][size], 16, Color(0.70, 0.73, 0.80)))
+	v.add_child(button("Fight", func(): menu.queue_free(); menu = null; practice = false; begin()))
+	if Ship.has(): v.add_child(button("Fight at sea", func(): menu.queue_free(); menu = null; begin_sea(Sea.fleet(0, size, mine if Sea.NAMES.has(mine) else "gb"), Sea.fleet(1, size, foe if Sea.NAMES.has(foe) else "fr"), [mine if Sea.NAMES.has(mine) else "gb", foe if Sea.NAMES.has(foe) else "fr"])))
+	v.add_child(button("Practice (the enemy just stands there)", func(): menu.queue_free(); menu = null; practice = true; begin()))
+	v.add_child(label("Graphics", 18))
+	pick(v, [["Fast", 0], ["High", 1], ["Ultra", 2]], quality, func(x): set_quality(x, true); show_menu())
+	v.add_child(button("How to play", show_help))
+	v.add_child(button("Quit", func(): get_tree().quit()))
+	v.add_child(label("Version " + VERSION, 13, Color(0.5, 0.53, 0.60)))
+
+var quality := 2
+var sky_env: Environment
+var heading: Battalion = null # the unit whose officer answered last
+func set_quality(x: int, keep := false) -> void: # how far the finest figures are drawn, how smooth the edges, how sharp the shadows
+	quality = x
+	Battle.detail = [80.0, 140.0, 240.0][x]
+	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][x]
+	if sky_env:
+		sky_env.ssao_enabled = x > 0 # it is darker between men who stand close, and under them
+		sky_env.ssao_radius = 1.4
+		sky_env.ssao_intensity = 2.2
+		sky_env.ssao_light_affect = 0.15
+	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 8192][x], true)
+	Grove.NEAR = [70.0, 140.0, 200.0][x] # on the map: how far the trees are real, how sharp the picture, how far the shadows reach
+	get_viewport().scaling_3d_scale = [0.75, 1.0, 1.0][x]
+	if campaign:
+		campaign.light.directional_shadow_max_distance = [140.0, 220.0, 300.0][x]
+		if campaign.grove: campaign.grove.clear()
+	if keep: remember("quality", x)
+
+func remember(k: String, x) -> void:
+	var c := ConfigFile.new()
+	c.load(Options.FILE)
+	c.set_value("screen", k, x)
+	c.save(Options.FILE)
+
+const UI_SIZE := [0.0, 0.88, 1.0, 1.2] # 0: the game decides
+var ui_size := 0
+func fit_screen() -> void: # letters and buttons are never smaller than Windows itself would draw them on this screen
+	var w := get_window()
+	var f: float = UI_SIZE[ui_size]
+	if f == 0.0:
+		var drawn := minf(w.size.x / 1600.0, w.size.y / 900.0) # how much the picture is enlarged already
+		var wish := DisplayServer.screen_get_dpi(w.current_screen) / 96.0 * 1.3
+		f = clampf(wish / maxf(drawn, 0.1), 1.0, clampf(w.size.y / maxf(drawn, 0.1) / 810.0, 1.0, 1.15)) # the windows need 810 lines
+	if not is_equal_approx(w.content_scale_factor, f): w.content_scale_factor = f
+
+func look_rows(v: VBoxContainer, again: Callable) -> void: # the settings of the screen: on the main menu and wherever the game is paused
+	v.add_child(Paper.text("Quality of the picture", 15, Paper.FADED, false))
+	pick(v, [["Fast", 0], ["High", 1], ["Ultra", 2]], quality, func(x): set_quality(x, true); again.call())
+	v.add_child(Paper.text(["For laptops and ordinary computers.", "Finer soldiers further away, smooth edges.", "Everything as fine as it can be. For strong computers."][quality], 15, Paper.LIGHT, false))
+	v.add_child(Paper.text("Size of text and buttons", 15, Paper.FADED, false))
+	pick(v, [["Automatic", 0], ["Small", 1], ["Normal", 2], ["Large", 3]], ui_size, func(x):
+		ui_size = x
+		remember("size", x)
+		fit_screen()
+		again.call())
+	if Engine.is_embedded_in_editor():
+		v.add_child(Paper.text("The game is running inside the Godot window. For a window of its own, open the Game tab in Godot and switch off Embed Game on Next Play in its menu (three dots).", 15, Paper.LIGHT))
+		return
+	v.add_child(Paper.text("Window", 15, Paper.FADED, false))
+	pick(v, [["Window", false], ["Full screen", true]], get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN], func(x):
+		get_window().mode = Window.MODE_FULLSCREEN if x else Window.MODE_MAXIMIZED
+		remember("full", x)
+		again.call())
+
+func show_look() -> void: # out of a battle
+	var v := open_menu(640)
+	v.add_child(label("Settings", 30, Paper.TITLE))
+	Options.rows(self, v, show_look)
+	v.add_child(button("Back", show_pause))
+
+func choose_nation(now_: String, f: Callable) -> OptionButton:
+	var o := OptionButton.new()
+	o.custom_minimum_size = Vector2(250, 0)
+	o.add_theme_font_size_override("font_size", 20)
+	if not Gilt.has(): o.add_theme_stylebox_override("normal", style(Color(0.62, 0.48, 0.16)))
+	var keys: Array = Data.NATION.keys().filter(func(k): return k != "xx")
+	for k in keys: o.add_item(Data.NATION[k].n)
+	o.selected = keys.find(now_)
+	o.get_popup().max_size.y = 560
+	o.item_selected.connect(func(i): f.call(keys[i]))
+	return o
+
+func make_man() -> void: # who he is comes first
+	if not Figure.ready_(): return ask_campaign() # without the NTW soldiers there is nobody to look at
+	if not Realm.CAREER.has(mine.to_upper()): mine = "fr"
+	close_menu()
+	add_child(Creator.new(self, mine.to_upper()))
+
+func ask_campaign() -> void:
+	if not Realm.CAREER.has(mine.to_upper()): mine = "fr" # one serves a great power
+	var born_names: Array = Realm.CAREER.values().map(func(c): return c[1])
+	if my_name in born_names: my_name = Realm.CAREER[mine.to_upper()][1]
+	var v := open_menu(820)
+	v.add_child(label("New campaign", 40, Color(0.96, 0.84, 0.50)))
+	v.add_child(label("Spring 1805. What you make of it is up to you.", 18, Color(0.78, 0.80, 0.86)))
+	v.add_child(label("You serve", 18))
+	var lands: Array = Realm.CAREER.keys().map(func(o): return [Realm.LAND[o][0], o.to_lower()])
+	for row in [lands.slice(0, 4), lands.slice(4)]:
+		pick(v, row, mine, func(x):
+			mine = x
+			ask_campaign())
+	v.add_child(label(Realm.CAREER[mine.to_upper()][2] + " " + Realm.CAREER[mine.to_upper()][3], 17, Color(0.86, 0.80, 0.62)))
+	v.add_child(label("You begin with", 18))
+	pick(v, range(Realm.BEGIN.size()).map(func(i): return [Realm.BEGIN[i][0], i]), with, func(x):
+		with = x
+		ask_campaign())
+	var way: Array = Realm.BEGIN[with]
+	var many := 0
+	for g in way[1]: many += g.size()
+	v.add_child(label("%s. %s and %s francs. You may lead up to %d regiments." % [Realm.RANKS[mine.to_upper()][with], "One regiment of raw men" if with == 0 else "%d regiments in %d brigades with their officers" % [many, way[1].size()], comma(way[2]), Realm.RANK[with][1]], 17, Color(0.86, 0.80, 0.62)))
+	v.add_child(label("Your name", 18))
+	var e := LineEdit.new()
+	e.text = my_name
+	e.max_length = 28
+	e.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	e.add_theme_font_size_override("font_size", 20)
+	e.text_changed.connect(func(t): my_name = t)
+	v.add_child(e)
+	v.add_child(button("Begin", func(): start_campaign(true), true))
+	v.add_child(button("Back", show_menu))
+
+func show_saves() -> void: # every campaign and its saves, from the main menu
+	var v := open_menu(1010)
+	Saves.page(self, v, show_saves, show_menu)
+
+func load_save(path: String, again := show_saves) -> void: # looked at first: a damaged one leaves the game as it is
+	if Saves.read(path).is_empty():
+		Saves.word = "This save is damaged and cannot be read. The others are not affected."
+		again.call()
+		return
+	start_campaign(false, path)
+
+func start_campaign(fresh: bool, path := "") -> void:
+	if not fresh and path == "" and Realm.SAVE == "":
+		path = Saves.newest_of_last()
+		if path == "":
+			show_menu()
+			return
+	unstage()
+	close_menu()
+	if battle: battle.queue_free()
+	battle = null
+	if campaign: campaign.queue_free()
+	campaign = Campaign.new(self)
+	add_child(campaign)
+	if fresh: campaign.begin(my_name.strip_edges() if my_name.strip_edges() != "" else "Moreau", mine.to_upper(), with, life, face_of)
+	elif not campaign.resume(path):
+		leave_campaign()
+		return
+	to_map()
+
+func campaign_battle(ours: Array, foe: Array, nat: Array, brigs := [], field := {}, friends := [], siege := {}, corps := [], names := [[], []], aid := []) -> void:
+	if DisplayServer.get_name() != "headless": own_face(campaign.realm.me.n, nat[0])
+	var skies := Weather.at(campaign.realm, campaign.realm.me.p)
+	stake = {"weather": skies, "loads": [Stores.camp(campaign.realm), Stores.camp_of(campaign.realm, foe, campaign.foe)], "names": names.map(func(l): return l.filter(func(n): return n != "")), "me": campaign.realm.me.n, "corps": corps, "siege": siege, "mine": ours, "foe": foe, "nat": nat, "brigs": brigs, "field": field, "friends": friends, "aid": aid}
+	if siege.is_empty(): stake.works = Sites.for_battle(campaign.realm, campaign.foe)
+	campaign.show_it(false)
+	close_menu()
+	mode = "play"
+	field(true)
+	begin()
+
+func stage(list: Array, how: String) -> void: # real soldiers stand behind the window. how: army (one regiment close by) or meet (theirs, facing you)
+	var what := [how] + list.map(func(u): return [u.n, u.k, u.men])
+	if staged and what == staged_what: return
+	var before := staged
+	staged = Battle.new()
+	Land.set_spot(Vector2.ZERO, 1.0)
+	staged.ai_sides = []
+	staged_what = what
+	if before: before.queue_free()
+	else:
+		var woods: Array[Vector3] = [Vector3(-70, -95, 45), Vector3(60, -120, 52), Vector3(180, -90, 40)]
+		staged.woods = woods
+		plant(woods)
+	add_child(staged)
+	campaign.visible = false
+	campaign.over.queue_redraw()
+	field(true)
+	for q in [hud, marks, bar]: q.visible = false
+	var line := list.duplicate()
+	if how == "meet": # foot in the middle, the strongest first, horse and guns beside them
+		line.sort_custom(func(a, b): return a.men + (1000 if Data.T[a.k].k == "inf" else 0) > b.men + (1000 if Data.T[b.k].k == "inf" else 0))
+		var horse := line.filter(func(u): return Data.T[u.k].k != "inf")
+		line = line.slice(0, 2)
+		if horse.size() > 0 and not horse[0] in line: line.append(horse[0])
+	for i in line.size():
+		var r: Dictionary = line[i].duplicate(true)
+		r.n = line[i].n
+		staged.put(0, r, [Vector2.ZERO, Vector2(62, -14), Vector2(-48, -16)][i])
+	for q in 12: staged.tick(0.05)
+	staged.place_flags()
+	var u: Battalion = staged.units[0]
+	var man := 0
+	var far := 1e9
+	var aim := Vector2(-u.hx * 0.45, 0.0) if how == "army" and u.d.k == "inf" else Vector2.ZERO
+	for i in u.n0: if u.mf[i] >= 0 and Vector2(u.px[i], u.pz[i]).distance_to(aim) < far:
+		far = Vector2(u.px[i], u.pz[i]).distance_to(aim)
+		man = i
+	for q in u.band: if how == "meet" and q.what == "o" and q.man >= 0: man = q.man
+	var p := Vector2(u.px[man], u.pz[man])
+	var g := Land.h(p.x, p.y)
+	var big: float = {"inf": 1.0, "cav": 1.5, "art": 1.5}[u.d.k]
+	var at := CameraAttributesPractical.new()
+	at.dof_blur_far_enabled = how == "army"
+	at.dof_blur_far_distance = 7.0 * big
+	at.dof_blur_far_transition = 9.0
+	at.dof_blur_amount = 0.07
+	cam.attributes = at
+	cam.fov = 30.0 if how == "army" else 38.0
+	if how == "army": cam.look_at_from_position(Vector3(p.x + 1.2, g + 1.35 * big, p.y + 6.0 * big), Vector3(p.x + 0.3, g + 1.10 * big, p.y))
+	else: cam.look_at_from_position(Vector3(p.x - 9, g + 2.6, p.y + 11), Vector3(p.x + 2.4, g + 1.7, p.y))
+	staged.eye = cam.position
+	for w in staged.units: w.show_men(staged.eye)
+
+var spots := []                      # where every regiment of the parade stands: [unit, its middle, half its width, one man of the front rank, height]
+var heads := []                      # where each group stands: [middle, half its width, where its general sits]
+var eye_to := []                     # where the camera glides to: [place, what it looks at, opening, near]
+var eye_at := []
+
+func parade(groups: Array) -> void: # his whole army drawn up. groups: from Camp.groups()
+	var what: Array = ["parade"] + groups.map(func(g): return [g.n, g.chief.get("n", ""), g.units.map(func(u): return [u.n, u.k, int(u.men / 12), u.b])])
+	if staged and what == staged_what: return
+	var before := staged
+	staged = Battle.new()
+	staged_what = what
+	if before: before.queue_free()
+	Land.set_spot(Vector2.ZERO, 0.12)
+	staged.ai_sides = []
+	staged.parade = true
+	staged.woods = [] as Array[Vector3]
+	plant(staged.woods)
+	add_child(staged)
+	campaign.visible = false
+	campaign.over.queue_redraw()
+	field(true)
+	Weather.set_kind("dry")
+	if Fields.has(): Fields.weather(sky_env, sun, "clear")
+	for q in [hud, marks, bar]: q.visible = false
+	spots.clear()
+	heads.clear()
+	var wide_of := func(u: Dictionary) -> float: return {"inf": 26.0, "cav": 39.0, "art": 31.0}[Data.T[u.k].k]
+	var span := func(l: Array) -> float: return l.reduce(func(s, u): return s + wide_of.call(u), 0.0)
+	var all := []
+	var total := 0.0
+	for g in groups: # one brigade behind the other, the guns last
+		var rows := []
+		var guns := []
+		for b in g.brigs:
+			var l: Array = g.units.filter(func(u): return u.b == b)
+			guns.append_array(l.filter(func(u): return Data.T[u.k].k == "art"))
+			l = l.filter(func(u): return Data.T[u.k].k != "art")
+			while l.size() > 4:
+				rows.append(l.slice(0, 3))
+				l = l.slice(3)
+			if l.size() > 0: rows.append(l)
+		while guns.size() > 0:
+			rows.append(guns.slice(0, 4))
+			guns = guns.slice(4)
+		var w := 30.0
+		for l in rows: w = maxf(w, span.call(l))
+		all.append([rows, w])
+		total += w + 16.0
+	var x0 := -(total - 16.0) * 0.5 # the first group on the left of the picture
+	var bare: bool = groups.size() == 1 and groups[0].units.size() < 3
+	for i in groups.size():
+		var mid: float = x0 + all[i][1] * 0.5
+		var z := -14.0
+		for l in all[i][0]:
+			var x: float = mid - span.call(l) * 0.5
+			for u in l:
+				var w: float = wide_of.call(u)
+				var r: Dictionary = u.duplicate(true)
+				r.n = u.n
+				r.erase("lead")
+				var t: Battalion = staged.put(0, r, Vector2(x + w * 0.5, z))
+				if t.d.k == "inf": t.arrange("attack" if not bare else "line", 0.0, 0.0, true)
+				elif t.d.k == "cav": t.arrange("two", 33.0, 0.0, true)
+				else: t.arrange(t.form, 24.0, 0.0, true)
+				x += w
+				spots.append([u, t])
+			z -= 34.0
+		if not bare and not g_chief(groups[i]).is_empty():
+			var s := Suite.new()
+			staged.add_child(s)
+			s.setup(staged, 0, i, staged.units[0].key.left(2), g_chief(groups[i]), Vector2(mid, 15.0), 0.0)
+			staged.suites.append(s)
+		heads.append([Vector2(mid, (z + 34.0 - 14.0) * 0.5), all[i][1] * 0.5, Vector2(mid, 15.0), -z - 34.0])
+		x0 += all[i][1] + 16.0
+	if not bare and campaign.realm.rank() > 0:
+		var s := Suite.new()
+		staged.add_child(s)
+		s.setup(staged, 0, 9, staged.units[0].key.left(2), {"n": campaign.realm.me.n, "player": true, "s": 3}, Vector2(0, 34), 0.0)
+		staged.suites.append(s)
+	for q in 4: staged.tick(0.05)
+	staged.place_flags()
+	for q in spots: # a man of the front rank to look at
+		var t: Battalion = q[1]
+		var man := 0
+		var far := 1e9
+		var aim := t.position + (Vector3(t.hx * 0.45, 0, 0) if t.d.k == "inf" else Vector3.ZERO)
+		for i in t.n0: if t.mf[i] >= 0 and Vector2(t.px[i], t.pz[i]).distance_to(Vector2(aim.x, aim.z)) < far:
+			far = Vector2(t.px[i], t.pz[i]).distance_to(Vector2(aim.x, aim.z))
+			man = i
+		q.append(Vector2(t.px[man], t.pz[man]))
+	eye_at = []
+	spread_out = total
+
+var spread_out := 0.0
+
+func g_chief(g: Dictionary) -> Dictionary: return g.chief if g.chief.has("n") else {}
+
+func watch_army(how: String, i := 0, u := {}) -> void: # how: all, group or unit. The camera glides there
+	if staged == null or spots.is_empty(): return
+	var view := get_viewport().get_visible_rect().size
+	var side_ := view.x / view.y
+	if how == "unit":
+		var q: Array = spots.filter(func(x): return is_same(x[0], u))
+		if q.is_empty(): q = [spots[0]]
+		var p: Vector2 = q[0][2]
+		var big: float = {"inf": 1.0, "cav": 1.5, "art": 1.5}[q[0][1].d.k]
+		var g := Land.h(p.x, p.y)
+		eye_to = [Vector3(p.x + 1.4, g + 1.42 * big, p.y + 6.2 * big), Vector3(p.x + 0.35, g + 0.82 * big, p.y), 30.0, big]
+	else:
+		var mid := Vector2(0, -20)
+		var half := spread_out * 0.5
+		if how == "group":
+			mid = heads[i][0]
+			half = heads[i][1] + 8.0
+		var tall := 0.42 if how == "all" else 0.36
+		var far := maxf(half / (tan(deg_to_rad(20.0)) * side_), 70.0) * (1.08 if how == "all" else 1.38)
+		var at := Vector3(mid.x + (far * 0.13 if how == "group" else 0.0), 0.0, mid.y + far * 0.17)
+		at.y = Land.h(at.x, at.z)
+		eye_to = [at + Vector3(0, sin(tall), cos(tall)) * far, at, 40.0, 0.0]
+	if eye_at.is_empty():
+		eye_at = eye_to.duplicate()
+		look_army()
+
+func look_army() -> void:
+	cam.fov = eye_at[2]
+	cam.look_at_from_position(eye_at[0], eye_at[1])
+	var close: float = eye_to[3]
+	if close > 0.0 and eye_at[0].distance_to(eye_to[0]) < 14.0:
+		if cam.attributes == null:
+			var a := CameraAttributesPractical.new()
+			a.dof_blur_far_enabled = true
+			a.dof_blur_far_distance = 7.0 * close
+			a.dof_blur_far_transition = 9.0
+			a.dof_blur_amount = 0.07
+			cam.attributes = a
+	else: cam.attributes = null
+	staged.eye = cam.position
+	for w in staged.units: w.show_men(staged.eye)
+	for s in staged.suites: s.show_men(staged.eye)
+
+func glide(dt: float) -> void: # the ride from the whole army to one regiment
+	if eye_to.is_empty() or eye_at.is_empty() or staged == null or staged_what[0] != "parade": return
+	if eye_at[0].distance_to(eye_to[0]) < 0.02 and eye_at[1].distance_to(eye_to[1]) < 0.02: return
+	var k := 1.0 - exp(-dt * 4.5)
+	for q in 3: eye_at[q] = lerp(eye_at[q], eye_to[q], k)
+	if eye_at[0].distance_to(eye_to[0]) < 0.03: eye_at = eye_to.duplicate()
+	eye_at[0].y = maxf(eye_at[0].y, Land.h(eye_at[0].x, eye_at[0].z) + 1.0)
+	look_army()
+
+func unstage() -> void:
+	if staged == null: return
+	staged.queue_free()
+	staged = null
+	spots.clear()
+	eye_at = []
+	staged_what = []
+	cam.attributes = null
+	cam.fov = 52.0
+	field(false)
+	campaign.visible = true
+	campaign.cam.current = true
+
+func own_face(n: String, nat: String) -> void: # his face for the battle. It is painted by the graphics card first, which takes a picture or two
+	var t: Texture2D = campaign.bust(n)
+	if t == null: return
+	for i in 3: await RenderingServer.frame_post_draw
+	Gilt.own_face(n, nat, t.get_image())
+
+func back_to_map() -> void: # tell the campaign what the battle cost
+	var won := battle.over == 0
+	var r := {"won": won, "mine": [], "theirs": 0.0}
+	var began := 0
+	var left := 0
+	var parts := {} # those who came up to help the enemy are counted for themselves
+	for u in battle.units:
+		if u.side == 1 and u.has_meta("aid"):
+			var q: Array = parts.get(u.get_meta("aid"), [0, 0])
+			parts[u.get_meta("aid")] = [q[0] + u.n0, q[1] + u.men]
+		elif u.side == 1:
+			began += u.n0
+			left += u.men
+	for k in battle.parks: # what became of the camps
+		if k == null: continue
+		var q := {"lost": k.lost or not won and k.side == 0 and Stores.S("camp_left") > randf(), "left": 1.0 if k.full <= 0.0 else clampf((k.loads + k.wagons.reduce(func(s, w): return s + w.load, 0.0)) / k.full, 0.0, 1.0)}
+		r["camp" if k.side == 0 else "their_camp"] = q
+	r.by = {}
+	for q in parts: r.by[q] = clampf(1.0 - float(parts[q][1]) / maxi(1, parts[q][0]), 0.0, 1.0)
+	if Works.on and stake.get("works", {}).has("id"): r.works = [stake.works.id, Works.left()]
+	r.came = battle.aid.filter(func(e): return e.has("came")).map(func(e): return e.id)
+	r.theirs = clampf(1.0 - float(left) / maxi(1, began), 0.0, 1.0)
+	r.fates = {} # generals who were hit
+	for s in battle.suites: for q in s.hits: r.fates[q[0]] = [q[1], s.side, s.corps]
+	r.caught = 0 # who really laid down his arms, and a fifth of those who lie wounded on a field that is ours
+	r.taken = 0
+	for u in battle.units:
+		if u.side == 1: r.caught += u.captured + int(maxi(0, u.n0 - u.men - u.captured) * 0.2)
+		elif not u.ally: r.taken += u.captured + int(maxi(0, u.n0 - u.men - u.captured) * 0.2)
+	var came := []
+	for e in battle.aid: if e.has("came") and e.side == 0 and not e.own: came.append_array(e.units)
+	for q in campaign.realm.me.units + stake.get("friends", []) + came:
+		var line := {"lost": 0, "kills": 0, "out": true}
+		for u in battle.units:
+			if u.side != 0 or not is_same(u.roster, q): continue
+			var away := 0.0 if u.state == "ready" else 0.05 if won else 0.12 # runaways who never come back
+			line = {"lost": u.n0 - int(u.men * (1.0 - away)), "kills": u.kills + u.taken}
+			if u.d.has("ammo"): line.shots = float(u.ammo) # what is left in the pouches
+			if u.d.k == "art": # guns spiked, smashed, or left standing on a lost field
+				line.guns = u.d.guns - u.guns_left()
+				if not won and (u.left or u.state != "ready"): line.guns = u.d.guns
+		r.mine.append(line)
+	close_menu()
+	battle.queue_free()
+	battle = null
+	stake = {}
+	to_map()
+	campaign.fought(r)
+
+func give_up() -> void: # leave the field to the enemy
+	for u in battle.units:
+		if u.side == 0 and u.alive() and not u.fighting.is_empty(): u.men = int(u.men * 0.9)
+	battle.over = 1
+	show_result()
+
+func to_map() -> void:
+	mode = "map"
+	Land.set_spot(Vector2.ZERO, 1.0)
+	Wall.off()
+	field(false)
+	campaign.show_it(true)
+
+func field(yes: bool) -> void: # the battlefield and everything on it
+	ground.visible = yes
+	if tufts: tufts.visible = yes
+	sun.visible = yes
+	if trees: trees.visible = yes
+	hud.visible = yes
+	marks.visible = yes
+	bar.visible = yes and mode == "play"
+	if cbar: cbar.visible = false
+	if gbar: gbar.visible = false
+	if pace: pace.visible = yes and mode == "play"
+	if tools: tools.visible = yes and mode == "play"
+	if ready_bar: ready_bar.visible = false
+	if end_bar: end_bar.visible = false
+	if aid_box: aid_box.visible = false
+	if yes: cam.current = true
+
+func leave_campaign() -> void:
+	Saves.on = "" # the list opens on the campaign he comes from
+	unstage()
+	Land.set_spot(Vector2.ZERO, 1.0)
+	Wall.off()
+	campaign.queue_free()
+	campaign = null
+	mode = "menu"
+	field(true)
+	show_menu()
+
+func show_help() -> void:
+	var v := open_menu(980)
+	v.add_child(label("How to play", 30, Paper.TITLE))
+	v.add_child(Paper.Rule.new())
+	var t := """[b]Select[/b]  Left click a unit, its marker or its card. Drag a box for several. Shift adds. Double click takes every unit of that type. Ctrl + A takes all.
+[b]Move[/b]  Right click the ground. Hold the right button and drag to draw out the line you want.
+[b]Before the battle[/b]  Take hold of a regiment, a flag or a chosen corps with the left button and drag it where you want it; the wheel turns it. A line drawn with the right button works too. Give formations and first orders, then press Start (P).
+[b]Attack[/b]  Right click an enemy and watch the cursor: a musket means they will shoot, crossed swords mean they will go in. F switches infantry to melee and back. Cavalry always charges. Double right click makes them run.
+[b]Formations[/b]  With none picked, infantry stand in two lines and only the front one fires. T goes back to that. Shift + 7 guard, 8 square, 9 line (three ranks fire together), 0 the same line by companies, 6 marching column, 5 attack column, 4 loose order (light infantry). Cavalry: 5 wedge, 8 diamond, 9 line, 6 column. Hover a button to see what it is for.
+[b]Guns[/b]  Unlimbered they fire, and the crew push them by hand, slow and tiring. Shift + 7 limbers up: fast behind the horses, but no firing. They stay where you put them. Shift + 7 limber, 8 round shot, 9 canister, 0 barrage. Howitzers throw shells over friends and hills, close by with a steep arc, and canister when the enemy is right in front; they hold their fire when the splinters would reach your own men. The bigger the gun, the further it carries and the harder it hits.
+[b]Orders[/b]  Hold Space to see every order and where each man will stand. H halt, R run, F melee, Shift + F fire at will, G officer's initiative.
+[b]You[/b]  C or a click on your portrait takes yourself in hand, a right click sends you there. Regiments inside your circle keep heart longer. I speaks to one of them, Y rallies those who run or waver. G: you look after yourself again. A cannonball can find you, and enemies all round you take you prisoner. Their generals can be taken the same way: right click on one with cavalry in hand.
+[b]Corps[/b]  In great armies 1 to 5 picks a corps, twice takes you there. The coloured signs are its regiments: blue is well, orange shaky, red about to break, white running. Shift + 4 attack, 5 attack left, 6 attack right, 7 hold, 8 support, 9 reserve, 0 fall back. Right click shows its general whom to attack or where to go. L: you lead it yourself.
+[b]Groups[/b]  Ctrl + F1 to F8 saves a group, F1 to F8 picks it.
+[b]Something wrong?[/b]  F11 takes a picture and notes the moment for a report. The launcher makes the report.
+[b]Camera[/b]  W A S D move, Q E turn, wheel zooms, hold the middle button to look around, Shift moves faster.
+[b]Time[/b]  P or Enter pauses, and you can give orders while paused. + and - change the speed. Tab hides the markers. Esc opens the menu.
+[b]Practice[/b]  From the main menu. The enemy only stands there. Esc to start again or leave.
+
+[b]What wins battles[/b]
+Cavalry needs a clear run to build up speed. Then it wrecks a line, and even more from the flank, but it can only circle a formed square.
+Cannon do little far away and terrible things close up. Squares and columns are easy targets for them.
+[b]Fog of war[/b]  You see an enemy only when some of your own men can: about 500 m in the open, further on horseback or from a hill, hardly at all among trees or behind a rise. Smoke gives everybody away. A pale flag with a question mark shows where they were seen last. Send light cavalry out to look. Single battles can be fought without it.
+[b]Cartridges[/b]  Behind your line stands a camp with ammunition wagons. They drive by themselves to regiments that run low; U sends one to those in hand. Beside the camp regiments fill up and rest twice as fast. Before the battle you can drag it. Enemies who stand among its tents for a few seconds take it, and yours can take theirs.
+[b]Relief[/b]  V sends a rested regiment to take the place of a tired one. The thin bar beside a flag is their breath.
+[b]Plan[/b]  Before the battle N opens the plan: take a corps and draw its way with the left button. A click on a line of the list changes when they set out. P begins.
+[b]Rain and snow[/b]  Muskets misfire, guns move slowly, charges are weaker, everybody sees less far. Hold the mouse on the word at the top to see it all.
+High ground matters: shooting or charging downhill is stronger, uphill is weaker. Point at an enemy to see by how much. Guns on a hill can fire over your own men.
+Musket balls and cannonballs hit whoever is in the way, your own men too.
+Hit the flank or rear. Men break when they lose many comrades quickly, and panic spreads.
+With initiative on, your officers form square by themselves when cavalry comes. Poorly drilled units may be too slow."""
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	var thick := FontVariation.new()
+	thick.base_font = Paper.serif()
+	thick.variation_embolden = 0.6
+	r.add_theme_font_override("bold_font", thick)
+	r.text = t.replace("[b]", "[color=#e6bd66][b]").replace("[/b]", "[/b][/color]")
+	r.fit_content = true
+	r.custom_minimum_size = Vector2(980, 0)
+	r.add_theme_font_size_override("normal_font_size", 15)
+	r.add_theme_font_size_override("bold_font_size", 15)
+	var roll := ScrollContainer.new() # longer than a small screen
+	roll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	roll.add_child(r)
+	v.add_child(roll)
+	roll.custom_minimum_size = Vector2(1000, minf(r.get_content_height() + 10.0 if r.get_content_height() > 100 else 760.0, get_viewport().get_visible_rect().size.y - 210.0))
+	v.add_child(button("Back", func(): show_pause() if mode == "play" else show_menu()))
+
+# ---------- a battle at sea ----------
+
+var sea: Sea = null
+var helm: Helm = null
+var sea_done: Callable               # what the campaign wants to hear of it
+func begin_sea(a: Array, b: Array, nats: Array, done := Callable(), weather := {}) -> void:
+	if battle: battle.queue_free()
+	battle = null
+	sea_done = done
+	if campaign: campaign.show_it(false)
+	field(true)
+	for q in [hud, marks, bar, ground, tufts, trees]: if q: q.visible = false
+	mode = "sea"
+	sea = Sea.new()
+	sea.blow = weather.get("blow", randf_range(0.75, 1.25))
+	sea.rough = 0.35 + sea.blow * 0.65
+	sea.hear = func(k: String, at: Vector2, loud: float) -> void: sounds.hear(k, at, loud, 1)
+	add_child(sea)
+	sea.draw_up(a, b, nats)
+	if sounds.speech: sounds.speech.fresh()
+	helm = Helm.new(self, sea)
+	ui.add_child(helm)
+	helm.chosen = helm.mine()
+	helm.fresh()
+	look = Vector2(0, -330)
+	yaw = 0.0
+	pitch = -0.24
+	dist = 260.0
+	speed = 1.0
+	sun.directional_shadow_max_distance = 420.0
+	place_camera()
+
+func sail(dt: float) -> void: # one picture of it
+	if menu == null: fly(dt)
+	sea.eye = cam.position
+	var left := minf(dt, 0.06) * speed
+	while left > 0.0001:
+		var s := minf(left, 0.05 if speed > 1.0 else 0.06)
+		sea.tick(s)
+		left -= s
+	sea.show_(minf(dt, 0.06) * speed)
+	var near_ := 0.0
+	for s in sea.ships: if s.state != "gone" and s.at.distance_to(look) < 120.0: near_ = maxf(near_, s.way)
+	sounds.at_sea(true, dt, near_)
+	sounds.run(dt, null, speed == 0.0)
+	if sounds.speech and speed > 0.0 and menu == null: sounds.speech.at_sea(dt, sea)
+	helm.queue_redraw()
+	if sea.over >= 0 and menu == null and mode == "sea":
+		sea_over_in -= dt * maxf(speed, 0.2)
+		if sea_over_in <= 0.0: sea_result()
+var sea_over_in := 6.0
+
+func sea_menu() -> void:
+	speed = 0.0
+	var v := open_menu(420)
+	v.add_child(label("Paused", 34, Color(0.96, 0.84, 0.50)))
+	v.add_child(button("Back to the battle", func(): close_menu(); speed = helm.speed_was, true))
+	v.add_child(button("How a sea battle works", sea_help))
+	if sea_done.is_valid(): v.add_child(button("Break off with every ship", func():
+		close_menu()
+		for s in sea.ships: if s.side == 0 and s.state == "fights": s.state = "flees"
+		sea.over = 1
+		speed = 1.0))
+	else: v.add_child(button("Main menu", end_sea))
+
+func sea_help() -> void:
+	var v := open_menu(860)
+	v.add_child(label("How a sea battle works", 32, Color(0.96, 0.84, 0.50)))
+	for t in ["Left click a ship or her card to choose her, right click the water to sail there, right click an enemy to fight him.",
+		"A ship cannot sail straight into the wind. The arrow at the top right shows where it blows to. With the wind from the side or behind she is fastest.",
+		"Her guns stand along her sides. The faint fans on the water show where they reach, and they glow when the guns are loaded. A broadside along the whole length of an enemy, from ahead or astern, is by far the deadliest.",
+		"Round shot breaks the hull and the guns. Chain tears sails and brings down masts. Grape sweeps the deck close by, before you board.",
+		"Ships seldom sink. They strike their colours when too many men have fallen, and then they are yours."]:
+		var l := label(t, 18)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		l.custom_minimum_size.x = 780
+		v.add_child(l)
+	v.add_child(button("Back", sea_menu))
+
+func sea_result() -> void:
+	speed = 0.0
+	mode = "seaover"
+	var won := sea.over == 0
+	var v := open_menu(860)
+	v.add_child(label("Victory at sea" if won else "Defeat at sea", 46, Color(0.96, 0.84, 0.50) if won else Color(0.90, 0.45, 0.38)))
+	var g := GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override("h_separation", 26)
+	v.add_child(g)
+	for t in ["Ship", "", "Hull", "Men lost", ""]: g.add_child(label(t, 15, Color(0.7, 0.73, 0.8)))
+	for s in sea.ships:
+		g.add_child(label(s.n, 17, Color(0.80, 0.90, 1.0) if s.side == 0 else Color(1.0, 0.80, 0.74)))
+		g.add_child(label(s.k.n, 14, Color(0.7, 0.73, 0.8)))
+		g.add_child(label("%d%%" % maxi(0, roundi(100.0 * s.hull / s.hull0)), 16))
+		g.add_child(label("%d of %d" % [s.men0 - s.men, s.men0], 16))
+		var fate: String = {"fights": "afloat", "struck": "taken" if (s.side == 1) == won else "in enemy hands" if s.side == 0 else "struck", "flees": "got away", "sinks": "lost", "gone": "got away" if s.get("fled", false) else "lost"}.get(s.state, "")
+		g.add_child(label(fate, 16))
+		for c in g.get_children().slice(-5): c.autowrap_mode = TextServer.AUTOWRAP_OFF
+	v.add_child(button("Go on", end_sea, true))
+
+func sea_gone() -> void: # back to the campaign map
+	field(false)
+	for q in [hud, marks, bar]: if q: q.visible = false
+
+func end_sea() -> void:
+	var done := sea_done
+	var was := sea
+	close_menu()
+	sounds.at_sea(false)
+	helm.queue_free()
+	helm = null
+	sun.directional_shadow_max_distance = 260.0
+	sea_over_in = 6.0
+	Land.set_spot(Vector2.ZERO, 1.0)
+	sea = null
+	sea_done = Callable()
+	if done.is_valid(): done.call(was)
+	else:
+		mode = "menu"
+		field(true)
+		show_menu()
+	was.queue_free()
+
+func show_pause() -> void:
+	speed = 0.0
+	var v := open_menu(380)
+	v.add_child(label("Paused", 32, Paper.TITLE))
+	v.add_child(Paper.Rule.new())
+	v.add_child(button("Back to the battle", close_menu, true))
+	v.add_child(button("Settings", show_look))
+	v.add_child(button("How to play", show_help))
+	if stake.is_empty():
+		if Stress.live or Proving.live: v.add_child(button("Stop the test and see the result", func(): close_menu(); speed = 0.0; show_result()))
+		if Proving.live: v.add_child(button("Change the test", func(): show_menu("range")))
+		v.add_child(button("Start this battle again", func(): close_menu(); again()))
+		v.add_child(button("Main menu", func(): show_menu()))
+	else: v.add_child(button("Retreat and lose the battle", give_up))
+	v.add_child(button("Quit", func(): get_tree().quit()))
+	refresh_bar()
+
+func close_menu() -> void:
+	if menu: menu.queue_free()
+	menu = null
+
+func show_result() -> void:
+	mode = "over"
+	if tools != null: tools.visible = false
+	ready_bar.visible = false
+	if end_bar: end_bar.visible = false
+	bar.visible = false
+	cbar.visible = false
+	var won := battle.over == 0
+	sounds.play_flat("bugle", -10)
+	var v := open_menu(1060 if not Proving.live and not Stress.live else 760)
+	var tall: bool = not Proving.live and not Stress.live # v0.072: a short head, so that the report below has the room
+	var who: String = Data.NATION[battle.nations[battle.over]].n if battle.over >= 0 else ""
+	if Proving.live: return range_result(v)
+	v.add_child(label("Stress test" if Stress.live else "Victory" if won else "Defeat", 34 if tall else 50, Color(0.96, 0.84, 0.50) if won or Stress.live else Color(0.90, 0.45, 0.38)))
+	if not tall: v.add_child(Paper.Rule.new())
+	if Stress.live: stress_rows(v)
+	v.add_child(label(("%s won the battle." % who if who != "" else "Stopped before the end.") if Stress.live else "The enemy has left the field." if won else "Your army is driven from the field. It will take time to rebuild.", 18, Color(0.80, 0.82, 0.88)))
+	var g := GridContainer.new()
+	g.columns = 6
+	g.add_theme_constant_override("h_separation", 26)
+	g.add_theme_constant_override("v_separation", 7)
+	var cc := CenterContainer.new()
+	cc.add_child(g)
+	v.add_child(cc)
+	for t in ["", "Began with", "Killed", "Wounded", "Captured", "Scattered"]: g.add_child(cell(t, Color(0.70, 0.73, 0.80)))
+	for s in 2:
+		var all := 0
+		var down := 0
+		var cap := 0
+		var run_ := 0
+		for u in battle.units:
+			if u.side != s: continue
+			all += u.n0
+			cap += u.captured
+			down += u.n0 - u.men - u.captured if u.men > 0 else maxi(0, u.n0 - u.captured)
+			if u.state != "ready": run_ += u.men
+		var dead := int(down * 0.28)
+		for t in [Data.NATION[battle.nations[s]].n, comma(all), comma(dead), comma(down - dead), comma(cap), comma(run_)]: g.add_child(cell(t))
+	var best: Battalion = null
+	for u in battle.units:
+		if u.side == 0 and (best == null or u.kills + u.taken > best.kills + best.taken): best = u
+	for k in battle.parks: if k != null and k.lost: v.add_child(label("Your camp and its wagons were lost." if k.side == 0 else "%s took the enemy camp." % k.taker.title, 17, Color(0.90, 0.55, 0.45) if k.side == 0 else Color(0.96, 0.90, 0.68)))
+	if best and not tall: v.add_child(label("Mentioned in dispatches: %s under %s, %d enemies put out of the fight." % [best.title, best.officer, best.kills + best.taken], 17, Color(0.96, 0.90, 0.68)))
+	if not Stress.live: Tale.page(self, v) # v0.072: how it went, every regiment, the field
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	v.add_child(row)
+	if stake.is_empty():
+		row.add_child(button("Fight again", func(): close_menu(); again(), not tall))
+		row.add_child(button("Main menu", show_menu, false))
+	else: row.add_child(button("Back to the map", back_to_map, not tall))
+	for x in row.get_children(): x.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func range_result(v: VBoxContainer) -> void:
+	v.add_child(label("Test range", 44, Color(0.96, 0.84, 0.50)))
+	v.add_child(Paper.Rule.new())
+	range_rows(v)
+	v.add_child(button("Once more", func(): close_menu(); again(), true))
+	v.add_child(button("Change the test", func(): show_menu("range")))
+	v.add_child(button("Main menu", show_menu))
+
+func stress_rows(v: VBoxContainer) -> void:
+	var t := GridContainer.new()
+	t.columns = 2
+	t.add_theme_constant_override("h_separation", 22)
+	t.add_theme_constant_override("v_separation", 5)
+	for q in Stress.result(battle, quality, get_window().size):
+		t.add_child(cell(q[0], Color(0.70, 0.73, 0.80)))
+		t.add_child(cell(q[1]))
+	var c := CenterContainer.new()
+	c.add_child(t)
+	v.add_child(c)
+	if Stress.past.size() > 1: v.add_child(label("Minute by minute: " + ", ".join(Stress.past.map(func(q): return "%.0f" % q[0])), 16, Color(0.80, 0.82, 0.88)))
+	v.add_child(label("\"Make a report\" in the launcher carries these numbers with it.", 15, Color(0.70, 0.73, 0.80)))
+
+func cell(t: String, col := Color(0.95, 0.93, 0.86)) -> Label:
+	var l := label(t, 18, col)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return l
+
+# ---------- orders to whole corps ----------
+
+var corps_on := -1               # the corps he has in hand
+var helping := -1                # this corps waits to hear whom it shall support
+var cbar: HBoxContainer          # the orders for a corps
+var cbtn := {}
+
+func make_corps_bar() -> void:
+	cbar = HBoxContainer.new()
+	cbar.add_theme_constant_override("separation", 0)
+	ui.add_child(cbar)
+	var into := kin(cbar, "Attack")
+	var pics := {"attack": "melee", "left": "fire_and_advance", "right": "movespeed_run", "feint": "fire_at_will", "hold": "defend", "support": "group", "reserve": "movespeed_walk", "retire": "withdraw"}
+	for k in General.ORDER:
+		var q: Array = General.ORDER[k]
+		var b := button(q[0], tell_corps.bind(k))
+		b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+		if Gilt.has():
+			b.text = {"left": "Attack left", "right": "Attack right", "retire": "Fall back"}.get(k, q[0])
+			Gilt.round_button(b, pics[k])
+			Gilt.key(b, q[1])
+		b.tooltip_text = "%s   [%s]\n%s" % [q[0], q[1], q[2]]
+		b.name = k
+		if k == "hold": # v0.073: before the orders to stand, what the men who go round a flank are to do there
+			into = kin(cbar, "On the flank")
+			for m in General.MIND:
+				var w: Array = General.MIND[m]
+				var mb := button(w[0], set_mind.bind(m))
+				mb.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+				if Gilt.has():
+					Gilt.round_button(mb, {"probe": "movespeed_walk", "pin": "fire_at_will", "press": "melee"}[m])
+					Gilt.key(mb, w[1])
+				mb.tooltip_text = "%s   [%s]\n%s\nPress it again and the general chooses by his own character." % [w[0], w[1], w[2]]
+				mb.name = m
+				into.add_child(mb)
+				cbtn[m] = mb
+			into = kin(cbar, "Stand")
+		into.add_child(b)
+		cbtn[k] = b
+	var gun_ := button("Detach guns", detach_guns)
+	gun_.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	if Gilt.has():
+		gun_.text = "Detach guns"
+		Gilt.round_button(gun_, "unlimber")
+		Gilt.key(gun_, "Shift 3")
+	gun_.name = "guns"
+	gun_.tooltip_text = "Detach guns   [Shift 3]\nThe batteries stay where they are while the corps moves on, and you command them one by one. Press again and they follow their corps. A battery you order by itself is detached at once."
+	into = kin(cbar, "Help")
+	into.add_child(gun_)
+	cbtn.guns = gun_
+	var rel := button("Relieve", command.bind("relieve"))
+	rel.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	if Gilt.has():
+		Gilt.round_button(rel, "group")
+		Gilt.key(rel, "V")
+	rel.name = "relieve_corps"
+	rel.tooltip_text = "Relieve   [V]\nEvery tired regiment of this corps that has a rested one near changes places with it. Generals also do it by themselves."
+	into.add_child(rel)
+	cbtn.relieve = rel
+	into = kin(cbar, "Officers")
+	var no_ := button("No charge", refuse)
+	no_.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	if Gilt.has():
+		no_.text = "No charge"
+		Gilt.round_button(no_, "halt")
+		Gilt.key(no_, "X")
+	no_.name = "no"
+	no_.tooltip_text = "No charge   [X]\nA general who sees an enemy waver tells you before he sends a regiment in with the bayonet. This forbids it, and he does not ask again for a minute."
+	into.add_child(no_)
+	cbtn.no = no_
+	var own := button("Take command", take_corps)
+	own.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	if Gilt.has():
+		own.text = "Take command"
+		Gilt.round_button(own, "inspire_unit")
+		Gilt.key(own, "L")
+	own.name = "mine"
+	own.tooltip_text = "Take command, or give back to the general   [L]\nTake these regiments out of the hands of their general and command them one by one, or give them back to him."
+	into.add_child(own)
+	cbtn.mine = own
+	cbar.visible = false
+
+func wishes() -> bool: return range(battle.mine).any(func(c): return not battle.corps[c].get("wish", {}).is_empty())
+
+func batteries(k: int) -> Array:
+	return battle.units.filter(func(u): return u.corps == k and u.side == 0 and u.d.k == "art" and u.state == "ready" and u.men > 0)
+
+func detach_guns() -> void:
+	if not corps_held(): return
+	var l := batteries(corps_on)
+	if l.is_empty(): return
+	var out := l.any(func(u): return not u.posted)
+	to_corps(corps_on, func():
+		General.detach(battle, l.filter(func(u): return u.alive()), out)
+		if out and not battle.placing(): for u in l: u.halt(), "the guns stay" if out else "the guns follow")
+	hud.log_.append(["%s: %s" % [battle.corps[corps_on].n, "the guns stay where they are" if out else "the guns follow the corps again"], true, wall])
+	pick_corps(corps_on)
+
+func post_guns() -> void: # the same for the batteries in hand
+	var l := picked().filter(func(u): return u.d.k == "art" and u.corps >= 0 and u.corps < battle.mine)
+	if l.is_empty(): return
+	var out := l.any(func(u): return not u.posted)
+	General.detach(battle, l, out)
+	hud.log_.append(["%s %s" % [l[0].title if l.size() == 1 else "%d batteries" % l.size(), "detached: it stays where you put it" if out and l.size() == 1 else "detached: they stay where you put them" if out else "back with the corps"], true, wall])
+	refresh_bar()
+
+func pick_corps(k: int, look_at_it := false) -> void:
+	if k < 0 or k >= battle.mine or battle.corps[k].fallen: return
+	if helping >= 0 and helping != k:
+		if battle.placing(): Placing.tell(battle, helping, ["support", null, k])
+		else:
+			var who_ := helping
+			to_corps(who_, func(): General.give(battle, who_, "support", null, null, k), "support %s" % battle.corps[k].n)
+		hud.log_.append(["%s supports %s" % [battle.corps[helping].n, battle.corps[k].n], true, wall])
+		var who := helping
+		helping = -1
+		pick_corps(who)
+		return
+	helping = -1
+	corps_on = k
+	chosen = battle.units.filter(func(u): return u.corps == k and u.side == 0 and u.state != "gone" and not u.posted)
+	if chosen.is_empty(): chosen = battle.units.filter(func(u): return u.corps == k and u.side == 0 and u.state != "gone")
+	if look_at_it: look = General.middle(chosen)
+	refresh_bar()
+
+func corps_held() -> bool: # is a whole corps in his hand, and nothing else?
+	if corps_on < 0 or battle == null or corps_on >= battle.corps.size(): return false
+	return not chosen.is_empty() and chosen.all(func(u): return is_instance_valid(u) and u.corps == corps_on) and chosen.size() >= battle.units.filter(func(u): return u.corps == corps_on and u.side == 0 and u.state != "gone" and not u.posted).size()
+
+func set_mind(m: String) -> void: # Probe, Pin or Go in for the corps in hand; again: the general decides
+	if not corps_held():
+		hud.log_.append(["Click on a corps first, or press its number", false, wall])
+		return
+	var c: Dictionary = battle.corps[corps_on]
+	General.set_mind(battle, corps_on, m)
+	var now_: String = c.get("mind", "")
+	hud.log_.append(["%s: on a flank %s" % [c.n, {"probe": "he probes: one battalion goes and looks", "pin": "he pins: the column stands there and fires", "press": "he goes in: a strong column that attacks"}[now_] if now_ != "" else "%s decides for himself (%s)" % [c.chief.get("n", "the general"), {"bold": "a bold man: he goes in", "steady": "a steady man: he pins", "careful": "a careful man: he probes first"}[General.temper(c)]]], true, wall])
+	refresh_bar()
+
+func tell_corps(k: String) -> void:
+	if army_held() and k in ["attack", "hold", "retire"]:
+		tell_army(k)
+		return
+	if not corps_held():
+		hud.log_.append(["Click on a corps first, or press its number", false, wall])
+		return
+	if k == "support":
+		if helping >= 0: helping = -1
+		elif range(battle.mine).filter(func(q): return not battle.corps[q].fallen).size() < 2: pass
+		else:
+			helping = corps_on
+			hud.log_.append(["Click on the corps that %s shall support" % battle.corps[corps_on].n, true, wall])
+	else:
+		helping = -1
+		if battle.placing(): Placing.tell(battle, corps_on, [k, null, -1])
+		else:
+			var c := corps_on
+			if not to_corps(c, func(): General.give(battle, c, k), General.ORDER[k][3].to_lower()):
+				refresh_bar()
+				return
+		answer()
+	refresh_bar()
+
+# ---------- orders that somebody has to carry (Aide) ----------
+
+var only: Array = []                 # the order that has just arrived is for these
+var told = null                      # and this is what the switch was to be set to
+
+func to_corps(k: int, f: Callable, t: String) -> bool: # false: an aide is on his way with it
+	var j := {"k": k, "f": f, "t": "%s: %s" % [battle.corps[k].n, t]}
+	if Aide.near(battle, j):
+		Aide.dispatch(battle, [j])
+		return true
+	Aide.dispatch(battle, [j])
+	rides(1, j.t, k)
+	return false
+
+func rides(n: int, t: String, k := -1) -> void:
+	flash_until = wall + 1.6
+	ghosts = []
+	var a = battle.couriers[-1]
+	hud.log_.append(["An aide rides out, %d s: %s" % [roundi(a.left()), t] if n == 1 else "%d aides ride out with your order" % n, true, wall])
+
+func post_out(list: Array) -> void: # [regiment, what it is to do, in words]
+	battle.order_no += 1
+	battle.movers = list.map(func(q): return q[0])
+	var l := list.map(func(q): return {"u": q[0], "f": q[1], "t": "%s: %s" % [q[0].title, q[2]]})
+	if l.is_empty(): return
+	var far := l.filter(func(j): return not Aide.near(battle, j))
+	var n := Aide.dispatch(battle, l)
+	if n > 0: rides(n, far[0].t if far.size() == 1 else "%d regiments" % far.size())
+
+const SWITCH := ["run", "fire", "guard", "auto", "melee"]
+func send_off(k: String, live: Array) -> Array: # an order from the bar: whoever is too far away gets it from an aide. Gives back those who hear it now
+	if not only.is_empty() or not Aide.active(battle) or k in ["pause", "fast", "slow", "menu"]: return live
+	var far := live.filter(func(u): return not Aide.near(battle, {"u": u}))
+	if far.is_empty(): return live
+	var to = null
+	match k: # what the switch means for all of them together
+		"run": to = not live.all(func(u): return u.running)
+		"fire": to = not live.all(func(u): return u.hold_fire)
+		"guard": to = not live.all(func(u): return u.by_volley or u.d.k == "art")
+		"auto": to = not live.all(func(u): return u.initiative)
+		"melee": to = not live.all(func(u): return u.melee or u.d.k != "inf")
+	var names := {"two": "usual formation", "line": "line", "ripple": "fire by companies", "march": "marching column", "attack": "attack column", "square": "form square", "loose": "loose order", "relieve": "be relieved", "limber": "limber", "round": "round shot", "can": "canister", "barrage": "three salvoes", "halt": "halt", "run": "at the double" if to else "walk", "fire": "hold your fire" if to else "fire at will", "guard": "guard" if to else "guard off", "auto": "initiative on" if to else "initiative off", "melee": "bayonets" if to else "back to the musket", "led": "to its brigadier"}
+	post_out(far.map(func(u): return [u, func():
+		only = [u]
+		told = to
+		command(k)
+		only = []
+		told = null, names.get(k, k)]))
+	return live.filter(func(u): return not u in far)
+
+func answer() -> void: # the general has understood
+	var c: Dictionary = battle.corps[corps_on]
+	flash_until = wall + 1.6
+	if sounds.speech: sounds.speech.general(battle.nations[0], c.order)
+	hud.log_.append(["%s: %s" % [c.n, General.ORDER[c.order][3].to_lower()], true, wall])
+
+func take_corps() -> void:
+	if not corps_held(): return
+	var mine_: bool = battle.corps[corps_on].order != "own"
+	if mine_:
+		General.take(battle, corps_on)
+	else:
+		var c := corps_on
+		if not to_corps(c, func(): General.give(battle, c, "hold"), "lead your men yourself again"): return
+	hud.log_.append(["You lead the %s now. L gives it back" % battle.corps[corps_on].n if mine_ else "%s has the %s again" % [battle.corps[corps_on].chief.get("n", "The senior officer"), battle.corps[corps_on].n], true, wall])
+	refresh_bar()
+
+func corps_click(px: Vector2) -> void: # right mouse button with a corps in hand
+	last_right = wall
+	var foe := unit_at(px, 1, 45.0) # near them is good enough
+	var to = ground_at(px)
+	var c := corps_on
+	if battle.placing(): # the corps is there at once; a click on the enemy is its first order
+		if foe != null and px.distance_to(drag_px) <= 14.0: Placing.tell(battle, corps_on, ["attack", foe.centre(), -1])
+		elif drag_from != null:
+			if to != null and px.distance_to(drag_px) > 14.0 and drag_from.distance_to(to) > 20.0: Placing.put(battle, Placing.fit(battle, General.line_out(battle, corps_on, drag_from, to).all))
+			else: Placing.put(battle, Placing.moved(battle, picked(), General.middle(picked()), drag_from))
+		answer()
+		refresh_bar()
+		return
+	if drag_from != null and to != null and px.distance_to(drag_px) > 14.0 and drag_from.distance_to(to) > 20.0: # a line drawn out: the whole corps takes its place along it
+		var a: Vector2 = drag_from
+		if not to_corps(corps_on, func(): General.stand(battle, c, General.line_out(battle, c, a, to)), "take this line"): return
+	elif foe != null:
+		var a := foe.centre()
+		if not to_corps(corps_on, func(): General.give(battle, c, "attack", a), "attack %s" % foe.title): return
+	elif drag_from != null:
+		var a: Vector2 = drag_from
+		if not to_corps(corps_on, func(): General.give(battle, c, "hold", a), "march there and hold"): return
+	ghosts = General.goal(battle, corps_on) if foe == null or battle.corps[corps_on].order == "hold" else []
+	ghost_until = wall + 1.6
+	answer()
+	refresh_bar()
+
+func kin(where: Container, t: String) -> HBoxContainer: # buttons that belong together, with a little room between them and the next
+	var v := VBoxContainer.new()
+	v.name = t
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	where.add_child(v)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 0)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(h)
+	return h
+
+func close_up(where: Container) -> void: # a group without a button to show is not there at all
+	for v in where.get_children(): v.visible = v.get_child(0).get_children().any(func(b): return b.visible)
+	where.add_theme_constant_override("separation", 13)
+	where.reset_size()
+	if Gilt.has() and not where.has_meta("glass"): # v0.072: the orders lie on one slim panel of dark glass, a thin line between their groups
+		where.set_meta("glass", true)
+		where.draw.connect(func():
+			var r := Rect2(Vector2(-7, -4), where.size + Vector2(14, 6))
+			where.draw_rect(r, Color(0.045, 0.062, 0.115, 0.84))
+			where.draw_rect(r, Color(0.72, 0.56, 0.24, 0.9), false, 1.0)
+			var first := true
+			for v in where.get_children():
+				if not v.visible: continue
+				if not first: where.draw_line(Vector2(v.position.x - 6.5, 3), Vector2(v.position.x - 6.5, where.size.y - 5), Color(0.72, 0.56, 0.24, 0.4), 1.0)
+				first = false)
+
+func seat(where: Container) -> void: # above the plates, in the middle; smaller where the screen is narrow
+	var s := get_viewport().get_visible_rect().size
+	var f := minf(1.0, (s.x - 24.0) / maxf(1.0, where.size.x))
+	where.scale = Vector2(f, f)
+	where.position = Vector2((s.x - where.size.x * f) * 0.5, s.y - (hud.HIGH + 13.0 if Gilt.has() else 120.0) - where.size.y * f)
+	where.queue_redraw()
+
+var tools: HBoxContainer             # what is always at hand, under the clock
+var tool := {}
+var hint: Label                      # the name of the button under the mouse
+func name_it() -> void:
+	var b := get_viewport().gui_get_hovered_control() as Button
+	hint.visible = b != null and b.has_meta("pic") and b.is_visible_in_tree() and mode == "play"
+	if not hint.visible: return
+	hint.text = b.text
+	hint.reset_size()
+	var r := b.get_global_rect()
+	hint.global_position = Vector2(clampf(r.get_center().x - hint.size.x * 0.5, 4.0, get_viewport().get_visible_rect().size.x - hint.size.x - 4.0), r.position.y - hint.size.y - 4.0)
+
+func make_tools() -> void:
+	tools = HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 0)
+	ui.add_child(tools)
+	for q in [["all", "Whole army", "Ctrl A", take_all, "Every regiment you command in hand at once. With corps the orders below go to all of your generals."],
+		["me", "Yourself", "C", func(): pick_me(leading()), "Take yourself in hand: ride somewhere, speak to a regiment, rally men who run. Press again to look at yourself."],
+		["orders", "Orders", "Space", func():
+			force_marks = not force_marks
+			refresh_bar(), "Show where everybody is going and where each man will stand. The key shows it as long as you hold it."],
+		["flags", "Flags", "Tab", func():
+			show_marks = not show_marks
+			refresh_bar(), "The signs over the regiments, on and off."],
+		["keep", "Keep group", "Ctrl F1", func(): keep_group(0), "The regiments in hand become a group of their own. Its key, F1 to F8, takes them in hand again."]]:
+		var b := button(q[1], q[3])
+		b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+		if Gilt.has():
+			Gilt.round_button(b, {"all": "group_forms_naval", "me": "inspire_unit", "orders": "movespeed_walk", "flags": "withdraw", "keep": "group"}[q[0]])
+			Gilt.key(b, q[2])
+			Gilt.dress(b, false)
+		b.name = "tool_" + q[0]
+		b.tooltip_text = "%s   [%s]\n%s" % [q[1], q[2], q[4]]
+		tools.add_child(b)
+		tool[q[0]] = b
+	tools.visible = false
+
+func take_all() -> void:
+	corps_on = -1
+	helping = -1
+	leader_on = false
+	chosen = battle.units.filter(func(u): return u.side == 0 and not u.ally and u.state != "gone")
+	refresh_bar()
+
+func keep_group(k: int) -> void: # 0: the first key that is free
+	if picked().is_empty():
+		hud.log_.append(["Pick the regiments for the group first", false, wall])
+		return
+	if k == 0:
+		k = KEY_F1
+		while k < KEY_F8 and groups.has(k): k += 1
+	groups[k] = chosen.duplicate()
+	hud.log_.append(["F%d takes %s in hand from now on" % [k - KEY_F1 + 1, "the %s" % chosen[0].title if chosen.size() == 1 else "these %d regiments" % chosen.size()], true, wall])
+	refresh_bar()
+
+func pick_group(k: int) -> void:
+	if not groups.has(k): return
+	corps_on = -1
+	chosen = groups[k].filter(func(u): return is_instance_valid(u) and u.state != "gone")
+	refresh_bar()
+
+func show_tools() -> void:
+	if battle == null: return
+	if tools == null: return
+	tools.visible = mode == "play" and not on_paper()
+	if Gilt.has() and not tools.has_meta("glass"): # v0.072: on dark glass like the orders
+		tools.set_meta("glass", true)
+		tools.draw.connect(func():
+			var r := Rect2(Vector2(-5, -4), tools.size + Vector2(10, 6))
+			tools.draw_rect(r, Color(0.045, 0.062, 0.115, 0.84))
+			tools.draw_rect(r, Color(0.72, 0.56, 0.24, 0.9), false, 1.0))
+	tool.me.visible = battle.myself != null
+	tool.keep.disabled = picked().is_empty()
+	for k in range(KEY_F1, KEY_F8 + 1): # a button for every group
+		var n := "group_%d" % k
+		var b: Button = tools.get_node_or_null(n)
+		if groups.has(k) and b == null:
+			b = button("F%d" % (k - KEY_F1 + 1), pick_group.bind(k))
+			if Gilt.has():
+				Gilt.round_button(b, "group")
+				b.text = "Group %d" % (k - KEY_F1 + 1)
+				Gilt.key(b, "F%d" % (k - KEY_F1 + 1))
+				Gilt.dress(b, false)
+			b.name = n
+			b.tooltip_text = "Take this group in hand   [F%d]" % (k - KEY_F1 + 1)
+			tools.add_child(b)
+		if b: b.visible = groups.has(k)
+	for q in [["orders", force_marks], ["flags", show_marks], ["me", leading()], ["all", army_held()]]: if Gilt.has(): Gilt.dress(tool[q[0]], q[1])
+	tools.reset_size()
+	var v := get_viewport().get_visible_rect().size
+	var row: Control = null
+	for x in [bar, cbar, gbar]: if x.visible: row = x
+	var y := v.y - (hud.HIGH + 13.0 if Gilt.has() else 120.0) - tools.size.y
+	tools.position = Vector2(v.x - tools.size.x - 10.0, y)
+	if Gilt.has() and hud.floor_.end.x < tools.position.x - 10.0: # v0.072: room beside the cards: down into the corner
+		tools.position.y = v.y - tools.size.y - 7.0
+		return
+	if row != null and row.position.x + row.size.x * row.scale.x > tools.position.x - 14.0: tools.position.y = v.y - tools.size.y - 6.0 if hud.floor_.end.x < tools.position.x - 6.0 else y - tools.size.y - 4.0
+
+func army_held() -> bool: # everybody in hand, in an army with corps
+	return battle != null and battle.mine > 0 and chosen.size() > 1 and chosen.size() >= battle.units.filter(func(u): return u.side == 0 and not u.ally and u.state != "gone").size()
+
+func tell_army(k: String) -> void: # one order to all of his generals. The cavalry reserve stays free to help
+	for c in battle.mine:
+		var q: Dictionary = battle.corps[c]
+		if q.fallen or q.order == "own": continue # that one he leads himself
+		var what := "hold" if q.get("horse", false) and k == "attack" else k
+		if battle.placing(): Placing.tell(battle, c, [what, null, -1])
+		else: to_corps(c, func():
+			General.give(battle, c, what)
+			if what != k: battle.corps[c].stay = false, General.ORDER[what][3].to_lower())
+	flash_until = wall + 1.6
+	hud.log_.append(["The whole army: %s" % General.ORDER[k][3].to_lower(), true, wall])
+	refresh_bar()
+
+func refuse() -> void: # no bayonets now
+	for c in battle.mine:
+		if battle.corps[c].get("wish", {}).is_empty(): continue
+		hud.log_.append(["%s keeps the %s in the line" % [battle.corps[c].chief.get("n", battle.corps[c].n), battle.corps[c].wish.u.title], true, wall])
+		General.refuse(battle, c)
+	refresh_bar()
+
+func make_bar() -> void: # the row of orders
+	bar = HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 0)
+	bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ui.add_child(bar)
+	var into := kin(bar, "Fire")
+	for q in [["fire", "Fire", "Shift F", "On: they shoot as soon as an enemy is in range. Off: they hold their fire."],
+		["melee", "Melee", "F", "On: they stop shooting, and a right click on an enemy sends them in with the bayonet: they walk at him with bayonets levelled, to the drums, and run the last 30 metres. With Run (R) on first they run the whole way: there sooner, but more tired and without the drums. Off: they shoot. Cavalry always go in with the sword, and need a clear run to build up speed."],
+		["round", "Round shot", "Shift 8", "The standard. Solid shot at any range; the crews switch to canister by themselves when the enemy is close, about 80 m. Howitzers throw shells instead: high over friends, walls and hills, down to canister range."],
+		["can", "Canister", "Shift 9", "Save it for canister: hold fire until they are about 80 m away, then blow the line apart. Press again to go back to round shot."],
+		["barrage", "Barrage", "Shift 0", "Fire nearly twice as fast for a short while. Three times a battle, and it tires the crews."],
+		["", "Formation", "", ""],
+		["square", "Square", "Shift 8", "Bayonets on every side. Cavalry will not ride onto it, but it cannot move and is an easy target for guns and muskets."],
+		["two", "Two lines", "T", "The usual way to stand: two lines, one behind the other. The front one fires, first together, then every man as fast as he can load. Cavalry: squadrons."],
+		["line", "Line", "Shift 9", "Infantry: one thin line three ranks deep, the front rank kneels and all three fire together. The most muskets at once, but weak in a bayonet fight.\nCavalry: two long ranks, wide but thin."],
+		["ripple", "Companies", "Shift 0", "Ripple fire: the same line of three ranks, but split into six companies that fire one after the other, so that the fire never stops. They load a little faster."],
+		["march", "March", "Shift 6", "A deep, narrow column for getting there. Faster and heavy, but few can fire and it fights badly."],
+		["attack", "Column", "Shift 5", "Three short lines close behind each other, for going in with the bayonet. Hits faster and much harder."],
+		["loose", "Loose", "Shift 4", "Light infantry spread out and fire in pairs. Hard to hit, helpless against cavalry unless a friendly line is close behind."],
+		["wedge", "Wedge", "Shift 5", "Cavalry: an arrowhead that drives deep into a line. Its sides are open."],
+		["diamond", "Diamond", "Shift 8", "Cavalry: a point in every direction, quick to turn and steadier when others come at it."],
+		["limber", "Limber", "Shift 7", "Hitch the guns to their horses, or unhitch them ready to fire."],
+		["", "Move", "", ""],
+		["halt", "Halt", "H", "Stop where they are."],
+		["run", "Run", "R", "At the double, or back to a walk. A second right click also makes them run."],
+		["guard", "Guard", "Shift 7", "Hold this ground. Infantry fire whole volleys on command, and nobody chases a beaten enemy."],
+		["", "Help", "", ""],
+		["relieve", "Relieve", "V", "A rested regiment from behind takes over their place, and they go back to catch their breath. The nearest rested one is chosen, or the second one if you have two in hand. The bar beside each sign shows how much breath they have left."],
+		["supply", "Cartridges", "U", "Send an ammunition wagon from the camp to these men. The wagons also go by themselves to whoever runs low, and regiments beside the camp fill up there."],
+		["cheer", "Inspire", "I", "You ride past and say a word to this regiment: its spirits rise at once and stay high for a minute. It has to stand inside your circle."],
+		["", "Officers", "", ""],
+		["auto", "Initiative", "G", "Their officer may form square, turn to face danger, or hold fire when friends are in the way."],
+		["post", "Detach", "Shift 3", "The battery stays where you put it when its corps moves on. Press again and it follows the corps."],
+		["whole", "Brigade", "B", "Take the whole brigade of these men in hand."],
+		["led", "Give back to general", "L", "Their general leads them again: they go back to their place in his line. Any order from you takes them out of his hands."],
+		["", "", "", ""], ["pause", "Pause", "P", ""], ["slow", "-", "-", ""], ["fast", "+", "+", ""], ["menu", "Menu", "Esc", ""]]:
+		if q[0] == "":
+			if q[1] != "": into = kin(bar, q[1])
+			continue
+		var b := button(q[1], command.bind(q[0]))
+		b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS # the order goes out as the finger goes down
+		if Gilt.has():
+			if q[0] in ["pause", "slow", "fast", "menu"]: # these lie on the clock, bottom right
+				for s in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(s, Gilt.flat(Color(0.10, 0.13, 0.22, 0.9) if s == "normal" else Color(0.22, 0.27, 0.40, 0.95), Color(0.72, 0.56, 0.24, 0.7), 1))
+				for s in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]: b.add_theme_color_override(s, Color(0.95, 0.91, 0.80))
+				for s in ["normal", "hover", "pressed"]:
+					b.get_theme_stylebox(s).content_margin_left = 7
+					b.get_theme_stylebox(s).content_margin_right = 7
+					b.get_theme_stylebox(s).content_margin_top = 0
+					b.get_theme_stylebox(s).content_margin_bottom = 0
+				b.add_theme_font_size_override("font_size", 13)
+				b.tooltip_text = "%s   [%s]" % [q[1], q[2]]
+				if pace == null:
+					pace = HBoxContainer.new()
+					pace.add_theme_constant_override("separation", 4)
+					ui.add_child(pace)
+				b.custom_minimum_size = Vector2({"pause": 74, "slow": 36, "fast": 66, "menu": 60}[q[0]], 25) # they keep their place whatever is written on them
+				pace.add_child(b)
+				btn[q[0]] = b
+				continue
+			b.text = q[1]
+			Gilt.round_button(b, {"fire": "fire_at_will", "post": "unlimber", "guard": "defend", "square": "square_formation", "two": "group", "line": "pike_wall_formation", "ripple": "fire_and_advance", "march": "column", "attack": "pike_square_formation", "loose": "loose", "wedge": "wedge_formation", "diamond": "diamond_formation",
+				"limber": "unlimber", "round": "round_shot", "can": "canister", "barrage": "artillery_rof_boost", "halt": "halt", "run": "movespeed_run", "melee": "melee", "auto": "inspire_unit", "led": "inspire_unit", "relieve": "group", "supply": "cartridges", "cheer": "inspire_unit", "whole": "group"}[q[0]])
+			Gilt.key(b, q[2])
+		b.tooltip_text = ("%s   [%s]\n%s" % [q[1], q[2], q[3]]).strip_edges()
+		b.name = q[0]
+		into.add_child(b)
+		btn[q[0]] = b
+	bar.visible = false
+	make_corps_bar()
+	make_own_bar()
+	make_tools()
+	hint = Label.new()
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_font_override("font", Paper.serif())
+	hint.add_theme_color_override("font_color", Paper.INK)
+	hint.add_theme_stylebox_override("normal", Paper.box(Paper.DARK, Color(Paper.GOLD, 0.6), 1, 10, 3))
+	hint.visible = false
+	ui.add_child(hint)
+	if pace: pace.visible = false
+	ready_bar = HBoxContainer.new()
+	ready_bar.add_theme_constant_override("separation", 10)
+	ui.add_child(ready_bar)
+	for q in [["Start the battle", func(): command("pause"), "Start the battle   [P]\nYour first orders go out, and both armies begin to move."],
+		["Line up again", func():
+			if not battle.sheet.is_empty() and battle.sheet.on:
+				battle.sheet.steps.clear()
+				return
+			Placing.again(battle)
+			hud.log_.append(["Everybody is back in the first line-up", true, wall])
+			refresh_bar(), "Puts your whole army back where it stood at first, without orders."],
+		["Make a plan", plan_, "Make a plan   [N]\nSee what your scouts report, draw arrows for your corps and say who sets out when. You need none: start the battle whenever you like."]]:
+		var b := button(q[0], q[1])
+		b.tooltip_text = q[2]
+		b.custom_minimum_size.x = 170
+		ready_bar.add_child(b)
+	ready_bar.visible = false
+	end_bar = button("End the battle", func():
+		if battle != null and battle.beaten == 1 and battle.over < 0: battle.over = 0)
+	end_bar.tooltip_text = "The field is yours. Whoever of them is still on it gets away; whoever your men have caught or cut down stays caught."
+	end_bar.custom_minimum_size = Vector2(190, 38)
+	end_bar.visible = false
+	ui.add_child(end_bar)
+
+# ---------- the player himself on the field ----------
+
+var leader_on := false               # he has himself in hand, and no regiment
+var cheering := false                # the next regiment he clicks on gets a word from him
+var gbar: HBoxContainer
+var gbtn := {}
+
+func make_own_bar() -> void:
+	gbar = HBoxContainer.new()
+	gbar.add_theme_constant_override("separation", 0)
+	ui.add_child(gbar)
+	var into := kin(gbar, "Yourself")
+	for q in [["inspire", "Inspire", "I", "inspire_unit", "A word to one regiment inside your circle: its spirits rise at once and stay high for a minute. Press it, then click on the regiment. With a regiment in hand the key works at once."],
+		["rally", "Rally", "Y", "defend", "Everybody inside your circle who runs or is about to break. Those with the enemy at their heels will not turn round."],
+		["stay", "Stay", "H", "halt", "Stop here and stay, whatever happens."],
+		["auto", "Automatic", "G", "group", "On: you keep behind your men and out of trouble by yourself. A right click on the ground sends you somewhere and switches it off."]]:
+		var b := button(q[1], me_order.bind(q[0]))
+		b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+		if Gilt.has():
+			b.text = q[1]
+			Gilt.round_button(b, q[3])
+			b.custom_minimum_size.x = 80
+			Gilt.key(b, q[2])
+		b.name = q[0]
+		b.tooltip_text = "%s   [%s]\n%s" % [q[1], q[2], q[4]]
+		into.add_child(b)
+		gbtn[q[0]] = b
+	gbar.visible = false
+
+func leading() -> bool: return leader_on and chosen.is_empty() and battle != null and battle.myself != null
+
+func pick_me(look_at_it := false) -> void:
+	if battle == null or battle.myself == null:
+		hud.log_.append(["You are not on this field", false, wall])
+		return
+	corps_on = -1
+	helping = -1
+	chosen.clear()
+	leader_on = true
+	if look_at_it: look = battle.myself.at()
+	refresh_bar()
+
+func me_order(k: String) -> void:
+	var s := battle.myself
+	var why := ""
+	match k:
+		"inspire":
+			var l := picked()
+			if s == null: why = "You are not on this field"
+			elif l.size() == 1: me_cheer(l[0])
+			elif cheering: cheering = false
+			else:
+				why = Presence.can_cheer(battle, s, battle.units[0]) if battle.now < s.cheered + Data.CHIEF.inspire_wait or not battle.started else ""
+				if why == "":
+					cheering = true
+					hud.log_.append(["Click on the regiment you want to speak to", true, wall])
+		"rally":
+			why = Presence.can_rally(battle, s)
+			if why == "":
+				var n := Presence.rally(battle, s)
+				hud.log_.append(["You rally %d regiment%s" % [n, "" if n == 1 else "s"] if n > 0 else "They have the enemy at their heels and do not hear you", n > 0, wall])
+		"stay": if s:
+			s.send(s.at(), s.yaw)
+			hud.log_.append(["You stay here", true, wall])
+		"auto": if s:
+			s.auto = not s.auto
+			s.think = 0.0
+			if not s.auto: s.send(s.at(), s.yaw)
+			hud.log_.append(["You keep behind your men" if s.auto else "You stay here", true, wall])
+	if why != "": hud.log_.append([why, false, wall])
+	refresh_bar()
+
+func me_cheer(u: Battalion) -> void:
+	cheering = false
+	var why := Presence.can_cheer(battle, battle.myself, u)
+	if why == "": Presence.cheer(battle, battle.myself, u)
+	hud.log_.append(["You speak to the %s, and they cheer" % u.title if why == "" else why, why == "", wall])
+
+func me_at(px: Vector2) -> bool: # is he under the pointer?
+	var s: Suite = battle.myself if battle else null
+	if s == null: return false
+	for r in hud.me_rects: if (r as Rect2).has_point(px): return true
+	if hud.card_rects.any(func(q): return (q[0] as Rect2).has_point(px)): return false
+	var g = ground_at(px)
+	return g != null and g.distance_to(s.at()) < 5.0
+
+func me_go(px: Vector2) -> void: # right mouse button
+	last_right = wall
+	if drag_from == null: return
+	var s := battle.myself
+	if battle.placing():
+		s.send(Vector2(drag_from.x, minf(drag_from.y, Placing.LINE - 8.0)), 0.0)
+		s.stand()
+	else: s.send(drag_from)
+	ride_until = wall + 1.6
+
+var ride_until := 0.0
+
+var aid_box: VBoxContainer           # who is on the way to him, and what he may ask of those who do not obey him
+var aid_key := ""
+
+func show_aid() -> void:
+	if hover != null and hover.ally and hover.has_meta("aid"): # point at a friend: what one can ask of his general
+		for e in battle.aid: if e.id == hover.get_meta("aid"): e.shown = wall
+	if aid_box != null and aid_box.visible and aid_box.get_global_rect().has_point(get_viewport().get_mouse_position()): for e in battle.aid: if e.has("shown") and wall < e.shown + 6.0: e.shown = wall
+	# who is on the road, and for a moment whoever has arrived. Then the notice goes
+	var l := battle.aid.filter(func(e): return e.side == 0 and (e.state == "coming" and e.get("told", false) or e.state in ["here", "with"] and battle.now < e.came + 12.0 or e.state == "with" and wall < e.get("shown", -99.0) + 6.0 and Aid.index(battle, e) >= battle.mine and not battle.corps[Aid.index(battle, e)].fallen and not Stress.live) or e.side == 1 and Aid.known(battle, e))
+	var key := "%s" % [l.map(func(e): return [e.id, e.state, e.has("saw"), Aid.rough(e.at - battle.now) if e.state == "coming" else ""])]
+	if aid_box == null:
+		aid_box = VBoxContainer.new()
+		aid_box.add_theme_constant_override("separation", 5)
+		ui.add_child(aid_box)
+	aid_box.visible = not l.is_empty()
+	var size_ := get_viewport().get_visible_rect().size
+	aid_box.position = Vector2(size_.x - 322.0, 262.0)
+	if key == aid_key: return
+	aid_key = key
+	for e in l:
+		if e.state == "here" and not e.has("rang"): # they are on the field: one hears it
+			e.rang = true
+			if e.side == 0: sounds.play_flat("bugle", -13)
+	for c in aid_box.get_children():
+		aid_box.remove_child(c)
+		c.queue_free()
+	for e in l:
+		var s := Paper.sheet(290, 9)
+		aid_box.add_child(s[0])
+		s[0].mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		s[0].tooltip_text = "Click to look there"
+		s[0].gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: look_at_aid(e))
+		var known: bool = e.side == 0 or e.has("saw") # of the enemy only what one can see
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 9)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s[1].add_child(row)
+		var face: Texture2D = Gilt.bust(e.who, Aid.nat(e), true) if known and e.who != "" else null
+		if face == null and Gilt.has(): face = Gilt.colours(Aid.nat(e), 0)
+		if face != null:
+			var p := TextureRect.new()
+			p.texture = face
+			p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			p.custom_minimum_size = Vector2(42, 50)
+			p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(p)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 1)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(v)
+		var red := Color(0.93, 0.55, 0.45)
+		v.add_child(Paper.text(("Dust on the road" if not Weather.falls() else "A column on the road") if not known else e.n if e.who == "" or String(e.n).begins_with(e.who) else "%s, %s" % [e.who, e.n], 15, Paper.TITLE if e.side == 0 else red))
+		v.add_child(Paper.text("More enemies, %s" % ("from their rear" if e.way.y > 0.75 else Aid.where(e.way)) if not known else "%s men, %s" % [comma(roundi(e.men / 50.0) * 50), Aid.where(e.way)], 13))
+		if e.state == "coming": v.add_child(Paper.text("Close now" if e.side == 1 else "Here in " + Aid.rough(e.at - battle.now), 14, Paper.INK))
+		elif e.side == 1: v.add_child(Paper.text("Enemy help, on the field", 13, Paper.FADED))
+		elif e.state == "here": v.add_child(Paper.text("Has arrived", 13, Paper.FADED))
+		else:
+			var h := HBoxContainer.new()
+			v.add_child(h)
+			for q in [["attack", "Attack"], ["hold", "Hold"], ["close", "Come closer"]]:
+				var b := Paper.button(q[1], func(): Aid.ask(battle, e, q[0]))
+				b.tooltip_text = "A request. He decides."
+				h.add_child(b)
+
+func look_at_aid(e: Dictionary) -> void: # the camera goes to where they come from, or to where they are
+	var at := Aid.rim(battle, e.way, 0.86)
+	var own := battle.units.filter(func(u): return u.get_meta("aid", 0) == e.id and u.alive() and (u.side == 0 or u.seen))
+	if not own.is_empty(): at = General.middle(own)
+	look = at
+	dist = clampf(dist, 60.0, 220.0)
+
+func refresh_bar() -> void:
+	if battle == null or mode != "play": return
+	show_aid()
+	var army := army_held()
+	var held: bool = army or corps_held() and battle.corps[corps_on].order != "own" and picked().any(func(u): return u.led)
+	show_tools.call_deferred()
+	if not corps_held(): helping = -1
+	var none: bool = battle.mine > 0 and picked().is_empty() # nobody in hand: the orders for corps stay in sight, but wait
+	if not chosen.is_empty(): leader_on = false
+	var me_ := leading()
+	if me_: none = false
+	bar.visible = not held and not none and not me_
+	gbar.visible = me_
+	if me_:
+		var s_ := battle.myself
+		for k in [["inspire", s_.cheered + Data.CHIEF.inspire_wait, "Inspire"], ["rally", s_.rallied + Data.CHIEF.rally_wait, "Rally"]]:
+			var left := ceili(k[1] - battle.now)
+			gbtn[k[0]].disabled = left > 0
+			if String(gbtn[k[0]].get_meta("n", "")) != (str(left) if left > 0 else ""): gbtn[k[0]].queue_redraw()
+			gbtn[k[0]].set_meta("n", str(left) if left > 0 else "")
+			gbtn[k[0]].text = k[2] if left <= 0 else "%s %d" % [k[2], left]
+		if Gilt.has(): for k in gbtn: Gilt.dress(gbtn[k], k == "inspire" and cheering or k == "auto" and s_.auto or k == "stay" and not s_.auto)
+		for k in gbtn: gbtn[k].add_theme_color_override("font_color", Color(1.0, 0.86, 0.50) if k == "inspire" and cheering or k == "auto" and s_.auto or k == "stay" and not s_.auto else Color(0.95, 0.93, 0.86))
+		close_up(gbar)
+		seat(gbar)
+	cbar.visible = held or none
+	if held or none:
+		var c: Dictionary = battle.corps[corps_on] if held and not army else {"order": ""}
+		cbar.modulate = Color(1, 1, 1, 1.0 if held else 0.55)
+		var guns_ := batteries(corps_on) if held and not army else []
+		for k in ["left", "right", "feint", "probe", "pin", "press", "support", "reserve", "guns", "mine"]: cbtn[k].visible = not army
+		cbtn.no.visible = wishes()
+		cbtn.mine.text = "Give back to general" if held and not army and c.order == "own" else "Take command"
+		cbtn.guns.disabled = held and guns_.is_empty()
+		for k in cbtn:
+			var on: bool = helping >= 0 if k == "support" and helping >= 0 else k == c.get("mind", "-") if General.MIND.has(k) else k == c.order
+			if k == "guns": on = not guns_.is_empty() and guns_.all(func(u): return u.posted)
+			if Gilt.has(): Gilt.dress(cbtn[k], on)
+			else: cbtn[k].add_theme_stylebox_override("normal", style(Color(0.58, 0.45, 0.16) if on else Color(0.17, 0.21, 0.30, 0.95)))
+		close_up(cbar)
+		seat(cbar)
+	var n := 0
+	for u in battle.units:
+		if u.side == 0 and not u.ally: n += 1
+	if pace: pace.visible = mode == "play"
+	ready_bar.visible = battle.placing()
+	if on_paper():
+		bar.visible = false
+		cbar.visible = false
+	for i in ready_bar.get_child_count(): ready_bar.get_child(i).text = [["Start the battle", "Line up again", "Make a plan"], ["Give the orders", "Start the plan over", "Back to placing"]][int(on_paper())][i]
+	ready_bar.get_child(2).visible = Sketch.can(battle)
+	ready_bar.reset_size()
+	ready_bar.position = Vector2((get_viewport().get_visible_rect().size.x - ready_bar.size.x) * 0.5, 112.0)
+	bar.position.y = get_viewport().get_visible_rect().size.y - (122.0 if n <= 18 else 160.0) - (20.0 if not battle.brigs.is_empty() else 0.0)
+	var live := picked()
+	var any := not live.is_empty()
+	var foot: bool = live.any(func(u): return u.d.k == "inf")
+	var horse: bool = live.any(func(u): return u.d.k == "cav")
+	var guns: bool = live.any(func(u): return u.d.k == "art")
+	var only_guns := guns and not foot and not horse
+	for k in ["limber", "round", "can", "barrage"]: btn[k].visible = only_guns
+	btn.post.visible = only_guns and live.any(func(u): return u.corps >= 0 and u.corps < battle.mine)
+	for k in ["guard", "two", "line", "march"]: btn[k].visible = not only_guns
+	for k in ["square", "ripple", "attack", "loose"]: btn[k].visible = foot or not any # horse and guns have their own ways
+	for k in ["wedge", "diamond"]: btn[k].visible = horse
+	for k in ["fire", "guard", "two", "line", "march", "halt", "run", "auto"]: btn[k].disabled = not any
+	for k in ["square", "ripple", "attack"]: btn[k].disabled = not foot
+	btn.melee.disabled = not foot
+	btn.relieve.disabled = not foot or battle.placing()
+	btn.relieve.visible = foot
+	btn.supply.visible = (foot or guns) and battle.parks[0] != null
+	btn.supply.disabled = battle.placing() or Park.of(battle, 0) == null
+	btn.melee.visible = foot or not any
+	btn.fire.visible = foot or only_guns or not any
+	var of_corps: bool = live.any(func(u): return u.corps >= 0 and u.corps < battle.mine)
+	var back: bool = any and live.all(func(u): return u.led)
+	btn.led.visible = of_corps or live.any(func(u): return has_chief(u.brigade))
+	btn.led.text = "Take command" if back else "Give back to general" if of_corps else "Give back to brigadier"
+	btn.whole.visible = not battle.brigs.is_empty()
+	btn.whole.disabled = not live.any(func(u): return u.brigade >= 0)
+	btn.cheer.visible = foot and battle.myself != null and live.size() == 1
+	btn.cheer.disabled = battle.placing()
+	btn.loose.disabled = not live.any(func(u): return u.d.get("light", false))
+	if only_guns: btn.barrage.text = "Barrage %d" % live.reduce(func(t, u): return t + u.barrages, 0)
+	for k in btn:
+		var on := false
+		if any:
+			if k == "two": on = not only_guns and live.all(func(u): return u.form == u.default_form() or u.d.k == "art")
+			elif k == "line" and foot: on = live.all(func(u): return u.form == "line" and not u.ripple or u.d.k == "art")
+			elif k in ["line", "square", "march", "attack", "loose", "wedge", "diamond"]: on = live.all(func(u): return u.form == k or u.d.k == "art") and not only_guns
+			elif k == "run": on = live.all(func(u): return u.running)
+			elif k == "fire": on = live.all(func(u): return not u.hold_fire)
+			elif k == "guard": on = live.all(func(u): return u.by_volley or u.d.k == "art")
+			elif k == "ripple": on = foot and live.all(func(u): return u.form == "line" and u.ripple or u.d.k != "inf")
+			elif k == "auto": on = live.all(func(u): return u.initiative)
+			elif k == "led": on = live.all(func(u): return u.led)
+			elif k == "post": on = live.all(func(u): return u.posted)
+			elif k == "limber":
+				on = live.all(func(u): return u.tow_on())
+				btn[k].text = "Unlimber" if on else "Limber"
+				btn[k].tooltip_text = "%s   [Shift 7]\n%s" % ["Unlimber" if on else "Limber", "Down with the trails: ready to fire, and any move is by hand." if on else "Hitch the guns to their horses: they move fast but cannot fire. Unlimbered they fire, and any move is by hand and slow."]
+			elif k in ["round", "can"]: on = only_guns and live.any(func(u): return u.now_shot() == k)
+			elif k == "melee": on = foot and live.all(func(u): return u.melee or u.d.k != "inf")
+			elif k == "barrage": on = live.any(func(u): return battle.now < u.barrage_end)
+		if k == "barrage" and only_guns: btn[k].set_meta("n", str(live.reduce(func(t, u): return t + u.barrages, 0)))
+		if btn[k].has_meta("pic"): Gilt.dress(btn[k], on)
+		elif not Gilt.has(): btn[k].add_theme_stylebox_override("normal", style(Color(0.58, 0.45, 0.16) if on else Color(0.17, 0.21, 0.30, 0.95)))
+	close_up(bar)
+	seat(bar)
+	if Gilt.has():
+		var s := get_viewport().get_visible_rect().size
+		pace.reset_size()
+		pace.position = Vector2(s.x * 0.5 + 144.0 - pace.size.x, 50.0)
+	btn.pause.text = ("Start" if not battle.started else "Go") if speed == 0.0 else "Pause"
+	btn.fast.text = "+  %s×" % str(last_speed if speed == 0.0 else speed).trim_suffix(".0")
+
+func picked() -> Array:
+	if not only.is_empty(): return only.filter(func(u): return is_instance_valid(u) and u.state == "ready" and u.men > 0)
+	return chosen.filter(func(u): return is_instance_valid(u) and u.state == "ready" and u.men > 0)
+
+func has_chief(b: int) -> bool:
+	return b >= 0 and b < battle.brigs.size() and campaign != null and campaign.realm.fit_to_lead(battle.brigs[b].chief)
+
+func on_paper() -> bool: return battle != null and not battle.sheet.is_empty() and battle.sheet.on # the plan lies before him
+
+var pen: Array = []                  # the arrow he is drawing
+var pen_arm := "inf"
+var plan_from := []                  # where the camera was before
+
+func plan_() -> void: # to the plan and back to placing
+	if not Sketch.can(battle): return
+	if not battle.sheet.is_empty() and battle.sheet.on:
+		battle.sheet.on = false
+		pen.clear()
+		if plan_from.size() == 4:
+			look = plan_from[0]
+			dist = plan_from[1]
+			pitch = plan_from[2]
+			yaw = plan_from[3]
+	else:
+		var r: Realm = campaign.realm if campaign and mode == "play" and battle.over_him != null and not stake.is_empty() else null
+		Sketch.open(battle, Staff.level(r, "scout") / 80.0 if r else 0.4)
+		plan_from = [look, dist, pitch, yaw]
+		leader_on = false
+		look = Vector2(0, 0)
+		dist = clampf(battle.edge * 1.5, 800.0, 1100.0)
+		pitch = -0.78
+		yaw = 0.0
+	refresh_bar()
+
+func pen_down(px: Vector2) -> bool: # he puts the pencil on the map: on his own men, or anywhere with somebody in hand
+	pen.clear()
+	var g = ground_at(px)
+	if g == null: return false
+	var u := unit_at(px, 0)
+	if u != null and not u.ally and not u in chosen:
+		if u.corps >= 0 and u.corps < battle.mine and not u.posted: pick_corps(u.corps)
+		else: chosen = [u]
+	var own := picked()
+	if own.is_empty(): return false
+	pen_arm = "art" if own.all(func(x): return x.d.k == "art") else "cav" if own.all(func(x): return x.is_cav()) else "inf"
+	pen = [General.middle(own)]
+	return true
+
+func pen_up() -> void:
+	if pen.size() > 1 and pen[0].distance_to(pen[-1]) > 40.0:
+		Sketch.add(battle, corps_on if corps_held() else -1, picked(), pen.duplicate())
+	pen.clear()
+	refresh_bar()
+
+func plan_click(px: Vector2) -> bool: # on the list
+	for q in hud.plan_rects:
+		if not (q[0] as Rect2).has_point(px): continue
+		match q[1]:
+			"erase": Sketch.erase(battle, q[2])
+			"when": Sketch.next_when(battle, q[2])
+			"word":
+				var st: Dictionary = battle.sheet.steps[q[2]]
+				if battle.started and st.state == "wait":
+					if st.k >= 0: to_corps(st.k, func(): Sketch.word(battle, q[2]), "begin with the plan")
+					else: Sketch.word(battle, q[2])
+		return true
+	return false
+
+func take_brigade() -> void: # from one regiment to its whole brigade
+	if battle.brigs.is_empty(): return
+	var bs := {}
+	for u in picked(): if u.brigade >= 0: bs[u.brigade] = true
+	if bs.is_empty(): return
+	chosen.clear()
+	for b in bs: pick_brigade(b, true)
+
+func pick_brigade(b: int, add := false) -> void:
+	corps_on = -1
+	var own := battle.units.filter(func(u): return u.side == 0 and u.brigade == b and u.state != "gone")
+	if not add: chosen = own
+	else:
+		for u in own: if not u in chosen: chosen.append(u)
+	refresh_bar()
+
+func supply(live: Array) -> void: # a wagon for those he has in hand. Whoever has least comes first
+	var k := Park.of(battle, 0)
+	if k == null:
+		hud.log_.append(["The camp is lost: there are no more cartridges" if battle.parks[0] != null else "We have no camp here", false, wall])
+		return
+	var who := live.filter(func(u): return u.d.k != "cav" and u.alive())
+	who.sort_custom(func(p, q): return k.low(p) < k.low(q))
+	var n := 0
+	var why := ""
+	for u in who:
+		var t := k.ask(u)
+		if t == "": n += 1
+		elif why == "": why = t
+	if n > 0: hud.log_.append(["An ammunition wagon drives to %s" % who[0].title if n == 1 else "%d ammunition wagons are on their way" % n, true, wall])
+	elif why != "": hud.log_.append([why, true, wall])
+
+func relieve(live: Array) -> void: # rested men take the place of tired ones
+	var foot := live.filter(func(u): return u.d.k == "inf" and u.alive())
+	foot.sort_custom(func(p, q): return p.tired > q.tired)
+	var done := []
+	var why := "No rested regiment is near enough"
+	if foot.size() == 2 and Relief.can_leave(foot[0]) and Relief.rested(battle, foot[1], foot[0]): done = [[foot[0], foot[1]]] # he has chosen both
+	else:
+		for by in foot:
+			if foot.size() > 1 and by.tired < Data.WINDED or Relief.busy(battle, by): continue
+			if not Relief.can_leave(by):
+				why = "They cannot be relieved while they fight hand to hand" if not by.fighting.is_empty() else "They cannot be relieved from this formation"
+				continue
+			var u := Relief.partner(battle, by)
+			if u == null: continue
+			done.append([by, u])
+			Relief.begin(battle, by, u)
+			for x in [by, u]: x.told_at = battle.now
+			battle.reliefs[-1].told = [by.told_at, u.told_at]
+		if done.is_empty():
+			hud.log_.append([why, false, wall])
+			return
+		sounds.say(done[0][1], "yes")
+		hud.log_.append(["%s goes up to relieve %s" % [done[0][1].title, done[0][0].title] if done.size() == 1 else "%d regiments go up to relieve the tired ones" % done.size(), true, wall])
+		return
+	for x in done[0]: x.told_at = battle.now
+	Relief.begin(battle, done[0][0], done[0][1])
+	hud.log_.append(["%s goes up to relieve %s" % [done[0][1].title, done[0][0].title], true, wall])
+
+func command(k: String) -> void:
+	var live := picked()
+	if not live.is_empty():
+		live = send_off(k, live)
+		if live.is_empty():
+			refresh_bar()
+			return
+	if live.is_empty() and k not in ["pause", "fast", "slow", "menu"]:
+		hud.log_.append(["Pick a regiment first, then give the order", false, wall])
+		return
+	var word: String = {"line": "line", "march": "column", "square": "square", "loose": "loose", "guard": "guard", "halt": "halt", "limber": "limber", "round": "round", "can": "can", "wedge": "yes", "diamond": "yes",
+		"attack": "column", "run": "run", "melee": "bayonet", "ripple": "line", "two": "yes", "barrage": "shoot", "fire": "hold" if live.any(func(u): return not u.hold_fire) else "fire"}.get(k, "")
+	if word != "" and not live.is_empty(): sounds.say(live[0], word)
+	if (k == "halt" or not battle.placing()) and k in ["two", "line", "ripple", "march", "attack", "square", "loose", "wedge", "diamond", "halt"]:
+		for u in live: u.led = false
+	match k:
+		"two", "line", "ripple", "march", "attack", "square", "loose", "wedge", "diamond": # one of them holds at a time
+			if k != "two" and told == null and form_on(k, live): k = "two" # v0.072, his word: a second click on the same formation goes back to the usual one
+			for u in live:
+				if u.is_cav() and k in ["ripple", "attack", "square", "loose"] or not u.is_cav() and k in ["wedge", "diamond"]: continue
+				if k == "loose" and not u.d.get("light", false): continue
+				if k == "ripple" or k == "line" and u.d.k == "inf": u.set_ripple(k == "ripple")
+				else: u.reform(u.default_form() if k == "two" else k)
+			hud.log_.append(["%s: %s" % [live[0].title if live.size() == 1 else "%d regiments" % live.size(), {"two": "usual formation", "line": "line, all ranks fire together", "ripple": "line, company after company", "march": "marching column", "attack": "attack column", "square": "form square", "loose": "loose order", "wedge": "wedge", "diamond": "diamond"}[k]], true, wall])
+		"relieve": relieve(live)
+		"supply": supply(live)
+		"limber":
+			var up: bool = not live.all(func(u): return u.tow_on()) # v0.072: one click, one state for all of them, and he is told
+			var done := 0
+			for u in live: if u.limber(up): done += 1
+			var who_: String = live[0].title if live.size() == 1 else "%d batteries" % live.size()
+			hud.log_.append(["%s: %s" % [who_, "the crew has left its guns" if live.all(func(u): return u.left) else "no horses left, the guns stay where they are"], false, wall] if done == 0 else ["%s: %s" % [who_, ("limbered" if battle.placing() else "limbering up, the teams come forward") if up else ("unlimbered, ready to fire" if battle.placing() else "trails down, ready to fire in a moment")], true, wall])
+		"round", "can":
+			var off: bool = k == "round" or live.all(func(u): return u.shot_kind == "can")
+			for u in live: u.shot_kind = "" if off else "can"
+		"barrage":
+			for u in live: u.barrage()
+		"halt":
+			for u in live:
+				u.told_at = battle.now
+				u.halt()
+		"run":
+			var to: bool = told if told != null else not live.all(func(u): return u.running)
+			for u in live:
+				u.running = to
+				u.always_run = to
+				if u.order != "none": u.double = to
+		"fire":
+			var to: bool = told if told != null else not live.all(func(u): return u.hold_fire)
+			for u in live: u.hold_fire = to
+		"guard":
+			var to: bool = told if told != null else not live.all(func(u): return u.by_volley or u.d.k == "art")
+			for u in live:
+				u.by_volley = to
+				if to and u.ripple: u.set_ripple(false)
+		"auto":
+			var to: bool = told if told != null else not live.all(func(u): return u.initiative)
+			for u in live: u.initiative = to
+		"cheer": me_order("inspire")
+		"post": post_guns() # v0.072: the button did nothing, only Shift 3 worked
+		"whole": take_brigade()
+		"led" when corps_held() and battle.corps[corps_on].order == "own": take_corps()
+		"led" when live.all(func(u): return u.corps >= 0 and u.corps < battle.mine and battle.corps[u.corps].order == "own"):
+			hud.log_.append(["You lead this corps. Click on I lead on its panel to give it back to the general", false, wall])
+		"led" when live.any(func(u): return u.corps >= 0 and u.corps < battle.mine): # out of their corps, or back to it
+			var to: bool = not live.all(func(u): return u.led)
+			for u in live:
+				if u.corps < 0 or u.corps >= battle.mine or to and battle.corps[u.corps].order == "own": continue # in that corps nobody leads but him
+				u.led = to
+				if to:
+					u.posted = false
+					u.ai_t = randf()
+			var c_: Dictionary = battle.corps[live.filter(func(u): return u.corps >= 0)[0].corps]
+			hud.log_.append(["%s is back in the line of %s" % [live[0].title if live.size() == 1 else "%d regiments: each" % live.size(), c_.chief.get("n", c_.n)] if to else "You command %s yourself" % ("the " + live[0].title if live.size() == 1 else "these %d regiments" % live.size()), true, wall])
+		"led":
+			var to: bool = not live.all(func(u): return u.led)
+			var who := {}
+			for u in live: if has_chief(u.brigade): who[u.brigade] = true
+			for u in battle.units:
+				if u.side == 0 and who.has(u.brigade):
+					u.led = to
+					u.ai_t = randf()
+			for b in who: hud.log_.append(["%s takes over the %s" % [battle.brigs[b].chief.n, battle.brigs[b].n] if to else "You lead the %s yourself again" % battle.brigs[b].n, true, wall])
+		"melee":
+			var to: bool = told if told != null else not live.all(func(u): return u.melee or u.d.k != "inf")
+			for u in live: u.set_melee(to)
+		"pause":
+			if speed == 0.0:
+				speed = last_speed
+				if not battle.sheet.is_empty() and battle.sheet.on: plan_()
+				if battle.placing():
+					ghosts.clear()
+					carry = []
+					carry_unit = null
+					Placing.refresh(battle)
+				battle.started = true
+			else:
+				last_speed = speed
+				speed = 0.0
+		"fast", "slow":
+			var s := [0.5, 1.0, 2.0, 4.0]
+			var now_ := last_speed if speed == 0.0 else speed
+			var i := clampi(s.find(now_) + (1 if k == "fast" else -1), 0, 3)
+			last_speed = s[i]
+			if speed > 0.0: speed = s[i]
+		"menu": show_pause()
+	if battle.placing() and k in ["two", "line", "ripple", "march", "attack", "square", "loose", "wedge", "diamond"]: Placing.snap(battle, live)
+	refresh_bar()
+
+func form_on(k: String, live: Array) -> bool: # are they all in this formation already? Only those it is meant for count
+	var l := live.filter(func(u): return u.d.k != "art" and not (u.is_cav() and k in ["ripple", "attack", "square", "loose"]) and not (not u.is_cav() and k in ["wedge", "diamond"]) and not (k == "loose" and not u.d.get("light", false)))
+	if l.is_empty(): return false
+	if k == "ripple": return l.all(func(u): return u.form == "line" and u.ripple)
+	if k == "line": return l.all(func(u): return u.form == "line" and (not u.ripple or u.d.k != "inf"))
+	return l.all(func(u): return u.form == k)
+
+func send_charge(u: Battalion, e: Battalion) -> void:
+	u.attack(e, true)
+	battle.sound("bugle" if u.is_cav() else "cheer", u.centre(), 1.0)
+
+# ---------- controls ----------
+
+func ground_at(px: Vector2):
+	var o := cam.project_ray_origin(px)
+	var d := cam.project_ray_normal(px)
+	var t := 0.0
+	var was := 0.0
+	for k in 400:
+		var p := o + d * t
+		var h := p.y - Land.h(p.x, p.z)
+		if h < 0.0:
+			for q in 14:
+				var m := (was + t) * 0.5
+				var c := o + d * m
+				if c.y < Land.h(c.x, c.z): t = m
+				else: was = m
+			p = o + d * t
+			return Vector2(p.x, p.z)
+		was = t
+		t += maxf(0.4, h * 0.45)
+		if t > 4000.0: return null
+	return null
+
+func unit_at(px: Vector2, side := -1, near := 6.0) -> Battalion:
+	for c in hud.card_rects:
+		if (c[0] as Rect2).has_point(px): return c[1] if side != 1 else null
+	if battle == null: return null
+	if show_marks and Gilt.has(): # the flags over the field and the signs on the small map
+		for q in hud.flag_rects:
+			if (q[0] as Rect2).has_point(px) and (side < 0 or q[1][0].side == side):
+				var in_: Array = q[1].filter(func(u): return is_instance_valid(u) and u.men > 0)
+				if not in_.is_empty(): return in_[0]
+	elif show_marks:
+		for u in battle.units:
+			if u.state == "gone" or u.men <= 0 or side >= 0 and u.side != side or u.side == 1 and not u.seen: continue
+			var c: Vector2 = u.mid
+			var v := Vector3(c.x, Land.h(c.x, c.y) + (5.2 if u.is_cav() else 4.4), c.y)
+			if not cam.is_position_behind(v) and cam.unproject_position(v).distance_to(px) < 17.0: return u
+	var g = ground_at(px)
+	if g == null: return null
+	var best: Battalion = null
+	var bd := near
+	for u in battle.units:
+		if u.state == "gone" or u.men <= 0 or side >= 0 and u.side != side or u.side == 1 and not u.seen: continue
+		var q: Vector2 = u.body_unit(g)
+		var dd := maxf(maxf(0.0, absf(q.x) - u.hx), maxf(u.z0 - q.y, q.y - u.z1))
+		if dd < bd:
+			bd = dd
+			best = u
+	return best
+
+func _input(e: InputEvent) -> void: # in battle the keys are his orders: they come before anything on the screen can swallow them
+	if mode != "play" or menu != null or not e is InputEventKey or not e.pressed or battle == null: return
+	var at := get_viewport().gui_get_focus_owner()
+	if at is LineEdit or at is TextEdit: return
+	_unhandled_input(e)
+	get_viewport().set_input_as_handled()
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and mode in ["map", "play"]: Keys.turn("map" if mode == "map" else "battle", e) # v0.075: a key he changed becomes the usual one
+	if mode == "map":
+		campaign.input(e)
+		return
+	if mode == "sea":
+		if e is InputEventKey and e.pressed and e.physical_keycode == KEY_ESCAPE:
+			if menu:
+				close_menu()
+				speed = helm.speed_was
+			else: sea_menu()
+		elif menu == null: helm.input(e)
+		return
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.physical_keycode == KEY_ESCAPE:
+			if mode == "play":
+				if menu: close_menu()
+				else: show_pause()
+			return
+	if mode != "play" or menu: return
+	if e is InputEventKey and e.pressed and not e.echo:
+		var k: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
+		if k >= KEY_F1 and k <= KEY_F8:
+			if e.ctrl_pressed: keep_group(k)
+			else: pick_group(k)
+			return
+		match k:
+			KEY_P, KEY_ENTER, KEY_KP_ENTER: command("pause")
+			KEY_C: pick_me(leading())
+			KEY_I: me_order("inspire")
+			KEY_Y: me_order("rally")
+			KEY_H when leading(): me_order("stay")
+			KEY_G when leading(): me_order("auto")
+			KEY_H: command("halt")
+			KEY_R: command("run")
+			KEY_F:
+				if e.shift_pressed: command("fire")
+				elif not btn.melee.disabled: command("melee")
+			KEY_G: command("auto")
+			KEY_N: plan_()
+			KEY_V: if not battle.placing() and not picked().is_empty(): command("relieve")
+			KEY_U: if not battle.placing() and not picked().is_empty(): command("supply")
+			KEY_T: if btn.two.visible and not btn.two.disabled: command("two")
+			KEY_L when not battle.corps.is_empty() and corps_on >= 0 and corps_held(): take_corps()
+			KEY_L: if btn.led.visible and not btn.led.disabled: command("led")
+			KEY_B: take_brigade()
+			KEY_X: refuse()
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5 when not battle.corps.is_empty() and not e.shift_pressed and not e.ctrl_pressed: # 1 to 5: his corps. Pressed again: look at it
+				if corps_held() and corps_on == k - KEY_1: look = General.middle(chosen)
+				else: pick_corps(k - KEY_1)
+			KEY_6, KEY_7, KEY_8, KEY_9, KEY_0 when battle.mine > 5 and not e.shift_pressed and not e.ctrl_pressed and (k - KEY_1 if k != KEY_0 else 9) < battle.mine: # v0.074: more than five corps
+				var n: int = k - KEY_1 if k != KEY_0 else 9
+				if corps_held() and corps_on == n: look = General.middle(chosen)
+				else: pick_corps(n)
+			KEY_1, KEY_2, KEY_3 when e.ctrl_pressed and cbar.visible: set_mind({KEY_1: "probe", KEY_2: "pin", KEY_3: "press"}[k])
+			KEY_1 when e.shift_pressed and cbar.visible: tell_corps("feint")
+			KEY_3 when e.shift_pressed and not battle.corps.is_empty():
+				if corps_held(): detach_guns()
+				else: post_guns()
+			KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0 when e.shift_pressed and cbar.visible:
+				tell_corps({KEY_4: "attack", KEY_5: "left", KEY_6: "right", KEY_7: "hold", KEY_8: "support", KEY_9: "reserve", KEY_0: "retire"}[k])
+			KEY_1, KEY_2, KEY_3:
+				if k - KEY_1 < battle.brigs.size(): pick_brigade(k - KEY_1, e.shift_pressed)
+			KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0:
+				if not e.shift_pressed:
+					if k in [KEY_4, KEY_5, KEY_6, KEY_7, KEY_8] and k - KEY_1 < battle.brigs.size(): pick_brigade(k - KEY_1)
+				else:
+					var live := picked()
+					var guns: bool = not live.is_empty() and live.all(func(u): return u.d.k == "art")
+					var what: String = ({KEY_7: "limber", KEY_8: "round", KEY_9: "can", KEY_0: "barrage"} if guns else {KEY_4: "loose", KEY_5: "attack", KEY_6: "march", KEY_7: "guard", KEY_8: "square", KEY_9: "line", KEY_0: "ripple"}).get(k, "")
+					if not live.is_empty() and live.all(func(u): return u.d.k == "cav"): what = {KEY_5: "wedge", KEY_6: "march", KEY_7: "guard", KEY_8: "diamond", KEY_9: "line"}.get(k, "")
+					if what != "" and not btn[what].disabled: command(what)
+			KEY_TAB:
+				show_marks = not show_marks
+				refresh_bar()
+			KEY_EQUAL, KEY_KP_ADD: command("fast")
+			KEY_MINUS, KEY_KP_SUBTRACT: command("slow")
+			KEY_A:
+				if e.ctrl_pressed: take_all()
+	elif e is InputEventMouseButton:
+		match e.button_index:
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN when not carry.is_empty():
+				if e.pressed:
+					carry_turn += 0.12 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -0.12
+					next_ghost = 0.0
+					carry_on(e.position)
+			MOUSE_BUTTON_WHEEL_UP: if e.pressed: zoom(0.88, e.position)
+			MOUSE_BUTTON_WHEEL_DOWN: if e.pressed: zoom(1.14, e.position)
+			MOUSE_BUTTON_LEFT:
+				if e.pressed:
+					if Gilt.has() and hud.map_rect.has_point(e.position): # a click on the small map takes you there
+						look = hud.from_map(e.position)
+						return
+					if plan_click(e.position): return
+					press_px = e.position
+					if not battle.sheet.is_empty() and battle.sheet.on and not on_panel(e.position):
+						if pen_down(e.position): return
+					carry = []
+					carry_unit = null
+					carry_camp = battle.placing() and battle.parks[0] != null and (hud.camp_rect.has_point(e.position) or ground_at(e.position) != null and unit_at(e.position, 0) == null and ground_at(e.position).distance_to(battle.parks[0].spot) < 24.0) and not on_panel(e.position)
+					if carry_camp: return
+					if battle.placing() and not e.shift_pressed and not on_panel(e.position):
+						var u := unit_at(e.position, 0)
+						var g = ground_at(e.position)
+						if u != null and not u.ally and g != null and not hud.corps_rects.any(func(q): return (q[0] as Rect2).has_point(e.position)):
+							carry_unit = u
+							carry_from = g
+							carry_turn = 0.0
+					if carry_unit == null: box_from = e.position
+				elif carry_camp: carry_camp = false
+				elif not pen.is_empty():
+					if pen.size() < 2: 
+						pen.clear()
+						select(e)
+					else: pen_up()
+				elif carry_unit != null:
+					if carry.is_empty(): select(e)
+					else:
+						next_ghost = 0.0
+						carry_on(e.position)
+						Placing.put(battle, ghosts.duplicate())
+						ghosts.clear()
+						hud.log_.append(["%s moved" % (carry[0].title if carry.size() == 1 else battle.corps[corps_on].n if corps_held() else "%d regiments" % carry.size()), true, wall])
+					carry = []
+					carry_unit = null
+					refresh_bar()
+				elif box_from != null:
+					select(e)
+					box_from = null
+			MOUSE_BUTTON_RIGHT:
+				if e.pressed:
+					ghosts.clear()
+					ghost_until = 0.0
+					drag_px = e.position
+					drag_from = ground_at(e.position)
+				elif not battle.sheet.is_empty() and battle.sheet.on: # a right click in the plan: a straight arrow to that spot
+					var g = ground_at(e.position)
+					var own := picked()
+					if g != null and not own.is_empty(): Sketch.add(battle, corps_on if corps_held() else -1, own, [General.middle(own), g])
+					drag_from = null
+					ghosts.clear()
+				else:
+					if drag_from != null: give(e.position)
+					drag_from = null
+					if wall >= ghost_until: ghosts.clear()
+	elif e is InputEventMouseMotion:
+		if carry_camp:
+			var g = ground_at(e.position)
+			if e.button_mask & MOUSE_BUTTON_MASK_LEFT == 0 or not battle.placing(): carry_camp = false
+			elif g != null: battle.parks[0].move_to(Vector2(g.x, minf(g.y, Placing.LINE - 30.0)))
+			return
+		if e.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+			yaw -= e.relative.x * 0.005
+			pitch = clampf(pitch - e.relative.y * 0.004, -1.4, 0.12)
+		if not pen.is_empty():
+			if e.button_mask & MOUSE_BUTTON_MASK_LEFT == 0: pen.clear()
+			elif e.position.distance_to(press_px) > 12.0:
+				var g = ground_at(e.position)
+				if g != null and g.distance_to(pen[-1]) > 14.0: pen.append(g)
+			return
+		if drag_from != null and e.position.distance_to(drag_px) > 14.0 and not (not battle.sheet.is_empty() and battle.sheet.on): draw_out(e.position)
+		if carry_unit != null and (not carry.is_empty() or e.position.distance_to(press_px) > 10.0): carry_on(e.position)
+
+func carry_on(px: Vector2) -> void: # before the battle: whoever he took hold of comes along with the pointer
+	if carry.is_empty():
+		if not carry_unit in chosen: # a flag that stands for a brigade brings the brigade
+			corps_on = -1
+			chosen = [carry_unit]
+			for f in hud.flag_rects: if f[2] >= 0 and (f[0] as Rect2).has_point(press_px) and carry_unit in f[1]: chosen = f[1].duplicate()
+			refresh_bar()
+		carry = picked()
+	var to = ground_at(px)
+	if to == null or wall < next_ghost or carry.is_empty(): return
+	next_ghost = wall + (0.05 if carry.size() < 12 else 0.12)
+	var mid := General.middle(carry)
+	ghosts = Placing.moved(battle, carry, mid, mid + to - carry_from, carry_turn)
+
+func zoom(k: float, px: Vector2) -> void:
+	var was = ground_at(px)
+	dist = clampf(dist * k, 4.0, 1100.0 if on_paper() else 900.0)
+	place_camera()
+	var now_ = ground_at(px)
+	if was != null and now_ != null and k < 1.0: look += ((was - now_) as Vector2).limit_length(60.0)
+
+func on_panel(p: Vector2) -> bool: # the panels at the edge of the screen are not the field
+	var s := get_viewport().get_visible_rect().size
+	if Gilt.has() and (hud.floor_.grow(8.0).has_point(p) or hud.hand_rect.grow(4.0).has_point(p) or p.y > s.y - 8.0): return true
+	for b in [bar, cbar, gbar, ready_bar, tools, end_bar]: if b != null and b.visible and b.get_global_rect().grow(12.0).has_point(p): return true
+	return absf(p.x - s.x * 0.5) < 230.0 and p.y < 80.0
+
+func select(e: InputEventMouseButton) -> void:
+	var add := e.shift_pressed
+	var r := Rect2(press_px, e.position - press_px).abs()
+	if r.size.length() > 12.0:
+		var got := []
+		for u in battle.units:
+			if u.side != 0 or u.ally or u.state == "gone": continue
+			for q in [Vector2(0, 0), Vector2(-u.hx * 0.6, 0), Vector2(u.hx * 0.6, 0)]:
+				var p: Vector2 = u.body_field(q.x, q.y)
+				var v := Vector3(p.x, Land.h(p.x, p.y) + 1.0, p.y)
+				if not cam.is_position_behind(v) and r.has_point(cam.unproject_position(v)):
+					got.append(u)
+					break
+		if not add: chosen = got
+		else:
+			for u in got: if not u in chosen: chosen.append(u)
+	else:
+		if cheering:
+			var to := unit_at(e.position, 0)
+			if to != null and not to.ally:
+				me_cheer(to)
+				refresh_bar()
+				return
+			cheering = false
+		if me_at(e.position):
+			pick_me(leading() and wall - last_click < 0.35)
+			last_click = wall
+			return
+		for q in hud.lead_rects:
+			if (q[0] as Rect2).has_point(e.position):
+				pick_corps(q[1])
+				take_corps()
+				return
+		for q in hud.corps_rects:
+			if (q[0] as Rect2).has_point(e.position):
+				if q[1] >= 0: pick_corps(q[1], wall - last_click < 0.35)
+				elif q[1] == -2:
+					corps_on = -1
+					chosen = battle.units.filter(func(u): return u.side == 0 and not u.ally and u.corps < 0 and u.state != "gone")
+					refresh_bar()
+				last_click = wall
+				return
+		corps_on = -1
+		for q in hud.brig_rects + hud.flag_rects.filter(func(f): return f[2] >= 0 and f[1][0].side == 0).map(func(f): return [f[0], f[2]]):
+			if (q[0] as Rect2).has_point(e.position):
+				pick_brigade(q[1], add)
+				return
+		var u := unit_at(e.position, 0)
+		if u == null and on_panel(e.position): return # beside a button or a card: he keeps the regiments he has in hand
+		if u != null and u.ally: u = null # he obeys his own general
+		if u == null:
+			if not add:
+				chosen.clear()
+				leader_on = false
+		elif u == last_unit and wall - last_click < 0.35:
+			chosen = battle.units.filter(func(o): return o.side == 0 and not o.ally and o.key == u.key and o.state != "gone")
+			for c in hud.card_rects: # double click on a card also looks at the unit
+				if (c[0] as Rect2).has_point(e.position):
+					chosen = [u]
+					look = u.pos2()
+		elif add:
+			if u in chosen: chosen.erase(u)
+			else: chosen.append(u)
+		else: chosen = [u]
+		last_unit = u
+		last_click = wall
+	refresh_bar()
+
+var last_right := 0.0
+var last_right_px := Vector2.ZERO
+var flash_until := 0.0           # show where they will stand for a moment after an order
+var cursors := Cursors.new()
+
+func show_picked() -> void: # tells the graphics card at once, even while paused
+	for u in battle.units: u.param("picked", 1.0 if u.picked else 0.0)
+
+func point() -> void: # the cursor says what a click would do
+	var k := "point"
+	if menu == null and get_viewport().gui_get_hovered_control() == null and box_from == null:
+		k = pointer_for(get_viewport().get_mouse_position())
+	cursors.use(k)
+
+func chief_at(px: Vector2) -> Suite: # an enemy general under the pointer: his face, or his staff
+	if battle == null: return null
+	var g = ground_at(px)
+	for s in battle.suites:
+		if s.side == 0 or not s.alive() or not s.seen or s.chief.get("deputy", false): continue # v0.092: a colonel who stepped in is nobody to ride after
+		if hud.foe_faces.any(func(q): return q[1] == s and (q[0] as Rect2).has_point(px)) or g != null and g.distance_to(s.at()) < 9.0: return s
+	return null
+
+func pointer_for(px: Vector2) -> String:
+	if cheering: return "pick" if unit_at(px, 0) != null else "point"
+	if drag_from == null and me_at(px): return "pick"
+	if leading(): return "pick" if unit_at(px, 0) != null else "march" if ground_at(px) != null else "point"
+	var live := picked()
+	var u := unit_at(px)
+	if u == null and not live.is_empty(): u = unit_at(px, 1, 45.0 if corps_held() else 12.0)
+	if drag_from != null: return "march"
+	if u != null and u.side == 0: return "point" if u.ally else "pick"
+	if not corps_held() and live.any(func(o): return o.d.k != "art") and chief_at(px) != null: return "melee"
+	if live.is_empty(): return "point"
+	if u == null and Wall.on and live.all(func(o): return o.d.k == "art"):
+		var g_ = ground_at(px)
+		if g_ != null and Wall.deep(g_.x, g_.y) > -8.0 and Wall.on_top(g_.x, g_.y): return "gun"
+	if u == null: return "march" if ground_at(px) != null else "point"
+	if live.any(func(o): return o.is_cav() or o.melee): return "melee"
+	if live.any(func(o): return o.d.k == "inf"):
+		return "shoot" if live.any(func(o): return o.d.k == "inf" and o.gap_to(u) < o.reach()) else "shoot_far"
+	return "gun" if live.any(func(o): return o.gap_to(u) < o.d.far) else "gun_far"
+var force_marks := false
+
+func give(px: Vector2) -> void:
+	if leading():
+		me_go(px)
+		return
+	var live := picked()
+	if live.is_empty(): return
+	if corps_held() and live.any(func(u): return u.led) and not (chief_at(px) != null and not battle.placing() and live.any(func(u): return u.is_cav())): # a click on their general is for the horse of the corps, see below
+		corps_click(px)
+		return
+	var again := wall - last_right < 0.4 and px.distance_to(last_right_px) < 20.0 # a second click: at the double
+	last_right = wall
+	last_right_px = px
+	flash_until = wall + 1.6
+	if battle.placing() and (unit_at(px, 1, 12.0) == null or px.distance_to(drag_px) > 14.0): # nobody marches yet: they stand there at once
+		if live.all(func(u): return u.d.k == "art"): General.detach(battle, live, true) # where he puts them they stay
+		if px.distance_to(drag_px) > 14.0 and not ghosts.is_empty(): Placing.put(battle, ghosts.duplicate())
+		elif drag_from != null: Placing.put(battle, Placing.moved(battle, live, General.middle(live), drag_from))
+		refresh_bar()
+		return
+	if unit_at(px, 1) == null: sounds.say(live[0], "run" if again else "move")
+	for u in live:
+		if Aide.near(battle, {"u": u}): u.led = false
+		if u.d.k == "art" and u.corps >= 0 and u.corps < battle.mine and battle.corps[u.corps].order != "own": # a battery with orders of its own stays where he puts it
+			if not u.posted: hud.log_.append(["%s is detached from %s" % [u.title, battle.corps[u.corps].n], true, wall])
+			General.detach(battle, [u], true)
+	if not Aide.active(battle): for u in live: u.running = u.always_run or again
+	if px.distance_to(drag_px) > 14.0 and not ghosts.is_empty():
+		post_out(ghosts.map(func(g): return [g.u, func():
+			g.u.led = false
+			g.u.running = g.u.always_run or again
+			g.u.told_at = battle.now
+			g.u.go(g.at, g.yaw, g.w, g.u.running), "take this line"]))
+		refresh_bar()
+		return
+	var man := chief_at(px)
+	if man != null and corps_held(): live = live.filter(func(u): return u.is_cav()) # of a whole corps only the horse rides for him
+	if man != null and live.any(func(u): return u.d.k != "art"): # his general: take him
+		sounds.say(live[0], "melee")
+		post_out(live.filter(func(u): return u.d.k != "art").map(func(u): return [u, func():
+			if not is_instance_valid(man) or man.gone: return
+			u.led = false
+			u.told_at = battle.now
+			u.chase(man), "take %s" % man.title]))
+		battle.sound("bugle", live[0].centre(), 0.9)
+		hud.log_.append(["%s after %s" % ["The %s rides" % live[0].title if live.size() == 1 and live[0].is_cav() else "The %s goes" % live[0].title if live.size() == 1 else "%d regiments go" % live.size(), man.title], true, wall])
+		refresh_bar()
+		return
+	var foe := unit_at(px, 1, 12.0)
+	if foe != null:
+		sounds.say(live[0], "melee" if live[0].melee or live[0].is_cav() else "shoot")
+		post_out(live.map(func(u): return [u, func():
+			if not is_instance_valid(foe) or foe.men <= 0 or foe.state == "gone": return
+			u.led = false
+			u.running = u.always_run or again
+			u.told_at = battle.now
+			if u.melee: send_charge(u, foe)
+			else:
+				u.attack(foe, false)
+				if u.is_cav(): battle.sound("bugle", u.centre(), 0.9), "attack %s" % foe.title]))
+		refresh_bar()
+		return
+	if Wall.on and drag_from != null and Wall.deep(drag_from.x, drag_from.y) > -8.0 and Wall.on_top(drag_from.x, drag_from.y) and drag_from.y < Wall.front + 10.0 and live.any(func(u): return u.d.k == "art"): # guns: that piece of the wall
+		var a_: Vector2 = drag_from
+		var g_: Dictionary = battle.gun_near(a_, 7.0)
+		post_out(live.filter(func(u): return u.d.k == "art").map(func(u): return [u, func():
+			u.led = false
+			u.clear_orders()
+			if not g_.is_empty(): u.gun_aim = g_
+			else: u.wall_aim = Wall.gate if absf(a_.x - Wall.gate) < 6.0 else Wall.curtain(a_.x)
+			if u.towed: u.limber(), "batter the wall"]))
+		live = live.filter(func(u): return u.d.k != "art")
+		if live.is_empty():
+			refresh_bar()
+			return
+	# a plain click: march there keeping the present arrangement
+	var mid := Vector2.ZERO
+	for u in live: mid += u.body_pos()
+	mid /= live.size()
+	var way: Vector2 = drag_from - mid
+	var a := 0.0
+	for u in live: a += angle_difference(live[0].rotation.y, u.rotation.y)
+	a = live[0].rotation.y + a / live.size()
+	var to := atan2(way.x, way.y) if way.length() > 45.0 else a
+	if absf(angle_difference(a, to)) > 2.2: to = a # stepping back: keep facing the enemy
+	var turn := angle_difference(a, to)
+	var base: Vector2 = drag_from
+	post_out(live.map(func(u):
+		var off: Vector2 = u.body_pos() - mid
+		return [u, func():
+			u.led = false
+			if Aide.active(battle): u.running = u.always_run or again
+			u.told_at = -99.0
+			u.go(base + off.rotated(-turn), to, 0.0, u.running), "march there"]))
+	refresh_bar()
+
+func draw_out(px: Vector2) -> void: # drag from one end of the line to the other
+	var z = ground_at(px)
+	if corps_held() and battle.corps[corps_on].order == "own" or corps_held() and picked().any(func(u): return u.led): # the whole corps
+		if z == null or wall < next_ghost: return
+		next_ghost = wall + 0.05
+		ghosts = General.line_out(battle, corps_on, drag_from, z).all if drag_from.distance_to(z) > 20.0 else []
+		if battle.placing(): Placing.fit(battle, ghosts)
+		return
+	ghosts.clear()
+	var live := picked()
+	if z == null or live.is_empty(): return
+	var a: Vector2 = drag_from
+	var along: Vector2 = z - a
+	var l := along.length()
+	if l < 4.0: return
+	along /= l
+	var yaw_ := atan2(along.y, -along.x)
+	live.sort_custom(func(p, q): return p.pos2().dot(along) < q.pos2().dot(along))
+	var need := []
+	var sum := 0.0
+	for u in live:
+		var g: float = u.gap(u.form if u.form not in ["square", "march", "attack"] else u.default_form())
+		var two: bool = u.form not in ["line", "loose"]
+		var lo: float = u.natural_width("guns") if u.d.k == "art" else ceilf(u.men / ((6.0 if two else 3.0) if u.is_cav() else 12.0 if two else 6.0)) * g
+		var hi: float = lo if u.d.k == "art" else ceilf(u.men / (4.0 if two and not u.is_cav() else 2.0)) * g
+		need.append([lo, hi])
+		sum += lo + 8.0
+	var hi_sum := 0.0
+	for n in need: hi_sum += n[1] + 8.0
+	var k := clampf((l - sum) / maxf(1.0, hi_sum - sum), 0.0, 1.0)
+	var x := 0.0
+	for i in live.size():
+		var w: float = lerpf(need[i][0], need[i][1], k)
+		var u: Battalion = live[i]
+		var g := u.gap(u.form if u.form not in ["square", "march", "attack"] else u.default_form())
+		var files := maxi(1, roundi(w / g))
+		var rk := ceili(float(u.men) / files) if u.d.k != "art" else 1
+		ghosts.append({"u": u, "at": a + along * (x + w * 0.5), "yaw": yaw_, "w": w, "form": u.form if u.form != "square" else u.default_form(), "hx": w * 0.5, "z0": -rk * u.depth(u.form if u.form not in ["square", "march", "attack"] else u.default_form()), "z1": 0.0})
+		x += w + 8.0
+	if battle.placing(): Placing.fit(battle, ghosts)
+
+# ---------- every frame ----------
+
+func bar_wide() -> float: # the bar with the cards grows with the army
+	return 1560.0 if not battle or battle.units.filter(func(u): return u.side == 0 and not u.ally).size() <= 20 else 2300.0
+
+func _process(dt: float) -> void:
+	if drag_from == null and not ghosts.is_empty() and wall >= ghost_until: ghosts.clear()
+	wall += dt
+	if end_bar and battle != null: # v0.092: the enemy is beaten and marching off
+		end_bar.visible = mode == "play" and menu == null and battle.beaten == 1 and battle.over < 0 and not 0 in battle.ai_sides
+		if end_bar.visible: end_bar.position = Vector2((get_viewport().get_visible_rect().size.x - end_bar.size.x) * 0.5, 112.0)
+	if hint: name_it()
+	if OS.get_environment("COST") and battle and int(wall / 3.0) != int((wall - dt) / 3.0): # what the rules cost, microseconds a picture
+		var n := maxi(1, Engine.get_frames_drawn() - counted)
+		counted = Engine.get_frames_drawn()
+		print("COST %d s: jostle %d duels %d march %d step %d think %d fire %d fly %d ai %d; script %d us, draw calls %d, drawing: card %.1f ms, processor %.1f ms, triangles %d k" % ([battle.now] + battle.cost.map(func(c): return c / n) + [Performance.get_monitor(Performance.TIME_PROCESS) * 1e6, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()) + RenderingServer.get_frame_setup_time_cpu(), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000]))
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+		Battalion.timing = true
+		print("THINK us each: contacts %d, look ahead %d, stand to %d, morale %d, fire %d; %d thinks a picture" % [Battalion.spent[0] / maxi(1, Battalion.spent[5]), Battalion.spent[1] / maxi(1, Battalion.spent[5]), Battalion.spent[2] / maxi(1, Battalion.spent[5]), Battalion.spent[3] / maxi(1, Battalion.spent[5]), Battalion.spent[4] / maxi(1, Battalion.spent[5]), Battalion.spent[5] / n])
+		Battalion.spent.fill(0)
+		print("MORE fog %d, generals %d, relief works plan aid room tale %d, camps staff dust wear judge %d us a picture" % battle.cost2.map(func(c): return c / n))
+		battle.cost2.fill(0)
+		print("EXTRA picked and pointer %d, flags %d, sound %d, shade %d, screen %d us a picture" % extra.map(func(c): return c / n))
+		extra.fill(0)
+		battle.cost.fill(0)
+	if tufts and not mode in ["map", "sea", "seaover"]: tufts.visible = cam.position.y - Land.h(cam.position.x, cam.position.z) < 75.0
+	if shot != "": return
+	if mode == "sea":
+		sail(dt)
+		return
+	if mode == "seaover": return
+	if mode == "map":
+		campaign.run(dt)
+		if staged: glide(dt)
+		if staged: staged.tick(minf(dt, 0.05))
+		sounds.run(dt, null, true)
+		return
+	if mode == "play":
+		if menu == null: fly(dt)
+		if speed > 0.0:
+			# v0.081: the rules go at a fixed rate of their own, whatever the pictures do; between two steps the graphics card moves the men on
+			var s := battle.pace()
+			battle.eye = cam.position
+			owed = minf(owed + dt * speed, maxf(0.06 * speed, s) + s) # a computer that cannot keep up plays slower, it does not fall behind
+			while owed >= s:
+				battle.tick(s)
+				owed -= s
+				if Proving.live: Proving.watch(battle)
+			RenderingServer.global_shader_parameter_set("game_time", battle.now + owed)
+			if Stress.live: Stress.frame(battle)
+			if battle.over >= 0 and not Proving.live or Stress.live and battle.now > Stress.stop or Proving.live and Proving.ended >= 0.0 and battle.now > Proving.ended + 4.0:
+				speed = 0.0
+				show_result()
+		else:
+			battle.look_from(cam.position)
+			if Stress.live: Stress.pause()
+		var q0 := Time.get_ticks_usec()
+		marks.show_all(Input.is_physical_key_pressed(KEY_SPACE) and menu == null or force_marks, self)
+		for u in battle.units: u.picked = u.side == 0 and u in chosen and u.state != "gone"
+		show_picked()
+		point()
+		hover = unit_at(get_viewport().get_mouse_position()) if menu == null and box_from == null and get_viewport().gui_get_hovered_control() == null else null
+		if int(wall * 4.0) != int((wall - dt) * 4.0): refresh_bar()
+		extra[0] += Time.get_ticks_usec() - q0
+	elif battle:
+		if mode == "menu":
+			battle.eye = cam.position
+			battle.now += dt
+			RenderingServer.global_shader_parameter_set("game_time", battle.now)
+			var a := wall * 0.05
+			cam.position = Vector3(sin(a) * 60.0, Land.h(0, 0) + 13.0, 22.0 + cos(a) * 22.0)
+			cam.look_at(Vector3(0, Land.h(0, -30) + 2.0, -34))
+	var q1 := Time.get_ticks_usec()
+	if battle: battle.place_flags()
+	extra[1] += Time.get_ticks_usec() - q1
+	var head: Battalion = null if chosen.is_empty() or not is_instance_valid(chosen[0]) else chosen[0]
+	if head != heading:
+		heading = head
+		if head != null and head.state == "ready":
+			if sounds.speech and corps_held(): sounds.speech.general(battle.nations[0], "pick")
+			else: sounds.say(head, "pick")
+	var q2 := Time.get_ticks_usec()
+	sounds.run(dt, battle, speed == 0.0)
+	extra[2] += Time.get_ticks_usec() - q2
+	q2 = Time.get_ticks_usec()
+	shade_ground(dt)
+	extra[3] += Time.get_ticks_usec() - q2
+	if battle == null or battle.pace_ < Data.PACE.great or Engine.get_frames_drawn() % 2 == 0 or speed == 0.0: hud.queue_redraw() # v0.081: in a great battle the panels are drawn anew every other picture
+
+var shaded = null # the battle whose shade lies on the ground
+
+func shade_ground(dt: float) -> void: # what none of his men can see lies in shade
+	var on := battle != null and battle.fog and Fields.has()
+	if on:
+		Fog.view(battle, dt)
+		on = battle.view_pic != null
+	var now = battle if on else null
+	if now == shaded: return
+	shaded = now
+	var all := [ground.material_override, tufts.material_override]
+	for q in trees.get_children(): if q is GeometryInstance3D: all.append(q.material_override)
+	for m in all: if m is ShaderMaterial:
+		m.set_shader_parameter("veiled", 1.0 if on else 0.0)
+		m.set_shader_parameter("sight", battle.view_pic if on else null)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE: Saves.wait() # a save that is being written gets finished
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT: Options.hush(true)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN: Options.hush(false)
+
+func fly(dt: float) -> void:
+	var m := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_W): m.y += 1
+	if Input.is_physical_key_pressed(KEY_S): m.y -= 1
+	if not Input.is_key_pressed(KEY_CTRL):
+		if Input.is_physical_key_pressed(KEY_A): m.x += 1
+		if Input.is_physical_key_pressed(KEY_D): m.x -= 1
+	if Input.is_physical_key_pressed(KEY_Q): yaw += dt * 1.3
+	if Input.is_physical_key_pressed(KEY_E): yaw -= dt * 1.3
+	var by := Options.push(get_viewport())
+	m -= by
+	if m != Vector2.ZERO:
+		var fast := 2.4 if Input.is_key_pressed(KEY_SHIFT) else 1.0
+		look += (Vector2(sin(yaw), cos(yaw)) * m.y + Vector2(cos(yaw), -sin(yaw)) * m.x).normalized() * dt * maxf(9.0, dist * 0.75) * fast * Options.swift
+	var far_ := battle.edge / Battle.EDGE if battle else 2.4 if sea else 1.0
+	look = look.clamp(Vector2(-900, -760) * far_, Vector2(900, 760) * far_)
+	place_camera()
+
+func place_camera() -> void:
+	if Fields.has() and battle and sky_env and mode == "play": sky_env.fog_density = Fields.store.get("haze", 0.7) * (0.3 if on_paper() else 1.0) # clear air over the plan
+	var at := Vector3(look.x, Land.h(look.x, look.y) + 1.6, look.y)
+	var p := pitch - clampf((dist - 200.0) / 1600.0, 0.0, 0.4)
+	var back := Vector3(-sin(yaw) * cos(p), -sin(p), -cos(yaw) * cos(p)) * dist
+	var c := at + back
+	c.y = maxf(c.y, Land.h(c.x, c.z) + 1.5)
+	cam.position = c
+	cam.look_at(at + Vector3(0, 0.01, 0))
+
+func comma(n: int) -> String:
+	var s := str(n)
+	return s if s.length() < 4 else s.left(-3) + "," + s.right(3)
+
+# ---------- pictures for checking, not used in play ----------
+
+func take_shots() -> void:
+	seed(5)
+	RenderingServer.render_loop_enabled = false
+	var kind := OS.get_environment("KIND")
+	if kind == "menu":
+		show_menu()
+		cam.position = Vector3(20, Land.h(0, 0) + 13, 40)
+		cam.look_at(Vector3(0, Land.h(0, -30) + 2, -34))
+		await snap("menu")
+		mine = "pr"
+		with = int(OS.get_environment("WITH"))
+		ask_campaign()
+		await snap("campaign")
+		show_help()
+		await snap("help")
+	elif kind == "map": # the campaign: WHAT = days to run first
+		menu = null
+		if OS.get_environment("NAT"): # serve another power
+			mine = OS.get_environment("NAT").to_lower()
+			my_name = Realm.CAREER[mine.to_upper()][1]
+		with = int(OS.get_environment("WITH"))
+		start_campaign(true)
+		var r := campaign.realm
+		for q in int(OS.get_environment("WHAT")) * 20:
+			r.tick(0.05)
+			r.ask.clear()
+		campaign.paint_countries()
+		campaign.refresh()
+		var c := campaign
+		var frame_ := func(n: String, at: Vector2, d: float) -> void:
+			c.look = at
+			c.dist = d
+			c.place_camera()
+			c.move_figures(0.0)
+			c.over.queue_redraw()
+			await snap(n)
+		if OS.get_environment("ATLAS"): # only the countries, without the bars
+			c.atlas = true
+			for q in c.ui.get_children(): if q != c.over and q is CanvasItem: q.visible = false
+			r.log_.clear()
+			await frame_.call("all", Vector2(2300, 1500), 3900.0)
+			await frame_.call("middle", Vector2(1900, 1500), 1600.0)
+			get_tree().quit()
+			return
+		await frame_.call("1me", r.me.p, 90.0)
+		await frame_.call("2near", r.me.p, 230.0)
+		await frame_.call("3alps", r.town_pos(r.town_id("Innsbruck")), 330.0)
+		await frame_.call("4far", Vector2(1630, 1750), 1150.0)
+		await frame_.call("4all", Vector2(2380, 1650), 2500.0)
+		await frame_.call("4regions", r.town_pos(r.town_id("Prague")), 620.0)
+		await frame_.call("4uk", r.town_pos(r.town_id("London")), 330.0)
+		await frame_.call("4moscow", r.town_pos(r.town_id("Moscow")), 230.0)
+		await frame_.call("4stambul", r.town_pos(r.town_id("Constantinople")), 230.0)
+		var pt := r.nearest_town(r.me.p, func(q): return r.harbour.has(q) and r.small[q] == 0 and not r.foe_me(r.towns[q].o))
+		var was: Vector2 = r.me.p
+		r.me.p = r.gate(pt)
+		c.tab = "ship"
+		c.open_town(pt)
+		for q in 4: await get_tree().process_frame
+		await snap("4harbour")
+		c.close()
+		r.embark(pt, r.ships(pt)[6][0], 0)
+		for q in 30: r.tick(0.04)
+		r.ask.clear()
+		await frame_.call("4ship", r.me.p, 45.0)
+		r.me.erase("sail")
+		r.me.path = PackedVector2Array()
+		r.me.p = was
+		await frame_.call("5vienna", r.town_pos(r.town_id("Vienna")), 60.0)
+		var i := r.nearest_town(r.me.p)
+		for k in (["fr_line", "fr_gren", "fr_light", "fr_hus", "fr_gun"] if r.me.o == "FR" else ["at_line", "at_gren", "at_light", "at_hus", "at_gun"]):
+			var u := r.regiment(k, r.map.towns[i].n)
+			u.xp = randf() * 90.0
+			u.men = int(u.men * randf_range(0.4, 1.0))
+			r.me.units.append(u)
+			r.join(u)
+		r.me.gold = 5200.0
+		r.me.units[0].hurt = 9
+		r.new_brigade()
+		r.appoint(1, r.officer(r.me.o, 2))
+		r.me.staff.append(r.officer(r.me.o, 1))
+		for t in ["about", "raise", "refill", "trade", "inn", "wait"]:
+			c.tab = t
+			c.open_town(i)
+			for q in 3:
+				await get_tree().process_frame
+				c.fit()
+			await snap("6" + t)
+		c.open_meet(r.parties.filter(func(p): return p.kind == "band")[0])
+		await get_tree().process_frame
+		c.fit()
+		await snap("7meet")
+		c.close()
+		for t in ["army", "staff", "who", "wagons", "empire", "gazette"]:
+			c.close()
+			c.toggle(t)
+			for q in 4: await get_tree().process_frame
+			await snap("8" + t)
+		c.close()
+		for n in ["Hallstatt", "Beaune", "Lyon"]:
+			c.tab = "about" if n != "Beaune" else "trade"
+			c.open_town(r.town_id(n))
+			for q in 4: await get_tree().process_frame
+			await snap("9" + n)
+		c.close()
+		var wag: Array = r.parties.filter(func(p): return p.kind == "trader" and p.n.begins_with("Wagons") and p.path.size() > 1)
+		var big: Array = r.parties.filter(func(p): return p.kind == "trader" and not p.n.begins_with("Wagons") and p.path.size() > 1)
+		c.open_meet(big[0])
+		for q in 4: await get_tree().process_frame
+		await snap("9merchant")
+		c.close()
+		r.me.p = wag[0].p + Vector2(7, 2)
+		await frame_.call("9wagon", wag[0].p, 45.0)
+		r.me.p = big[0].p + Vector2(7, 2)
+		await frame_.call("9wagons", big[0].p, 45.0)
+		c.tab = "about"
+		c.open_town(r.town_id("Vienna"))
+		for q in 4: await get_tree().process_frame
+		await snap("9vienna")
+	elif kind == "mock": await load(OS.get_environment("MOCK")).new().go(self) # pictures by a script outside the game
+	elif kind == "band": # the middle of a regiment: flag, drums, fife. WHAT = regiments
+		size = 0
+		begin()
+		speed = 0.0
+		ui.visible = false
+		set_process(false)
+		for k in OS.get_environment("WHAT").split(","):
+			var n_: String = "at" if k.begins_with("at") else "fr"
+			for u in battle.units: u.queue_free()
+			battle.units.clear()
+			var u: Battalion = battle.put(0, k, Vector2(0, 0))
+			for q in 60: battle.tick(0.05)
+			for w in [["front", 0.0, 7.0, 0.35], ["back", PI, 9.0, 0.3], ["far", 0.5, 34.0, 0.3]]:
+				if w[0] == "far": u.go(Vector2(0, 60), 0.0)
+				for q in 50 if w[0] == "far" else 6: battle.tick(0.05)
+				var c: Vector2 = u.body_field(0, 0) if w[0] == "far" else Vector2(0, 0 if w[0] == "front" else -5.5)
+				var e := Vector3(c.x + sin(w[1]) * w[2] + 0.6, Land.h(c.x, c.y) + 1.4 + w[2] * 0.12, c.y + cos(w[1]) * w[2])
+				battle.eye = e
+				u.show_men(e)
+				cam.look_at_from_position(e, Vector3(c.x, Land.h(c.x, c.y) + (1.5 if w[2] < 20 else 1.0), c.y))
+				for q in 3: await get_tree().process_frame
+				cam.look_at_from_position(e, Vector3(c.x, Land.h(c.x, c.y) + (1.5 if w[2] < 20 else 1.0), c.y))
+				await snap(k + "_" + w[0])
+	elif kind == "duel": # every film of two men, each pair side by side, one picture every 0.7 s
+		size = 0
+		begin()
+		speed = 0.0
+		ui.visible = false
+		set_process(false)
+		for u in battle.units: u.queue_free()
+		battle.units.clear()
+		var a_: Battalion = battle.put(0, "fr_line", Vector2(0, 0))
+		var b_: Battalion = battle.put(1, "at_line", Vector2(0, 40))
+		battle.tick(0.05)
+		for u in [a_, b_]:
+			for i in u.n0: u.buf[i * 16 + 5] = 0.0
+		var t0: float = battle.now
+		var what_ := OS.get_environment("WHAT")
+		var films: Array = {"draws": Battle.DRAWS, "gunner": Battle.ON_GUNNER, "bygunner": Battle.BY_GUNNER, "sword": Battle.SWORD, "finish": Battle.FINISH_DOWN + Battle.FINISH_UP}.get(what_, Battle.KILLS)
+		var g1: Battalion = battle.put(0, "fr_gun", Vector2(60, 0))
+		var g2: Battalion = battle.put(1, "at_gun", Vector2(-60, 0))
+		battle.tick(0.05)
+		for u in [a_, b_, g1, g2]:
+			if u.gun_mm:
+				for o in [u.gun_mm, u.team_mm] + u.pull_mm: o.visible_instance_count = 0
+			for i in u.n0: u.buf[i * 16 + 5] = 0.0
+		if what_ == "bygunner": a_ = g1
+		if what_ in ["gunner", "sword"]: b_ = g2
+		for k in films.size():
+			var x := (k - films.size() * 0.5 + 0.5) * 2.6
+			var q_: int = films[k]
+			var far_: float = Ntw.film_far[q_]
+			a_.put(k * 16, x, 0.0, 0.0, a_.seeds[k], 0.0, 0.0, q_, t0)
+			if q_ < 24 or q_ in [32, 33, 34, 35] or q_ > 63 and q_ < 79: battle.lay_ntw(Vector2(x, far_), PI, Vector2.ZERO, q_ - 9 if q_ < 30 else q_ - 16 if q_ < 64 else q_ - 30, b_, b_.seeds[k])
+			else: b_.put(k * 16, x, far_, PI, b_.seeds[k], 0.0, 0.0, battle.partner(q_), t0)
+			for u in [a_, b_]: u.buf[k * 16 + 12] = fposmod(u.buf[k * 16 + 12], 128.0) + 128.0 * 15.0 # he has long begun
+		for q in 8:
+			battle.now = t0 + 0.05 + q * 0.7
+			for u in battle.units:
+				u.flag.visible = false
+				for o in u.band: for w in o.mi: w.visible = false
+				u.band.clear()
+				u.show_men(Vector3(-13, 2, 1))
+				u.shown.clear()
+				u.param("game_time", battle.now)
+			for hh in battle.heaps.values(): for c_ in battle.get_children(): if c_ is MultiMeshInstance3D and c_.multimesh == hh[0]: c_.material_override.set_shader_parameter("game_time", battle.now)
+			RenderingServer.global_shader_parameter_set("game_time", battle.now)
+			cam.look_at_from_position(Vector3(6.5, Land.h(0, 0) + 2.6, -5.0) if films.size() < 8 else Vector3(4, Land.h(0, 0) + 7.0, -14), Vector3(0, Land.h(0, 0) + 0.3, 1.2))
+			cam.fov = 48 if films.size() > 7 else 40
+			for w in 3: await get_tree().process_frame
+			await snap("d%d" % q)
+	elif kind == "sound": # a march, a firefight and a bayonet charge before the camera; record it with --write-movie
+		size = 0
+		begin()
+		for u in battle.units: u.queue_free()
+		battle.units.clear()
+		var a_: Battalion = battle.put(0, "fr_line", Vector2(0, -60))
+		var b_: Battalion = battle.put(1, "at_line", Vector2(0, 75))
+		var g_: Battalion = battle.put(0, "fr_gun", Vector2(-120, -60))
+		b_.rotation.y = PI
+		battle.started = true
+		speed = 1.0
+		shot = ""
+		RenderingServer.render_loop_enabled = true
+		look = Vector2(-20, -10)
+		dist = 40.0
+		chosen = [a_]
+		if OS.get_environment("WHAT") == "melee": # only the bayonets
+			b_.position.z = -25.0
+			b_.dummy = false
+			battle.tick(0.02)
+			for i in b_.n0: b_.pz[i] -= 100.0
+			look = Vector2(0, -42)
+			dist = float(OS.get_environment("DIST")) if OS.get_environment("DIST") else 22.0
+			a_.set_melee(true)
+			send_charge(a_, b_)
+			await get_tree().create_timer(15.0).timeout
+			print("single voices ", sounds.voices_heard, ", men ", a_.men, " ", b_.men, " camera ", cam.global_position)
+			await snap("end")
+			get_tree().quit()
+			return
+		a_.go(Vector2(0, -10), 0.0)
+		await get_tree().create_timer(12.0).timeout
+		sounds.say(a_, "shoot")
+		a_.attack(b_, false)
+		await get_tree().create_timer(18.0).timeout
+		a_.set_melee(true)
+		sounds.say(a_, "bayonet")
+		send_charge(a_, b_)
+		await get_tree().create_timer(14.0).timeout
+		print("single voices ", sounds.voices_heard, ", sounds waiting ", sounds.waiting.size(), ", said ", sounds.speech.said, ", men ", a_.men, " ", b_.men, " guns ", g_.men)
+	elif kind == "screen": # the battle screen, with foot, horse and guns picked, and the ways cavalry can stand
+		size = 1
+		begin()
+		speed = 0.0
+		for w in ["inf", "cav", "art", "all"]:
+			chosen = battle.units.filter(func(u): return u.side == 0 and (w == "all" or u.d.k == w))
+			if w != "all": chosen = [chosen[0]]
+			look = chosen[0].mid
+			dist = 90.0
+			place_camera()
+			refresh_bar()
+			if w == "cav": hover = battle.units.filter(func(u): return u.side == 1)[0]
+			for q in 4: await get_tree().process_frame
+			await snap("1" + w)
+		hover = null
+		var h: Battalion = battle.units.filter(func(u): return u.side == 0 and u.is_cav())[0]
+		for f in ["wedge", "diamond", "march", "line", "block"]:
+			h.reform(f)
+			for q in 900: battle.tick(0.05)
+			look = h.mid
+			dist = 60.0
+			pitch = -0.75
+			chosen = [h]
+			place_camera()
+			refresh_bar()
+			await snap("2" + f)
+	elif kind == "meet": # a battle of the campaign. WHAT = days of war first
+		start_campaign(true)
+		var r := campaign.realm
+		for k in ["fr_line", "fr_line", "fr_gren", "fr_light", "fr_hus", "fr_gun"]: r.me.units.append(r.regiment(k, "Dijon"))
+		r.new_brigade()
+		r.new_brigade()
+		for i in 7: r.me.units[i].b = [0, 0, 0, 1, 1, 2, 2][i]
+		r.me.brig[2].post = "right"
+		r.appoint(1, r.officer("FR", 2))
+		r.me.units[0].xp = 60.0
+		r.led()
+		campaign_battle(r.me.units, [{"k": "xx_band", "men": 80, "xp": 5.0, "n": "Band", "kills": 0, "fights": 0}, {"k": "xx_des", "men": 110, "xp": 5.0, "n": "Deserters", "kills": 0, "fights": 0}], ["fr", "xx"], r.me.brig)
+		look = Vector2(0, -190)
+		dist = 190.0
+		pick_brigade(1)
+		place_camera()
+		refresh_bar()
+		await snap("1")
+		look = battle.units.filter(func(u): return u.side == 1)[1].mid
+		dist = 34.0
+		yaw = PI
+		place_camera()
+		await snap("2")
+		battle.over = 0
+		show_result()
+		await snap("3")
+		campaign.foe = campaign.realm.parties.filter(func(p): return p.kind == "band")[0]
+		back_to_map()
+		for q in 3:
+			await get_tree().process_frame
+			campaign.fit()
+		campaign.move_figures(0.0)
+		await snap("4")
+	elif kind == "tide": # thirty regiments against forty, as a battle of the campaign opens. WHAT = seconds of fighting
+		stake = Realm.tide()
+		begin()
+		battle.ai_sides = [0, 1]
+		battle.started = true
+		for q in int(OS.get_environment("WHAT").to_float() * 20.0): battle.tick(0.05)
+		for v in [["1ours", Vector2(0, -230), 260.0, 0.42], ["2all", Vector2(0, 0), 760.0, 0.75], ["3near", Vector2(60, 40), 70.0, 0.16], ["4wide", Vector2(0, 30), 330.0, 0.3]]:
+			look = v[1]
+			dist = v[2]
+			pitch = -v[3]
+			place_camera()
+			for u in battle.units: u.show_men(cam.position)
+			hud.queue_redraw()
+			await snap(v[0])
+	elif kind == "look": # one of everything, close up
+		battle = Battle.new()
+		add_child(battle)
+		var ks := ["fr_line", "fr_gren", "fr_light", "at_line", "at_gren", "at_light", "fr_hus", "fr_drag", "fr_heavy", "at_hus", "at_lan", "at_heavy", "fr_gun", "at_gun"]
+		if OS.get_environment("WHAT"): ks = Array(OS.get_environment("WHAT").split(",")) # only these
+		for i in ks.size(): battle.put(0, ks[i], Vector2((i - 7) * 230, 0))
+		battle.tick(0.01)
+		battle.tick(3.0)
+		battle.place_flags()
+		for i in ks.size():
+			var u := battle.units[i]
+			var near_ := OS.get_environment("NEAR").to_float() if OS.get_environment("NEAR") else 1.0
+			var p := u.to_field(-1.6 * near_, (4.2 if u.d.k == "inf" else 6.5) * near_)
+			var aim := u.to_field(0.0, 0.0)
+			cam.position = Vector3(p.x, Land.h(p.x, p.y) + (1.75 if u.d.k == "inf" else 2.2), p.y)
+			cam.look_at(Vector3(aim.x, Land.h(aim.x, aim.y) + (1.10 if u.d.k == "inf" else 1.35), aim.y))
+			u.show_men(cam.position)
+			await snap(ks[i])
+	elif kind == "show": # every regiment of the nations in WHAT, for a showcase. The names go into a list beside the pictures
+		hud.visible = false
+		var f := FileAccess.open(shot + "names_%s.txt" % OS.get_environment("WHAT").replace(",", ""), FileAccess.WRITE)
+		for nat in OS.get_environment("WHAT").split(","):
+			if battle: battle.queue_free()
+			battle = Battle.new()
+			battle.ai_sides = []
+			add_child(battle)
+			var ks: Array = Data.T.keys().filter(func(k): return k.begins_with(nat + "_"))
+			for i in ks.size(): battle.put(0, ks[i], Vector2((i - ks.size() * 0.5) * 230, 0))
+			battle.tick(0.01)
+			battle.tick(3.0)
+			battle.place_flags()
+			for i in ks.size():
+				var u := battle.units[i]
+				var c: String = u.d.k
+				var p := u.to_field(-1.9, 3.6) if c == "inf" else u.to_field(-3.0, 5.4)
+				var aim := u.to_field(0.0, 0.0)
+				var h := Land.h(aim.x, aim.y)
+				cam.position = Vector3(p.x, h + (1.6 if c == "inf" else 2.1), p.y)
+				cam.look_at(Vector3(aim.x, h + (1.0 if c == "inf" else 1.25), aim.y))
+				u.show_men(cam.position)
+				f.store_line("%s|%02d|%s|%s|%d" % [nat, i, ks[i], u.d.n, u.d.men])
+				await snap("%s_%02d" % [nat, i])
+		f.close()
+	elif kind == "falls": # every way to go down, side by side. Rows: two of each. WHAT = horse for riders
+		battle = Battle.new()
+		battle.ai_sides = []
+		add_child(battle)
+		hud.visible = false
+		var u := battle.put(0, "fr_line", Vector2(0, -400))
+		var o := battle.put(0, "fr_hus", Vector2(300, -400))
+		battle.tick(0.01)
+		for row in 2:
+			for k in 6:
+				var p := Vector2(k * 2.4 - 6.0, row * -3.4)
+				if OS.get_environment("WHAT") == "horse": battle.fall(Vector2(k * 5.0 - 12.0, row * -7.0), 0.9, o, randf(), Vector2(0, -0.5), Vector2(6, 5) * row)
+				else:
+					var go: Vector2 = [Vector2(0.1, -0.3), Vector2(0, -1.0), Vector2(0, 1.2), Vector2(0.4, -0.3), Vector2(0.6, -3.4 + row * 1.6), Vector2(0, 0.2)][k]
+					battle.lay(battle.men_mm, p + go, 0.0 if k != 3 else 2.4, 0.0, go if k != 3 else Vector2(go.x, go.y), k + randf() * 0.999, u)
+		if OS.get_environment("WHAT") == "hurt": # men who are hit and stay up, and men bowled over
+			battle.men_mm.visible_instance_count = 0
+			var g := battle.put(0, "at_line", Vector2(0, 2))
+			g.arrange("loose", 30.0, 0.0, true)
+			battle.tick(0.01)
+			battle.now = 0.0
+			for i in g.n0:
+				if i % 3 == 0: g.stagger(i, Vector2(0, -1))
+				elif i % 3 == 1: g.bowl_over(i, Vector2(0.3, -0.8))
+		var y := Land.h(0, 0)
+		cam.position = Vector3(3.5, y + 2.6, 8.5)
+		cam.look_at(Vector3(0, y + 0.6, -1.6))
+		for k in 8:
+			battle.now = [0.02, 0.22, 0.45, 0.7, 0.95, 1.3, 1.9, 4.0][k]
+			battle.tick(0.001)
+			for q in battle.units: q.show_men(cam.position)
+			await snap("f%d" % k)
+	elif kind == "pose": # every step of the drill side by side. WHAT = regiment types
+		battle = Battle.new()
+		battle.ai_sides = []
+		add_child(battle)
+		hud.visible = false
+		for key in OS.get_environment("WHAT").split(","):
+			var u := battle.put(0, key, Vector2(battle.units.size() * 300, 0))
+			battle.tick(0.01)
+			while battle.now < 40.0: battle.tick(0.5)
+			var cav: bool = u.is_cav()
+			var l := (10.0 if cav else u.reload_time()) # [action, seconds into it, speed, stride]
+			var poses: Array = [[0, 0, 0, 0], [0, 0, 1.4, 0.6], [0, 0, 1.4, 2.2], [0, 0, 3.0, 0.5], [0, 0, 3.0, 2.0], [1, 0.5, 0, 0], [1, 1.5, 0, 0], [2, 0.10 * l, 0, 0], [2, 0.165 * l, 0, 0], [2, 0.23 * l, 0, 0],
+				[2, 0.42 * l, 0, 0], [2, 0.45 * l, 0, 0], [5, 1, 3.5, 1.0], [6, 1, 0, 0], [3, 0.2, 0, 0], [3, 0.2, 0, 0, 0.9], [7, 0.4, 0, 0, 0.2], [7, 0.4, 0, 0, 0.8], [9, 1.5, 0, 0], [10, 0.43 * l, 0, 0]]
+			if OS.get_environment("MORE"): # the stances and answers of v0.028
+				poses = [[0, 0, 0, 0, 0.1], [0, 0, 0, 0, 0.22], [0, 0, 0, 0, 0.51], [0, 0, 0, 0, 0.63], [0, 0, 0, 0, 0.35], [1, 0.2, 0, 0], [1, 0.8, 0, 0], [1, 1.7, 0, 0], [2, 0.1, 0, 0], [2, 1.2, 0, 0], [6, 1, 1.0, 1.0], [6, 1, 0, 0, 0.7], [30, 0.5, 0, 0, 0.1], [30, 0.5, 0, 0, 0.5], [30, 0.5, 0, 0, 0.8], [7, 0.6, 1, 0], [7, 0.6, 2, 0], [7, 0.6, 3, 0], [4, 0.6, 0, 0, 0.3], [4, 2.4, 0, 0, 0.8]]
+				u.param("alert", 0.0 if OS.get_environment("MORE") == "ease" else 0.5)
+			if cav: poses = [[0, 0, 0, 0], [0, 0, 1.6, 1.0], [0, 0, 4.0, 1.0], [0, 0, 9.0, 0.5], [0, 0, 9.0, 2.5], [5, 1, 12.0, 4.0, 0.3], [5, 1, 12.0, 5.2, 0.9], [6, 1, 0, 0], [3, 0.09, 0, 0, 0.6], [3, 0.24, 0, 0, 0.6]]
+			for i in u.n0: u.put(i * 16, 0, -900, 0, 0, 0, 0, 0, 0)
+			var gap_ := 3.4 if cav else 1.35
+			var per := 5
+			for i in poses.size():
+				var q: Array = poses[i]
+				u.put(i * 16, u.position.x + (per * 0.5 - 0.5 - i % per) * gap_, -4.5 * (i / per), 0.55, q[4] if q.size() > 4 else 0.31, q[3], q[2], q[0], battle.now - q[1])
+				u.ct[i] = battle.now - 5.0
+				u.put(i * 16, u.position.x + (per * 0.5 - 0.5 - i % per) * gap_, -4.5 * (i / per), 0.55, q[4] if q.size() > 4 else 0.31, q[3], q[2], q[0], battle.now - q[1])
+			for row in poses.size() / per:
+				var x := u.position.x
+				cam.fov = 26.0 if cav else 14.5
+				cam.position = Vector3(x, Land.h(x, 0) + 1.9, -4.5 * row + (31.0 if cav else 24.5) * 0.9)
+				cam.look_at(Vector3(x, Land.h(x, 0) + (1.35 if cav else 1.1), -4.5 * row))
+				if row > 0: for i in range((row - 1) * per, row * per): u.put(i * 16, 0, -900, 0, 0, 0, 0, 0, 0)
+				u.show_men(Vector3(x, Land.h(x, 0) + 2.0, 0))
+				await snap("%s%d" % [key, row])
+	elif kind == "chief": # the officer of a regiment and what he does, or a trumpeter. WHAT = the regiment
+		battle = Battle.new()
+		battle.ai_sides = []
+		battle.started = true
+		add_child(battle)
+		hud.visible = false
+		var u := battle.put(0, OS.get_environment("WHAT"), Vector2(0, 0))
+		battle.tick(0.05)
+		u.show_men(Vector3.ZERO)
+		var q: Dictionary = u.band.filter(func(o): return o.what == ("t" if u.is_cav() else "o"))[0]
+		for k in 8:
+			q.does = 97 + k % 7
+			q.at = battle.now
+			q.next = battle.now + 90.0
+			if u.is_cav() and k == 3: u.go(Vector2(0, 300), 0.0, 0.0, true)
+			for z in 2:
+				for w in 24 if z == 0 else 40: battle.tick(1.0 / 30.0)
+				var p := Vector2(u.px[q.man], u.pz[q.man])
+				var far_ := 6.5 if u.is_cav() else 3.4
+				battle.eye = Vector3(p.x + far_ * 0.5, Land.h(p.x, p.y) + 2.0, p.y + far_)
+				u.show_men(battle.eye)
+				cam.fov = 45
+				cam.look_at_from_position(battle.eye, Vector3(p.x, Land.h(p.x, p.y) + (1.5 if u.is_cav() else 1.0), p.y))
+				await snap("o%d%d" % [k, z])
+	elif kind == "carbine": # horsemen halted before the enemy shoot from the saddle
+		battle = Battle.new()
+		battle.ai_sides = []
+		battle.started = true
+		add_child(battle)
+		battle.throat.connect(sounds.throat)
+		hud.visible = false
+		var u := battle.put(0, OS.get_environment("WHAT"), Vector2(0, 0))
+		var e := battle.put(1, "at_line", Vector2(0, 38))
+		e.dummy = true
+		battle.tick(0.05)
+		for q in 12:
+			for w in 26: battle.tick(1.0 / 30.0)
+			var c := Vector2(6, 0) # the rider who fired last
+			var last_ := -9.0
+			for i in u.cb.size(): if u.cb[i] > last_ and u.mf[i] >= 0 and battle.now - u.cb[i] > 0.4 and u.px[i] > -40.0:
+				last_ = u.cb[i]
+				c = Vector2(u.px[i], u.pz[i])
+			battle.eye = Vector3(c.x - 3.0, Land.h(c.x, c.y) + 2.7, c.y + 3.6)
+			u.show_men(battle.eye)
+			e.show_men(battle.eye)
+			cam.fov = 45
+			cam.look_at_from_position(battle.eye, Vector3(c.x, Land.h(c.x, c.y) + 1.9, c.y))
+			await snap("c%02d" % q)
+		print("carbines: ", u.men, " riders, enemy lost ", e.n0 - e.men, ", cartridges ", u.cartridges)
+	elif kind == "brawl": # the middle of a bayonet fight. WHAT = who,whom  FROM = seconds after the order
+		battle = Battle.new()
+		battle.ai_sides = []
+		battle.started = true
+		add_child(battle)
+		battle.throat.connect(sounds.throat)
+		hud.visible = false
+		var ks := OS.get_environment("WHAT").split(",")
+		var u := battle.put(0, ks[0], Vector2(0, 0))
+		var e := battle.put(1, ks[1], Vector2(0, 30))
+		battle.tick(0.05)
+		e.hold_fire = true
+		u.set_melee(true)
+		u.attack(e, true)
+		for w in int(float(OS.get_environment("FROM")) * 30.0): battle.tick(1.0 / 30.0)
+		var mid := Vector2.ZERO
+		var n := 0.01
+		for i in u.n0: if u.mf[i] >= 0 and (u.ac[i] == 3 or u.ac[i] >= 16):
+			mid += Vector2(u.px[i], u.pz[i])
+			n += 1.0
+		mid = mid / n if n > 1.0 else e.centre()
+		var acts := {}
+		for q in 12:
+			battle.eye = Vector3(mid.x + 7.0, Land.h(mid.x, mid.y) + 3.4, mid.y - 6.0)
+			u.show_men(battle.eye)
+			e.show_men(battle.eye)
+			cam.fov = 50
+			cam.look_at_from_position(battle.eye, Vector3(mid.x, Land.h(mid.x, mid.y) + 0.8, mid.y))
+			await snap("b%02d" % q)
+			for w in 12:
+				battle.tick(1.0 / 30.0)
+				for o in [u, e]: for i in o.n0: if o.mf[i] >= 0 and o.ac[i] >= 16 and battle.now - o.at[i] < 0.034: acts[o.ac[i]] = acts.get(o.ac[i], 0) + 1
+		print("brawl ", ks, " men ", u.men, " ", e.men, ", films begun ", acts)
+	elif kind == "crew": # one gun and its crew through a whole round. WHAT = fire, push, tow or barrage; NAT = fr or at; EACH = seconds between pictures
+		battle = Battle.new()
+		battle.ai_sides = []
+		battle.started = true
+		add_child(battle)
+		hud.visible = false
+		var nat_ := OS.get_environment("NAT") if OS.get_environment("NAT") else "fr"
+		var do_ := OS.get_environment("WHAT")
+		var u := battle.put(0, OS.get_environment("GUN") if OS.get_environment("GUN") else nat_ + "_gun", Vector2(0, 0))
+		var e := battle.put(1, "at_line" if nat_ == "fr" else "fr_line", Vector2(0, 230))
+		e.dummy = true
+		e.hold_fire = true
+		if do_ == "push": u.go(Vector2(0, 20), 0.0)
+		elif do_ == "back": u.go(Vector2(0, -20), 0.0)
+		elif do_ == "tow": u.go(Vector2(0, 190), 0.0)
+		var t0 := float(OS.get_environment("FROM")) if OS.get_environment("FROM") else 0.0
+		for k in u.d.guns: u.gun_load[k] = 0.99
+		while battle.now < t0: battle.tick(1.0 / 30.0)
+		var each := float(OS.get_environment("EACH")) if OS.get_environment("EACH") else 2.5
+		var ex := OS.get_environment("EYE").split_floats(",") if OS.get_environment("EYE") else PackedFloat64Array([4.2, 2.0, 5.2])
+		for k in 16:
+			battle.place_flags()
+			for o in battle.units: o.show_men(battle.eye)
+			var p := Vector2(u.gx[u.d.guns / 2], u.gz[u.d.guns / 2])
+			battle.eye = Vector3(p.x + ex[0], Land.h(p.x, p.y) + ex[1], p.y + ex[2])
+			cam.fov = 45
+			cam.look_at_from_position(battle.eye, Vector3(p.x, Land.h(p.x, p.y) + 0.8, p.y - 0.4))
+			await snap("c%02d" % k)
+			var until := battle.now + each
+			while battle.now < until - 0.001: battle.tick(minf(1.0 / 60.0, until - battle.now))
+	elif kind == "walk": # strips of movement, one picture every few hundredths of a second
+		battle = Battle.new()
+		battle.ai_sides = []
+		battle.started = true
+		add_child(battle)
+		hud.visible = false
+		var what := OS.get_environment("WHAT").split(",")
+		var u := battle.put(0, what[0], Vector2(0, 0))
+		var e: Battalion = null
+		if what[1] == "charge":
+			e = battle.put(1, "at_line" if what[0].begins_with("fr") else "fr_line", Vector2(0, 150))
+			e.initiative = what.size() > 6
+			if what.size() > 6: e.arrange("square", 0, PI, true)
+			u.attack(e, true)
+		elif what[1] in ["fire", "fireline"]:
+			e = battle.put(1, "at_line", Vector2(0, 75))
+			if what[1] == "fireline":
+				u.arrange("line", u.natural_width("line"), 0.0, true)
+				u.ripple = true
+		elif what[1] == "turn": u.go(Vector2(200, 20), 0.5)
+		elif what[1] in ["line", "march", "attack", "square", "loose"]: u.reform(what[1])
+		elif what[1] == "struck": # on the wrong end of a volley, or of round shot
+			u.hold_fire = true
+			u.initiative = false
+			if what.size() > 6: battle.put(1, "fr_gun", Vector2(0, 150))
+			else:
+				e = battle.put(1, "fr_gren", Vector2(0, 62))
+				e.rotation.y = PI
+		elif what[1] == "messy": # orders changed again and again, half way through each turn
+			u.go(Vector2(120, 40), 1.2)
+			battle.later(3.0, func(): u.go(Vector2(-90, 60), -1.0))
+			battle.later(6.0, func(): u.go(Vector2(30, -90), PI))
+			battle.later(9.0, func(): u.go(Vector2(0, 90), 0.0))
+		elif what[1] == "wheel": u.go(Vector2(10, 12), 1.5)
+		elif what[1] == "push": u.go(Vector2(0, 25), 0.0)
+		elif what[1] == "halt": u.go(Vector2(0, 30), 0.0, 0.0, true) # a short run and a stop
+		elif what[1] == "back": u.go(Vector2(0, -300), PI)
+		else: u.go(Vector2(0, 300), 0.0, 0.0, what[1] == "run")
+		var t0 := float(what[2])
+		var gap_ := float(what[3])
+		var dist_ := float(what[4])
+		while battle.now < t0: battle.tick(1.0 / 30.0)
+		for k in 8:
+			battle.place_flags()
+			marks.next_look = 0.0
+			u.picked = OS.get_environment("MARKS") != ""
+			chosen = [u] if u.picked else []
+			show_picked()
+			for o in battle.units: o.show_men(battle.eye)
+			marks.show_all(OS.get_environment("MARKS") != "", self)
+			var c := u.centre() if e == null or what[1].begins_with("fire") or what[1] == "struck" else e.pos2()
+			var side_ := Vector2(1, 0.0) if what[5] == "side" else Vector2(0.75, 1.0).normalized() if what[5] == "front" else Vector2(-0.6, -0.8)
+			if what[5] == "side": c += Vector2(u.hx, 0) if absf(cos(u.rotation.y)) > 0.7 else Vector2(0, -u.hx)
+			var p := c + side_ * dist_
+			battle.eye = Vector3(p.x, 3, p.y)
+			cam.position = Vector3(p.x, Land.h(p.x, p.y) + 1.2 + dist_ * (0.12 if dist_ < 20 else 0.3), p.y)
+			cam.look_at(Vector3(c.x, Land.h(c.x, c.y) + 1.1, c.y))
+			await snap("w%d" % k)
+			var until := battle.now + gap_
+			while battle.now < until - 0.001: battle.tick(minf(1.0 / 60.0, until - battle.now))
+	else:
+		if OS.get_environment("PAIR"): # PAIR=gbtr
+			mine = OS.get_environment("PAIR").left(2)
+			foe = OS.get_environment("PAIR").right(2)
+		begin()
+		battle.ai_sides = [0, 1]
+		battle.started = true
+		speed = 1.0
+		var times := [2, 70, 130, 190, 260]
+		for k in times.size():
+			while battle.now < times[k]: battle.tick(0.04)
+			battle.place_flags()
+			var u: Battalion = null
+			for o in battle.units: # look at whatever is most interesting
+				if o.state == "ready" and (not o.fighting.is_empty() and k > 1 or o.busy_firing() and k == 1): u = o
+			if u == null: u = battle.units[2]
+			chosen = [battle.units[2]]
+			look = u.centre()
+			yaw = 0.35
+			dist = [150.0, 45.0, 38.0, 60.0, 240.0][k]
+			pitch = -0.32
+			place_camera()
+			refresh_bar()
+			await snap("b%d" % k)
+	get_tree().quit()
+
+func snap(n: String) -> void:
+	hud.queue_redraw()
+	RenderingServer.render_loop_enabled = true
+	for i in 4: await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s%s.png" % [shot, n])
+	RenderingServer.render_loop_enabled = false

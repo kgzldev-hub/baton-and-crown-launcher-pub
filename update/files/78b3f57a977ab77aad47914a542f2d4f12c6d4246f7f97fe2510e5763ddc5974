@@ -1,0 +1,377 @@
+class_name Speech
+extends RefCounted
+# Who says what, and when. The recordings are NTW's own, in ten tongues (tools/ntw/voices.gd): officers answer orders by the kind of their regiment,
+# the ranks talk, joke and quarrel, regiments cry out when they are charged, flanked, shaken or beaten, generals and captains of ships too.
+# Nobody can check here what each man says: the names of the files tell when a line belongs.
+
+var box: SoundBox
+var books := {}                     # by tongue: {f, base, rate, list, got, last}
+var was := {}                       # what each regiment was doing a moment ago
+var next_look := 0.0
+var next_talk := 1.0
+var speaking: Array = []            # when each voice near the ear will be done
+var report: AudioStreamPlayer       # bad news from far off, brought to the commander
+var report_at := -99.0
+var ended := false
+var said := {}                      # what was said, for tests: how often
+
+func _init(b: SoundBox) -> void:
+	box = b
+	report = AudioStreamPlayer.new()
+	report.bus = "Voices"
+	report.volume_db = -11.0
+	box.add_child(report)
+
+static func there() -> bool: return FileAccess.file_exists(SoundBox.SND + "t_fr.dat")
+
+func book(l: String) -> Dictionary:
+	if books.has(l): return books[l]
+	var q := {"list": {}, "got": {}, "last": {}}
+	var f := FileAccess.open(SoundBox.SND + "t_%s.dat" % l, FileAccess.READ)
+	if f:
+		var n := f.get_32()
+		var head: Dictionary = bytes_to_var(f.get_buffer(n))
+		q = {"f": f, "base": 4 + n, "rate": head.rate, "list": head.list, "got": {}, "last": {}}
+	for k in q.list.keys(): # NTW spells it both ways
+		var right: String = k.replace("artillary", "artillery")
+		if right != k: q.list[right] = q.list.get(right, []) + q.list[k]
+	books[l] = q
+	return q
+
+func clip(l: String, keys: Array) -> AudioStream: # the first of these that this tongue has; never what was heard a moment ago
+	if l == "": return null
+	var b := book(l)
+	for k in keys:
+		var a: Array = b.list.get(k, [])
+		if a.is_empty(): continue
+		var heard: Array = b.last.get(k, [])
+		var i := randi() % a.size()
+		for t in 12:
+			if not i in heard: break
+			i = randi() % a.size()
+		heard.append(i)
+		if heard.size() > a.size() * 2 / 3: heard.pop_front()
+		b.last[k] = heard
+		said[k] = said.get(k, 0) + 1
+		var at: int = a[i][0]
+		if not b.got.has(at):
+			b.f.seek(b.base + at)
+			var s := AudioStreamWAV.new()
+			s.format = AudioStreamWAV.FORMAT_QOA
+			s.mix_rate = b.rate
+			s.data = b.f.get_buffer(a[i][1])
+			if b.got.size() > 160: b.got.clear()
+			b.got[at] = s
+		return b.got[at]
+	return null
+
+# ---------- what a regiment is called in the recordings ----------
+
+const KIND := {"line": ["line_infantry", "elite_line_infantry"], "gren": ["elite_line_infantry", "elite_line", "guard_infantry", "line_infantry"], "guard": ["militia_infantry", "militia", "line_infantry"], "high": ["line_infantry"],
+	"light": ["light_infantry", "elite_light_infantry", "elite_light", "line_infantry"], "skir": ["skirmishers_infantry", "skirmisher", "rifles", "light_infantry", "line_infantry"],
+	"hus": ["hussars", "light_cavalry", "cavalry"], "drag": ["dragoons", "cavalry"], "heavy": ["heavy_cavalry", "cavalry"], "lan": ["lancers", "light_lancers", "light_cavalry", "cavalry"]}
+const NAMES := {"line": ["line_infantry", "infantry"], "gren": ["grenadiers", "infantry_elite"], "guard": ["militia", "militia_infantry"], "high": ["line_infantry", "infantry"], "light": ["light_infantry", "elite_light_infantry"], "skir": ["skirmishers", "rifles", "riflemen"],
+	"hus": ["hussars", "light_cavalry", "cav_light"], "drag": ["dragoons"], "heavy": ["heavy_cavalry", "cav_heavy"], "lan": ["lancers", "cavalry_lancers", "light_cavalry"]}
+const OWN := {"fr_skir": ["voltigeurs", "tirailleurs"], "it_skir": ["voltigeurs"], "fr_guard": ["nationalguard"], "it_guard": ["nationalguard"], "fr_heavy": ["cuirassiers"], "at_heavy": ["cuirassiers"], "ru_heavy": ["cuirassiers"], "pr_heavy": ["cuirassiers"], "sa_heavy": ["cuirassiers"],
+	"gb_skir": ["rifles", "green_jackets", "riflemen"], "gb_hus": ["light_dragoons"], "dk_drag": ["light_dragoons"], "bd_hus": ["light_dragoons"], "ba_drag": ["light_dragoons"], "it_hus": ["light_cavalry"], "ch_hus": ["light_cavalry"], "tr_line": ["cemaat_janissaries"], "tr_gren": ["nizam_cedit"], "tr_heavy": ["sipahi"], "tr_hus": ["light_cavalry"]}
+
+func tongue(u: Battalion) -> String: return SoundBox.TONGUE.get(u.key.left(2), "")
+
+func branch(u: Battalion) -> String:
+	return "inf" if u.d.k == "inf" else "art" if u.d.k == "art" else "dra" if u.key.ends_with("_drag") else "cav"
+
+func by_kind(u: Battalion, event: String) -> Array: # "charged" for hussars, or whoever of their arm has such a line
+	var o := []
+	if u.d.k == "art": o = ["howitzer", "artillery"] if u.d.has("lob") else ["artillery"]
+	else: o = OWN.get(u.key, []) + KIND.get(u.key.substr(3), ["line_infantry" if u.d.k == "inf" else "cavalry"])
+	var keys := o.map(func(k): return event + "/" + k)
+	if event == "charged": keys += o.map(func(k): return "charge/" + k) + (["charge/line_infantry"] if u.d.k == "inf" else ["charged/cavalry"]) # the mod keeps foot and horse under two names; no kind is in both
+	keys.append("talk/sergeant/" + {"idle": "idle", "closeby": "idle", "in_melee": "engaged"}.get(event, "under_fire"))
+	return keys
+
+func name_of(u: Battalion) -> Array:
+	var o := []
+	if u.d.k == "art":
+		var lb: String = str(u.d.get("arm", "")).get_slice("-", 0)
+		if u.d.has("lob"): o = [lb + "_pounder_howitzer", "howitzer", "meduim_howitzers"]
+		elif u.d.get("horse", false): o = [lb + "_pounder_horse", "horse_artillery"]
+		else: o = [lb + "_pounder"]
+		o.append("generic_artillery")
+	else: o = OWN.get(u.key, []) + NAMES.get(u.key.substr(3), [])
+	return o.map(func(k): return "name/" + k)
+
+func answer(u: Battalion, what: String) -> AudioStream: # an officer answers an order
+	var b := branch(u)
+	var keys := [b + "/" + what, ("cav/" if b == "dra" else "dra/" if b == "cav" else "inf/") + what]
+	if what == "pick" and randf() < 0.6: keys = name_of(u) + keys
+	if what not in ["pick", "round", "can", "limber"]: keys.append(b + "/yes")
+	return clip(tongue(u), keys)
+
+# ---------- voices on the field ----------
+
+func ear() -> Vector2: return Vector2(box.cam.global_position.x, box.cam.global_position.z)
+
+func far(p: Vector2) -> float: return box.cam.global_position.distance_to(Vector3(p.x, Land.h(p.x, p.y) + 1.6, p.y))
+
+func someone(u: Battalion) -> Vector2: # a man of the regiment, rather one near the ear
+	var best := u.centre()
+	var bd := 1e9
+	var e := ear()
+	for t in 9:
+		var i := randi() % u.n0
+		if u.mf[i] < 0: continue
+		var q := Vector2(u.px[i], u.pz[i])
+		if q.distance_squared_to(e) < bd:
+			bd = q.distance_squared_to(e)
+			best = q
+	return best
+
+func at(s: AudioStream, p: Vector2, db: float, reach: float, late := 0.0) -> float: # one man speaks; tells when he will be done
+	var g := far(p)
+	late += g / 343.0
+	box.waiting.append([late, s, Vector3(p.x, Land.h(p.x, p.y) + 1.6, p.y), db, randf_range(0.96, 1.05), reach])
+	var done := box.clock + late + s.get_length()
+	speaking.append(done)
+	return done
+
+func crowded(most: int) -> bool:
+	speaking = speaking.filter(func(t): return t > box.clock)
+	return speaking.size() >= most
+
+func cry(u: Battalion, keys: Array, bad := false) -> void: # something happened to them, and somebody says so
+	var m: Dictionary = was[u]
+	if box.clock - m.cried < (4.0 if bad else 9.0): return
+	var g := far(u.centre())
+	if g < 200.0:
+		if crowded(6 if bad else 4): return
+		var s := clip(tongue(u), keys)
+		if s == null: return
+		m.cried = box.clock
+		at(s, someone(u), 1.0, 20.0)
+	elif bad and u.side == 0 and not u.ally and box.clock - report_at > 9.0 and not report.playing and not box.officer.playing:
+		var s := clip(tongue(u), keys)
+		if s == null: return
+		m.cried = box.clock
+		report_at = box.clock
+		report.stream = s
+		report.play()
+
+func near_enemy(u: Battalion) -> float:
+	var g := 9999.0
+	for e in u.foes(): if e.side != u.side and e.alive(): g = minf(g, u.centre().distance_to(e.centre()))
+	return g
+
+func watch(b: Battle) -> void: # looks at every regiment three times a second and hears what is new
+	var now := b.now
+	for u in b.units:
+		if u.state == "gone" or u.men <= 0 or tongue(u) == "": continue
+		if not was.has(u): was[u] = {"state": u.state, "fight": false, "form": u.form, "charge": false, "low": false, "order": u.order, "side": 0.0, "crash": -99.0, "aim": false, "cried": -99.0, "horse": -99.0, "wall": false}
+		var m: Dictionary = was[u]
+		var kind := branch(u)
+		var other := "cav/" if kind == "dra" else "dra/" if kind == "cav" else "inf/"
+		var rush: bool = u.order == "attack" and u.charge and u.speed > u.d.rush * 0.6 and u.target != null and u.gap_to(u.target) < 90.0 if u.is_cav() else u.charge_stage() == 2 # v0.093: on foot they scream the moment they break into the sprint (his word, 2 Jan 2027)
+		if u.d.k == "inf" and u.state == "ready": # and they keep it up all the way in and through the first seconds at grips, both armies
+			if rush and not m.charge: m["rush_at"] = now
+			if (rush or not u.fighting.is_empty() and now - float(m.get("rush_at", -99.0)) < Data.CHARGE.yell_for) and now - float(m.get("yell", -99.0)) > Data.CHARGE.yell_gap:
+				m["yell"] = now
+				u.game.sound("cheer", u.centre(), 1.0)
+		var mine: bool = now - u.told_at < 2.0 and u.side == 0 # his officer has just answered
+		var low: bool = u.mor < 0.0
+		var side_: float = maxf(u.last.flank, u.last.rear)
+		if u.state == "rout" and m.state != "rout": cry(u, by_kind(u, "routing") + [kind + "/flee"], true)
+		elif u.state == "ready" and m.state == "rout": cry(u, [kind + "/rally", other + "rally"], true)
+		elif u.state == "ready":
+			if u.last.crash > m.crash: cry(u, by_kind(u, "charged"), true)
+			elif side_ > m.side + 15.0: cry(u, by_kind(u, "flanked"), true)
+			elif low and not m.low: cry(u, by_kind(u, "wavering"), true)
+			elif rush and not m.charge: cry(u, [kind + "/charge", other + "charge"])
+			elif not u.fighting.is_empty() and not m.fight: cry(u, by_kind(u, "in_melee") + [kind + "/melee"])
+			elif u.form != m.form and not mine and u.form in ["line", "square", "loose", "attack", "march"] and u.fighting.is_empty():
+				cry(u, [kind + "/" + {"attack": "column", "march": "column"}.get(u.form, u.form), other + "tight"])
+			elif u.aiming > 0.0 and not m.aim and not mine and randf() < 0.4: cry(u, [kind + "/shoot", kind + "/fire"])
+			elif u.order == "none" and m.order == "move" and randf() < 0.5: cry(u, [kind + "/done", other + "done"])
+			elif Wall.on and not m.wall and u.side != Wall.side and Wall.up(u.centre().x, u.centre().y) > 2.0:
+				m.wall = true
+				cry(u, ["climb_wall/" + ("artillery" if u.d.k == "art" else "all"), "climb_wall/unit_climb_wall"], true)
+		if u.side == 1 or not mine: # drums and cornets of both armies
+			if u.state == "rout" and m.state != "rout": box.call_out(u, "flee")
+			elif u.state == "ready" and m.state == "rout": box.call_out(u, "rally")
+			elif rush and not m.charge and u.d.k == "inf": box.call_out(u, "charge")
+			elif u.state == "ready" and u.form == "square" and m.form != "square": box.call_out(u, "square")
+			elif u.state == "ready" and u.order == "none" and m.order == "move" and u.fighting.is_empty(): box.call_out(u, "halt")
+		m.state = u.state
+		m.fight = not u.fighting.is_empty()
+		m.form = u.form
+		m.charge = rush
+		m.low = low
+		m.order = u.order
+		m.side = side_
+		m.crash = u.last.crash
+		m.aim = u.aiming > 0.0
+	for s in b.suites:
+		if s.gone or not SoundBox.TONGUE.has(s.nat): continue
+		var c: Vector2 = s.place
+		if far(c) > 120.0: continue
+		var t: float = s.get_meta("spoke", -99.0)
+		if box.clock - t < 9.0 or crowded(4): continue
+		var keys := []
+		if s.fleeing: keys = ["charged/generals_staff"]
+		elif now - s.hot < 1.0: keys = ["wavering/generals_staff", "talk/officer/under_fire"] if s.guard < 0.5 else ["talk/officer/under_fire"]
+		elif randf() < 0.012: keys = ["idle/generals_staff", "talk/officer/idle"]
+		if keys.is_empty(): continue
+		var v := clip(SoundBox.TONGUE[s.nat], keys)
+		if v == null: continue
+		s.set_meta("spoke", box.clock)
+		at(v, c, -1.0, 16.0)
+
+func mood(u: Battalion, b: Battle) -> String:
+	if not u.fighting.is_empty() or u.aiming > 0.0 or u.d.k != "cav" and u.ac.count(2) > u.men / 8: return "engaged"
+	return "under_fire" if b.now - u.last.gun < 12.0 or b.now - u.last.small < 8.0 else "idle"
+
+func talk(b: Battle) -> void: # the ranks: what one overhears close by
+	var l: Array = b.units.filter(func(u): return u.state != "gone" and u.men > 0 and tongue(u) != "" and far(u.centre()) < 80.0 + u.hx)
+	if l.is_empty() or crowded(3): return
+	l.sort_custom(func(p, q): return far(p.centre()) < far(q.centre()))
+	var u: Battalion = l[mini(l.size() - 1, int(randf() * randf() * l.size()))]
+	var kind := branch(u)
+	var tongue_ := tongue(u)
+	var p := someone(u)
+	if far(p) > 95.0: return
+	var how := mood(u, b)
+	var x := randf()
+	var keys := []
+	if u.state == "rout": keys = [kind + "/flee"]
+	elif how == "engaged":
+		if x < 0.16 and u.ac.count(2) > 15: keys = [kind + "/load"]
+		elif x < 0.30: keys = [kind + "/taunt"]
+		elif x < 0.42 and not u.fighting.is_empty(): keys = by_kind(u, "in_melee")
+	elif how == "idle":
+		var g := near_enemy(u)
+		if x < 0.12 and Land.snow > 0.3: keys = ["weather/snow"]
+		elif x < 0.26 and u.speed < 0.3: keys = by_kind(u, "idle")
+		elif x < 0.40 and g < 260.0: keys = by_kind(u, "closeby")
+		elif x < 0.52 and g < 140.0: keys = [kind + "/taunt"]
+	var ranks := ["private", "sergeant", "sergeant", "officer"]
+	var who: String = ranks.pick_random()
+	if keys.is_empty(): keys = ["talk/%s/%s" % [who, how], "talk/sergeant/" + how, "talk/officer/" + how]
+	var s := clip(tongue_, keys)
+	if s == null: return
+	var done := at(s, p, -3.0 if how == "idle" else 0.0, 11.0 if how == "idle" else 14.0)
+	if how != "idle" or not keys[0].begins_with("talk"): return
+	for n in 2: # others in the ranks answer him
+		if randf() > (0.6 if n == 0 else 0.4): return
+		ranks.erase(who)
+		who = ranks.pick_random()
+		s = clip(tongue_, ["talk/%s/idle" % who])
+		if s == null: return
+		done = at(s, p + Vector2(randf_range(-3.0, 3.0), randf_range(-1.5, 1.5)), -3.0, 11.0, done - box.clock + randf_range(0.2, 0.8))
+
+func run(dt: float, b: Battle) -> void:
+	next_look -= dt
+	next_talk -= dt
+	if next_look <= 0.0:
+		next_look = 0.33
+		watch(b)
+	if next_talk <= 0.0:
+		next_talk = randf_range(0.8, 2.4)
+		talk(b)
+	if b.over >= 0 and not ended:
+		ended = true
+		var s := clip(SoundBox.TONGUE.get(b.nations[0], ""), ["gen/won" if b.over == 0 else "gen/lost"])
+		if s:
+			report.stream = s
+			report.play()
+		for u in b.units:
+			if u.side == b.over and u.state == "ready" and tongue(u) != "" and far(u.centre()) < 200.0 and not crowded(10):
+				var v := clip(tongue(u), [branch(u) + ["/won", "/cheer", "/cheer"].pick_random()])
+				if v: at(v, someone(u), 0.0, 20.0, randf() * 2.5)
+
+func fresh() -> void: # a new battle
+	was = {}
+	speaking = []
+	ended = false
+	ships = {}
+	books = {}
+
+# ---------- generals of corps ----------
+
+const CORPS := {"attack": ["gen/doubleclick_attack", "gen/singleclick_attack"], "left": ["gen/order_fast_move"], "right": ["gen/order_fast_move"], "hold": ["gen/guard_on"], "support": ["gen/order_move_to"], "reserve": ["gen/orders_generic"], "retire": ["gen/order_retreat"], "own": ["gen/yes"], "pick": ["name/generals_staff", "gen/pick"]}
+
+func general(nat: String, what: String) -> void:
+	var s := clip(SoundBox.TONGUE.get(nat, ""), CORPS.get(what, []) + ["gen/yes"])
+	if s == null: return
+	box.said_at = box.clock
+	box.officer.stream = s
+	box.officer.play()
+
+# ---------- ships ----------
+
+var ships := {}
+const SEA := {"round": "use_solid_shot", "chain": "use_chainshot", "grape": "use_grapeshot", "furl": "reduce_sail", "half": "reduce_sail", "full": "increase_sail", "near": "aim_broadside_at_target", "board": "attack_target", "foe": "attack_target",
+	"line": "follow_line_astern", "free": "generic_acknowledgement", "hold": "generic_acknowledgement", "move": "changing_ship_direction_captain", "quit": "fleeing"}
+
+func size_of(s: Dictionary) -> String: return "lineship" if s.k.g >= 60 else "frigate" if s.k.g >= 24 else "smallship"
+
+func captain(s: Dictionary, what: String) -> void: # he answers from his own quarterdeck
+	if box.clock - box.said_at < 0.35 or what == "pick" and box.officer.playing: return
+	var keys := ["ship/" + str(SEA.get(what, "generic_acknowledgement")), "ship/generic_acknowledgement"]
+	if what == "pick":
+		if s.fire > 0.15: keys = ["ship/on_fire_1_captain"]
+		elif s.hull < s.hull0 * 0.45: keys = ["ship/heavily_damaged_selected"]
+		else: keys = ["ship/" + {"120": "120_gun_over_1st_rate", "100": "1st_rate_ship_of_the_line"}.get(str(s.k.g), "2nd_rate_ship_of_the_line" if s.k.g >= 80 else "3rd_rate_ship_of_the_line" if s.k.g >= 64 else "24_pounder_frigate" if s.k.g >= 24 else "sloop")]
+		keys.append("ship/generic_acknowledgement")
+	var v := clip(SoundBox.TONGUE.get(s.nat, ""), keys)
+	if v == null: return
+	box.said_at = box.clock
+	box.officer.stream = v
+	box.officer.play()
+
+func afloat(s: Dictionary, keys: Array, reach: float, always := false) -> void:
+	if crowded(7 if always else 4): return
+	var p: Vector2 = s.at + Sea.dir(s.yaw) * randf_range(-0.6, 0.6) * s.half
+	var here := Vector3(p.x, s.deck + 1.6, p.y)
+	var g := box.cam.global_position.distance_to(here)
+	if g > 320.0: return
+	var v := clip(SoundBox.TONGUE.get(s.nat, ""), keys)
+	if v == null: return
+	box.waiting.append([g / 343.0, v, here, 0.0, randf_range(0.96, 1.05), reach])
+	speaking.append(box.clock + g / 343.0 + v.get_length())
+
+func at_sea(dt: float, sea: Sea) -> void:
+	next_look -= dt
+	next_talk -= dt
+	if next_look <= 0.0:
+		next_look = 0.4
+		for s in sea.ships:
+			var id: String = "%d/%s" % [s.side, s.n]
+			var state := {"fire": s.fire > 0.15, "state": s.state, "grip": s.grip != null}
+			var m: Dictionary = ships.get(id, state)
+			var z := size_of(s)
+			if state.fire and not m.fire: afloat(s, ["ship/%s_onfire" % z, "ship/on_fire_1_lieutenant"], 30.0, true)
+			elif state.grip and not m.grip: afloat(s, ["ship/%s_boarded" % z], 30.0, true)
+			elif state.state != m.state:
+				match state.state:
+					"sinks": afloat(s, ["ship/%s_sinking" % z, "ship/sinking_lieutenant"], 34.0, true)
+					"flees": afloat(s, ["ship/%s_fleeing" % z, "ship/fleeing"], 30.0, true)
+					"struck": afloat(s, ["ship/surrendered"], 34.0, true)
+			ships[id] = state
+	if next_talk <= 0.0:
+		next_talk = randf_range(0.9, 2.6)
+		var best = null
+		var bd := 170.0
+		for s in sea.ships:
+			var g := box.cam.global_position.distance_to(Vector3(s.at.x, s.deck, s.at.y))
+			if s.state in ["fights", "flees"] and g < bd:
+				bd = g
+				best = s
+		if best == null: return
+		var foe := 9999.0
+		for u in sea.ships: if u.side != best.side and u.state == "fights": foe = minf(foe, u.at.distance_to(best.at))
+		var how: String = "boarding" if best.grip != null else "idle" if foe > 420.0 else "firing" if randf() < 0.5 else "under_fire"
+		var z := size_of(best)
+		var x := randf()
+		var keys := ["sea/%s/%s" % [["mate", "officer"].pick_random(), how], "sea/mate/" + how, "sea/officer/" + how]
+		if how == "boarding" and x < 0.2: keys = ["ship/ship_inmelee"] + keys
+		elif how == "firing" and x < 0.2: keys = ["ship/%s_firing" % z] + keys
+		elif how == "idle" and x < 0.3: keys = ["ship/%s_idle" % z] + keys
+		afloat(best, keys, 20.0)

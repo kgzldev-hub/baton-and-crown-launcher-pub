@@ -1,0 +1,540 @@
+class_name Lore
+# v0.086: the encyclopedia. Pages for the game's ideas, nations, rulers and generals, his officers, towns and regions, regiments and guns.
+# Every name in a page is a link, written {id|words}. It shows only what he can know: an enemy army as it was last seen or reported.
+# Only static functions; what he looked at last is kept here, not in the save.
+
+const KINDS := [["idea", "How things work"], ["nation", "Nations"], ["man", "Rulers and generals"], ["officer", "Your officers"], ["town", "Towns and regions"], ["unit", "Regiments"], ["gun", "Guns"]]
+const MANY := 70 # lines of a list at most
+
+static var trail: Array[String] = [] # the pages he has read, for back and forward
+static var at := -1
+static var kind := "idea"
+static var word := ""
+static var sift := {} # kind -> the nation he filters by ("" all, "me" his own regiments)
+static var list_: VBoxContainer
+
+const IDEAS := [ # id, title, text. The first lines are what a new player needs
+	["start", "Your first days", "You lead what you were given: a regiment, a brigade or more. Nothing hurries you, and time runs only while you march or wait. Look at your men under Army, at what they eat under Supplies, and at the gold signs on the map: they are {idea:work|work} somebody near you wants done, and the surest way to money and renown. Renown raises your {idea:rank|rank}, and your rank decides how many regiments you may lead. There is peace on land in spring 1805; it will not last the year."],
+	["travel", "Travel and the clock", "Right click the ground, a town or a party to ride there; the right click on a town or an army also lists what you can do with it. Space stops the clock and starts it again, 1, 2 and 3 set the speed. Shift and right click adds a stop to your way. Point at anything to see what it is. W A S D, the mouse wheel and Q E move the view, C brings it back to you, Z finds anything by name."],
+	["buttons", "The round buttons", "Reports (N), Army (R), Supplies (I), World (M), Recruit (T), Planner (B), Diplomacy (U), Officers (O), Career (K), Camp (H) and this book (F1). Some pages open only with a higher {idea:rank|rank}: the council of war and brigades sent ahead with the first general's rank, the fleets with the second. Every key can be changed in the settings."],
+	["rank", "Rank and renown", "Victories and finished {idea:work|work} bring renown, and renown brings the next rank. Each rank lets you lead more regiments, opens posts on your {idea:staff|staff} and pages of the game, and raises your pay. With each promotion you choose something you are known for."],
+	["work", "Work near you", "Somebody near you always needs soldiers: a band in the woods, a convoy to guard, a town to drill the militia of. The gold signs on the map and the list at the left show what, where and for how much. Click one and choose March there."],
+	["money", "Money", "The state pays the regiments a man of your rank may lead, your officers, and your bread while you are {idea:supply|connected}. A part of the rank's pay is your own. What you lead beyond your rank you pay yourself. The rest of your money comes from {idea:work|work}, victories and towns you govern. If the state's own chest is empty, pay comes late for everybody."],
+	["supply", "Bread and supply", "While the road home is open, or you stand by a friendly town or your own depot, the state feeds you and the light in the top bar is green: you need not think about bread. The quartermaster sees to cartridges, muskets, horses and cannon in friendly towns and sends for convoys. What is fired or lost in battle is gone until new things arrive."],
+	["cutoff", "Cut off", "With the {idea:line|road home} cut you live off your wagons and the country. A rich district feeds a small army for weeks, a bare one or a winter does not, and the longer you stand in one place the less it gives. Yellow means the wagons run low, red means hunger: the march slows, men fall sick and leave. Pay cannot reach you either. Computer armies live by the same rule, so you can starve them."],
+	["forage", "Foraging", "Send some men to a village: they pay, take, or raid it. Raiding brings most and is never forgiven: the {idea:peoples|people} there remember it for months. Peasants or enemy horsemen may fall upon them. If your scouts see it in time, you decide whether they come back or stand."],
+	["marching", "Marching", "Under the clock you choose an easy, a normal or a forced march (F). A forced march is a third faster, but the men tire, many fall behind, and tired men fight badly. They catch up when you rest. Long columns, full wagons, wounded men and {idea:prisoners|prisoners} slow you. Point at Pace in the top bar to see why you are as fast as you are."],
+	["roads", "Roads, rivers and bridges", "Everybody marches by the roads: you, the enemy, wagons and recruits. Across country it is far slower, in woods and mountains slower still. A great river can only be crossed by a bridge or a ferry; small ones are waded, which costs some hours. Whoever stands at a bridge can blow it up (Camp, Dig in): then nobody crosses there for weeks. Engineers lay a bridge of boats in a day or two. The enemy does all of this too."],
+	["winter", "Winter and the seasons", "From December to February, longer in Russia, the cold slows every march and kills men who sleep in the open for more than two weeks: few in Germany, many in the east. Coats halve it, a roof ends it. In Camp you can go into winter quarters in a friendly town: the men rest, the sick mend, raw regiments drill. An enemy who comes close drives you out of them. Spring mud slows guns, and summer heat the south. Your aide warns you in autumn. Most computer generals go into quarters as well."],
+	["vanguard", "Vanguard and rearguard", "With V, or the button under Army, you send a brigade after an enemy army or leave it behind as a rearguard. It slows him without a full battle and costs him men, up to a limit. The enemy does the same to you when you run from him."],
+	["reports", "Reports and orders", "With N you read the morning report. The red seal is the answer they expect; \"Always see to it\" means they never ask again. Urgent news stops the clock, unless you forbid it. Give short orders, and somebody rides off and does it. The Alerts button chooses what may interrupt you."],
+	["scouts", "What you know", "You see about 45 km around you, further with good scouts and from outposts. Beyond that the map shows what was last seen or reported: a question mark with a number and its age, which fades after a month. Scouts ride out by themselves; what they bring is honest but can be wrong. News from far away comes with a rider and takes days. The enemy knows you the same way, no better: an army you slip past unseen is lost to him."],
+	["spies", "Spies and letters", "X opens your spies. A man in a foreign town writes what he sees and how sure he is. He can be caught. Riders with letters can be caught too, yours and theirs, and a captured letter shows what they really plan."],
+	["staff", "Staff and skills", "You get better at what you do: leading, tactics, marching, scouting, supply, politics. {idea:officers|Officers} take posts on your staff: chief of staff, scouts, quartermaster, surgeon, artillery, secretary. In each field the better of you leads and the other adds a third."],
+	["officers", "Officers", "Hire them in the inns of larger towns of your nation. Each is good at one thing and leads a brigade, a division or a post on the {idea:staff|staff}. They learn in battle, can be wounded or killed, and have opinions of you: one who comes to hate you leaves."],
+	["people", "People", "Speak to mayors, merchants, priests, village elders, your officers, and generals of your own side (ride up to their army). They know what you did before 1805 and speak to you by what you are to them. Do something for them and they owe you a favour, which you can call in once. How you decide things shapes what people call you."],
+	["spirit", "The spirit of your army", "Victories, bread, pay and rest lift it; defeats, hunger and hard marches press on it. A cheerful army fights better and loses fewer stragglers. A broken one melts away."],
+	["towns", "Towns", "A town has people, wealth, bread, a mood, buildings and a chest. Its villages send it what they make. With rank you may ask to govern a town of your country: you set taxes, build, and take a share. An officer you leave there does it by himself. Barracks, stables and an arsenal decide which {idea:recruit|troops} it can raise."],
+	["peoples", "Peoples and trust", "Every town shows who lives there (the sign Peoples on its houses, or right click and The people). Each people trusts its ruler somewhere between 0 and 100. The ruling people and settlers begin high, a conquered people low. Bread, safe roads, fair taxes, work and their own church and judges raise trust; taken grain, burnt fields, sieges, conscription and a losing war lower it. A conquered town takes two to three years of good treatment to win. Low trust means less tax and a town nearer to {idea:unrest|a rising}."],
+	["measures", "The five measures", "In a town you govern you can act on one people: win them over, pay them to leave, suppress, repress or deport. The page shows before the order what it takes in francs, soldiers and months, and what it leads to: hands and taxes lost, deaths on the road, what those who stay and their kin elsewhere will think, what it does to your name. Other rulers use the same ladder from their own chests. You hear of it at once only nearby; otherwise by newspaper, late and not always right."],
+	["settle", "Founding a place", "From Camp (Stay in this place) you can found a settlement where you stand. It begins with real people you have: veterans who have earned their rest, wounded who will not march again, families who follow the army, colonists from home. Settlers trust you from the start. Safe and fed, it grows into a village, a market town and a city."],
+	["unrest", "Unrest", "People who are robbed again and again, hungry for long, or who do not trust their ruler grow restless. You are warned first and have two weeks to give bread, pay, or send troops. Otherwise they may take up arms or change sides."],
+	["recruit", "Recruiting", "You recruit whole regiments (T). The nearest town with the buildings and the goods raises them: barracks for infantry, stables for cavalry, an arsenal for guns, and coats, muskets or horses in its store. They march to you by road and can be caught on the way. Under Army you order men for thin regiments, all or one by one; new men thin the experience out. The computer's armies recruit the same way and pay for it."],
+	["experience", "Experience", "Regiments grow better by fighting and surviving: New, Seasoned, Veteran, Famous, each step about a twentieth better and steadier. Seasoned National Guards can become line infantry, veterans light infantry or grenadiers, hussars dragoons and then cuirassiers. A regiment that wins hard fights carries their names on its flag."],
+	["planner", "The order of battle", "The Planner (B) shows your army as a tree: drag regiments into brigades, brigades under generals, and choose where each stands: left, centre, right or reserve. The battle opens in that order. From general of division up, your corps are led by their own generals on your orders."],
+	["sieges", "Sieges", "Most towns open their gates to a strong army. A place with walls has to be besieged. Bring guns: they need a week to dig in and then open the wall. Without bread the garrison loses heart, but a town whose harbour is open is fed by ship. You may call on them at any time, storm the wall yourself or send your officers in. The longer you sit there, the more of your men fall sick, and somebody may come to help them."],
+	["digging", "Digging in", "When an enemy comes near, or whenever you like, let your men dig (Camp, Dig in): redoubts, fleches, breastworks, gabions, stakes against horse, gun positions. Earthworks take days, wood, tools and engineers. They stay on the map and stand on the field when a fight happens there."],
+	["forts", "Forts", "A fort needs a garrison and bread. In a war it holds the villages and roads around it, slows enemies who pass, and shelters a beaten army. It can be besieged and stormed, and so can theirs. What you hold this way is only occupied: a peace decides who keeps it."],
+	["line", "The road home", "L shows the road your wagons, recruits and pay use: green is safe, yellow in danger, red cut. While it is cut you are {idea:cutoff|cut off}. Drive the enemy off it, or cut his: send a brigade out behind his army."],
+	["court", "Orders and the court", "In war your superior sends you orders (J, or the line under the top bar). You may do it your own way or not at all, but you answer for it, and what that costs depends on the man. Favour at court brings honours, money and towns. Rivals talk. Out of favour you may lose your rank, or leave for another country and begin again."],
+	["allies", "Allies and plans", "Each side makes a plan: a place and a day to meet, then a march against an enemy who stands alone. In the council of war (P) you see the plan of your side and write to other generals. An army close to you joins your battle under its own general, and one close to the enemy joins his."],
+	["prisoners", "Prisoners", "Prisoners march inside your army and slow it, the more of them for each of your men the slower. Camp, Prisoners: send them to the nearest depot town under an escort of your own men, exchange them, let them go on their word, offer them your coat, or give them spades. Shooting them or ordering no quarter is remembered by both sides: the enemy stops yielding to you and does the same to yours. Computer armies lead, hand over and send off their prisoners too, and a column of your men can be freed on the road."],
+	["generals", "Generals in a fight", "You ride on the field yourself. If you are hit you spend weeks in bed; if they surround you, you are taken, and time runs on until you are free. Take one of their generals and his corps loses heart, and you may ransom him, exchange him or let him go on his word."],
+	["fleets", "Fleets and the sea", "Y opens the fleets. A fleet before a harbour stops its trade and the bread of a besieged port. You can take ship in a harbour, with or without an escort, and ask admirals to close a port or seek an enemy. Sea battles can be led by you or left to the admirals."],
+	["goods", "Goods and trade", "Villages make raw goods and send them on wagons to their market town. Towns use them up, and workshops turn grain into flour, wool into cloth and iron into tools and muskets. What is scarce is dear. You are a general, not a merchant: you only feel it when a town has no muskets or coats for your recruits."],
+	["peace", "Armistice, the peace conference and refusing it", "A war ends when one side has clearly the better of it or one side's will to fight is broken. First comes an armistice: the guns are silent, armies stay where they stand, no siege goes on, and envoys meet in a town near the victor's army. Two to three weeks later the peace conference opens there.\n\nEvery victor comes with a score earned in the war: battles won, towns taken, men lost, the enemy's capital held. In turns, the highest score first, each spends it on demands: a region for himself, a region for an ally, fortresses razed, a month of the loser's taxes as indemnity, a limit on his army for five years. A region costs more where no victor's soldier stands, where it does not touch the taker's land, where another victor wants it too, and with every region the same state has already taken. The region of a capital is never given away. A loser who is beaten but not broken makes every demand dearer; a broken one makes it cheaper. What nobody takes goes back to its owner. Every state at the table, yours or not, has the same score, the same prices and the same turns.\n\nIf you fought in this war you are called to the conference. Your own battles, towns and losses are your share of your country's score, never more than half of it. Your ruler chooses first and you see what he is after; then you spend your share on the same map. What you demand goes to your country, not to you. A region your ruler wanted earns his favour, another one costs a little, land for an ally costs more, and what you leave to him he uses and remembers kindly. With too small a part you only hear the result. The envoys wait ten days for you, then they finish without you. If you {idea:court|rule} yourself you spend your country's whole score; if you rule the beaten, their terms are laid before you to sign or to refuse, and refusing means the war goes on.\n\nAn indemnity is paid month by month from what the loser's treasury can spare, real money that his armies then lack. The more of his land is taken, the harder the peace and the sooner the next war. So far a conference cannot make new countries, vassals or alliances, and it cannot change a ruler. All prices are the game's own.\n\nWhen peace is signed your orders are to go home. For ten days you may refuse instead and fight on without your country: the {idea:buttons|Diplomacy} page shows first who would follow you and what it costs. No pay, no bread from the magazines, no recruits, as when you are {idea:cutoff|cut off}; after thirty days you are an outlaw and your own country's armies come for you. The ways back are there too. A bold general of a beaten army may do the same to you: peace is signed, and he fights on."],
+	["rules", "One set of rules", "There is one difficulty: realism. The computer's armies live by your rules. Their states have chests and must pay; their recruits cost men, goods, money and days; their armies go hungry when cut off, freeze in winter, are slowed by prisoners, and know of you only what they see or are told."],
+	["saving", "Saving", "Every campaign keeps its own saves. The game saves before and after battles and every ten days; F5 saves at once, and in the menu (Esc) you can save under a name of your own or load any earlier day."],
+	["morale", "Courage in battle", "A regiment's courage falls with its losses, with tiredness, with enemies on its flank or rear, with friends running, and with shocks: a charge, a general killed. It rises with friends close by, a general near, and a fight that goes well. Shaken men waver: they fire each for himself and will not begin a bayonet attack. Broken men run, and may rally once or twice. Grenadiers, cuirassiers and veterans stand longer."],
+	["dayend", "When a battle ends", "An army that is beaten does not vanish. Its regiments march off their own side of the field and the runners run for it; your horse can ride them down and take prisoners on the way. The battle is over when the last of them is off the field, taken or cut down. You may end it sooner with End the battle at the top of the screen: whoever still stands on the field then gets away. The same holds against you: when your army is beaten, their horse comes after your runners until they are gone. A general who is taken, killed or carried off is told in large letters, and his regiments feel it for two minutes: it stands among the reasons for their spirits."],
+	["weaker", "A general who is outnumbered", "An enemy commander with the weaker army looks at his ground before he looks at you. On a height or at the edge of a wood he stands and lets you come to him, guns covering the way up, a reserve behind. On bad ground, with time left, he goes back to a better place before you reach him. He strikes back with one corps at a mistake: guns left alone, or a part of your line that is breaking, and then returns to his line. When the position is lost he retreats by halves, one half holding and firing while the other goes back a bound, and then marches off the field; your cavalry may still catch him. How long he holds is a matter of character: a stubborn man holds too long, a careful one leaves early, a bold one may attack instead. Your own corps generals do the same when you let them lead. On the map a computer army that has lost a quarter of its men in one battle, or is down to about half its strength, goes home to friendly country to rest and fill up, and moves on if you come after it. At three to one it gets out of your way, unless it stands before its capital or a great town."],
+	["tired", "Tiredness", "Running, fighting and pushing guns tire men; standing quiet rests them: from tired to fresh in about seven or eight minutes, faster near the camp, slower in rain and snow. Tired men shoot and fight worse and break sooner. V lets a fresh regiment take the place of a tired one."],
+	["forms", "Formations", "Line: three ranks, all fire. Companies: the same line firing by blocks. Attack column: narrow, steadier, for the bayonet. Square: against cavalry, almost helpless against guns. Loose order: skirmishers. Guard: holds its ground. Cavalry has line, column, wedge and diamond. F is melee mode, Shift F fire at will, H halt, R run."],
+	["bayonet", "The bayonet attack", "With melee mode on (F), a right click on an enemy sends infantry in with the bayonet. It happens in two stages. First they walk at him with bayonets levelled while the drums beat the advance; about 30 metres from him they break into the charge, running and shouting. The walk keeps them fresh and in order, but it takes time, and a steady enemy may load again and fire once more into their faces before they are on him. With Run (R) switched on before the order they run the whole way instead: they arrive sooner, often while he is still loading, but more tired, and without the drums. Men who waver will not go in at all. Computer regiments attack by the same two stages. Cavalry always charges; see {idea:forms|formations} for its own."],
+	["horse", "Cavalry", "Cavalry needs a run to build weight. It wrecks a line caught in the open, bends it and sends men flying, but circles a steady square, and stakes bring it down. Cuirassiers are the best chargers, dragoons the middle, light horse fast but weaker once engaged. It runs down men who flee and takes them prisoner."],
+	["cannon", "Artillery", "Round shot is the standard, canister only close up. Guns are poor at the end of their reach and deadly as the enemy closes. Howitzers lob shells over friends and hills. A battery moved far is limbered; short moves are by hand. Crews leave their guns when horsemen or bayonets come close; guns left alone can be spiked."],
+	["sight", "What you see in battle", "You see what your men see: hills and woods hide, and an enemy you lost sight of stays on the map as a question mark for a while. Your generals report the signs they notice: batteries massing, columns forming, a body marching round your flank. They never know the enemy's plan, and a feint looks like an attack."],
+	["corps", "Commanding corps", "Keys 1 to 0 take a corps in hand. Give its general an order: attack, go round the left or right (probe, pin or go in), hold, support, reserve, fall back, feint. He carries it out in his own way and tells you what he intends. L takes his regiments into your own hand."],
+	["weather", "Weather", "Rain wets the powder: more misfires, shorter sight, slower guns in the mud. Snow tires men. The weather of a battle is the weather of that place and month."],
+]
+
+# ---------- links ----------
+
+static func a(id: String, words: String) -> String: return "{%s|%s}" % [id, words.replace("|", "/").replace("}", ")")]
+static func nation(o: String) -> String: return a("nation:" + o, Realm.LAND[o][0]) if Realm.LAND.has(o) else o
+static func town(r: Realm, i: int) -> String: return a("town:%d" % i, r.map.towns[i].n) if i >= 0 else "nowhere"
+static func man(n: String) -> String: return a("man:" + n, n)
+
+static func bb(t: String, col: Color) -> String: # our links as the label wants them
+	var x := RegEx.new()
+	x.compile("\\{([a-z]+:[^|}]*)\\|([^}]*)\\}")
+	return x.sub(t.replace("[", "[lb]"), "[color=#%s][url=$1]$2[/url][/color]" % col.to_html(false), true)
+
+static func bare(t: String) -> String: # the same without links, for plain labels and search
+	var x := RegEx.new()
+	x.compile("\\{[a-z]+:[^|}]*\\|([^}]*)\\}")
+	return x.sub(t, "$1", true)
+
+static func of_kind(k: String) -> String: # the nation a kind of regiment belongs to
+	var o := k.get_slice("_", 0).to_upper()
+	return o if Realm.LAND.has(o) else ""
+
+# ---------- what he may know ----------
+
+static func report(r: Realm, p: Dictionary) -> String: # an army as he knows it
+	if p.o == r.me.o or r.allied(p.o, r.me.o) or r.seen(p): return "%s men near %s" % [num(r.men(p.units)), town(r, r.nearest_town(p.p))]
+	var q: Dictionary = r.me.news.get(p.id, {})
+	if q.is_empty(): return "No report of it"
+	var days := int(r.day - float(q.day))
+	return "about %s men near %s, reported %s" % [num(float(q.get("men", 0))), town(r, r.nearest_town(q.p)), "today" if days <= 0 else "yesterday" if days == 1 else "%d days ago" % days]
+
+static func generals(r: Realm) -> Array: # [name, nation, the army he leads]
+	var out := []
+	var had := {}
+	for p in r.parties:
+		if p.kind != "army": continue
+		var n: String = People.general(r, p).n
+		if n.begins_with("The ") or had.has(n): continue
+		had[n] = true
+		out.append([n, p.o, p])
+	return out
+
+static func his_officers(r: Realm) -> Array:
+	var out := []
+	var had := {}
+	for o in r.officers() + r.me.brig.map(func(b): return b.chief) + r.me.corps.map(func(k): return k.chief):
+		if o.is_empty() or had.has(o.n): continue
+		had[o.n] = true
+		out.append(o)
+	return out
+
+# ---------- lists ----------
+
+static func entries(r: Realm, k: String, nat := "", t := "") -> Array: # [id, name, note, nation]
+	var out := []
+	t = t.strip_edges().to_lower()
+	match k:
+		"idea":
+			for q in IDEAS: out.append(["idea:" + q[0], q[1], "", ""])
+		"nation":
+			var has := {}
+			for x in r.towns: has[x.o] = true
+			for o in Realm.LAND:
+				if not has.has(o) and not Realm.CAREER.has(o): continue
+				out.append(["nation:" + o, Realm.LAND[o][0], "your country" if o == r.me.o else "at war with you" if r.hostile(o, r.me.o) else "beside you" if r.allied(o, r.me.o) else "at peace", o])
+		"man":
+			for o in Court.RULER: out.append(["man:" + ruler(o), ruler(o), Realm.LAND[o][0], o])
+			for g in generals(r): out.append(["man:" + g[0], g[0], Realm.LAND[g[1]][1] if Realm.LAND.has(g[1]) else "", g[1]])
+		"officer":
+			for o in his_officers(r): out.append(["officer:" + o.n, o.n, "%s, %d star%s" % [Realm.TRAIT[o.t][0], int(o.s), "" if int(o.s) == 1 else "s"], r.me.o])
+		"town":
+			var order := range(r.map.towns.size())
+			order.sort_custom(func(x, y): return float(r.towns[x].get("pop", 0.0)) > float(r.towns[y].get("pop", 0.0)))
+			for i in order: out.append(["town:%d" % i, r.map.towns[i].n, "%s, %s" % ["village" if r.is_village(i) else "town", r.region(i)], r.towns[i].o])
+			for i in r.map.regions.size(): out.append(["region:%d" % i, r.map.regions[i].n, "region", r.towns[int(r.map.regions[i].c)].o])
+		"unit":
+			for u in r.me.units: out.append(["reg:" + u.n, u.n, "yours, %d men" % int(u.men), "me"])
+			for key in Data.T:
+				var d: Dictionary = Data.T[key]
+				if d.k == "art" or of_kind(key) == "": continue
+				out.append(["unit:" + key, d.n, Realm.LAND[of_kind(key)][1], of_kind(key)])
+		"gun":
+			for key in Data.T:
+				var d: Dictionary = Data.T[key]
+				if d.k != "art" or of_kind(key) == "": continue
+				out.append(["gun:" + key, d.n, Realm.LAND[of_kind(key)][1], of_kind(key)])
+	if nat != "": out = out.filter(func(q): return q[3] == nat)
+	if t != "": out = out.filter(func(q): return hit(q[1], t) > 0)
+	return out
+
+static func hit(n: String, t: String) -> int:
+	var l := n.to_lower()
+	if l.begins_with(t): return 2
+	return 1 if l.contains(" " + t) or l.contains("-" + t) or (t.length() >= 4 and l.contains(t)) else 0
+
+static func find(r: Realm, t: String) -> Array: # over every kind of page, the best first
+	var out := []
+	t = t.strip_edges().to_lower()
+	if t.length() < 2: return out
+	for k in KINDS:
+		for q in entries(r, k[0], "", t): out.append(q + [hit(q[1], t)])
+	for q in IDEAS: # and what the pages of ideas say
+		if hit(q[1], t) == 0 and bare(q[2]).to_lower().contains(t): out.append(["idea:" + q[0], q[1], "mentions it", "", 0])
+	out.sort_custom(func(x, y): return x[4] > y[4])
+	return out
+
+static func ruler(o: String) -> String: return Court.big(Court.RULER[o]).trim_prefix("The ")
+
+static func exists(r: Realm, id: String) -> bool: return not page(r, id).is_empty()
+
+# ---------- pages ----------
+
+static func page(r: Realm, id: String) -> Dictionary: # n, sub, pic, facts [[label, words]], text [words], look (a spot on the map), town
+	var what := id.get_slice(":", 0)
+	var key := id.substr(what.length() + 1)
+	var p := {"id": id, "n": "", "sub": "", "pic": null, "facts": [], "text": [], "look": null, "town": -1, "bust": ""}
+	match what:
+		"idea":
+			for q in IDEAS:
+				if q[0] != key: continue
+				p.n = q[1]
+				p.sub = "How things work"
+				p.text = [q[2]]
+				return p
+		"nation":
+			if not Realm.LAND.has(key): return {}
+			var o := key
+			p.n = Realm.LAND[o][0]
+			p.sub = "Your country" if o == r.me.o else "A nation"
+			p.pic = Gilt.colours(r.nation(o), 0)
+			if Court.RULER.has(o): p.facts.append(["At its head", man(ruler(o))])
+			if War.CAPITAL.has(o) and r.town_id(War.CAPITAL[o]) >= 0: p.facts.append(["Capital", town(r, r.town_id(War.CAPITAL[o]))])
+			if o != r.me.o: p.facts.append(["With you", "At war" if r.hostile(o, r.me.o) else "Beside you" if r.allied(o, r.me.o) else "At peace"])
+			var foes: Array = Realm.LAND.keys().filter(func(x): return x != o and Realm.CAREER.has(x) and r.hostile(o, x))
+			p.facts.append(["At war with", "nobody" if foes.is_empty() else ", ".join(foes.map(func(x): return nation(x)))])
+			if Realm.CAREER.has(o): p.facts.append(["Will to fight", ["broken", "wavering", "firm", "strong"][clampi(int(Crown.land(r, o).will * 4.0), 0, 3)]])
+			p.facts.append(["Ruling people", "%s, %s" % [Kin.ruling(o), Kin.state_faith(o)]])
+			var held := range(r.towns.size()).filter(func(i): return r.towns[i].o == o and not r.is_village(i))
+			held.sort_custom(func(x, y): return float(r.towns[x].get("pop", 0.0)) > float(r.towns[y].get("pop", 0.0)))
+			p.facts.append(["Towns", "%d. The largest: %s" % [held.size(), ", ".join(held.slice(0, 8).map(func(i): return town(r, i)))] if not held.is_empty() else "none"])
+			var lead: Array = generals(r).filter(func(g): return g[1] == o)
+			if not lead.is_empty(): p.facts.append(["Generals", ", ".join(lead.map(func(g): return man(g[0])))])
+			var foot: Array = Data.T.keys().filter(func(k): return of_kind(k) == o and Data.T[k].k != "art")
+			var guns: Array = Data.T.keys().filter(func(k): return of_kind(k) == o and Data.T[k].k == "art")
+			if not foot.is_empty(): p.facts.append(["Regiments", ", ".join(foot.map(func(k): return a("unit:" + k, Data.T[k].n)))])
+			if not guns.is_empty(): p.facts.append(["Guns", ", ".join(guns.map(func(k): return a("gun:" + k, Data.T[k].n)))])
+			if Realm.RANKS.has(o): p.facts.append(["Ranks", ", ".join(Realm.RANKS[o])])
+			if Realm.CAREER.has(o): p.text.append("In April 1805: " + Realm.CAREER[o][2] + " " + Realm.CAREER[o][3])
+			return p
+		"man":
+			var o := ""
+			for c in Court.RULER: if ruler(c) == key: o = c
+			if o != "":
+				p.n = key
+				p.sub = "At the head of %s" % Realm.LAND[o][0]
+				p.bust = o
+				p.facts.append(["Country", nation(o)])
+				if War.CAPITAL.has(o) and r.town_id(War.CAPITAL[o]) >= 0: p.facts.append(["Sits at", town(r, r.town_id(War.CAPITAL[o]))])
+				if o == r.me.o: p.facts.append(["Your standing", Court.word(r)])
+				p.text.append("He decides over your career, and war and peace are made at his court. See {idea:court|Orders and the court}.")
+				return p
+			for g in generals(r):
+				if g[0] != key: continue
+				var army: Dictionary = g[2]
+				var x: Dictionary = People.general(r, army)
+				p.n = key
+				p.sub = "%s general" % Realm.LAND[g[1]][1]
+				p.bust = g[1]
+				p.facts.append(["Serves", nation(g[1])])
+				p.facts.append(["Leads", army.n])
+				p.facts.append(["Strength", report(r, army)])
+				if People.KNOWN.has(key): p.facts.append(["Remembered as", " and ".join(People.KNOWN[key])])
+				if Intent.FAV.has(key): p.facts.append(["Inclined to", Intent.NAME[Intent.FAV[key]]])
+				if g[1] == r.me.o or r.allied(g[1], r.me.o): p.facts.append(["Of you he thinks", People.opinion(x)])
+				if r.seen(army) or g[1] == r.me.o or r.allied(g[1], r.me.o): p.look = army.p
+				elif r.me.news.has(army.id): p.look = r.me.news[army.id].p
+				p.text.append("How enemy generals fight, and what your own report of them: {idea:sight|What you see in battle}. What you know of an army on the map: {idea:scouts|What you know}.")
+				return p
+		"officer":
+			for o in his_officers(r):
+				if o.n != key: continue
+				p.n = key
+				p.sub = "Your officer"
+				p.bust = "officer"
+				p.facts.append(["Known as", "%s: %s" % [Realm.TRAIT[o.t][0], Realm.TRAIT[o.t][1]]])
+				p.facts.append(["Stars", str(int(o.s))])
+				p.facts.append(["Fights", str(int(o.get("fights", 0)))])
+				for post in r.me.get("posts", {}):
+					var holder = r.me.posts[post]
+					if holder is Dictionary and holder.get("n", "") == key or holder is String and holder == key: p.facts.append(["Post", Staff.POST[post][0]])
+				for b in r.me.brig: if b.chief.get("n", "") == key: p.facts.append(["Leads", b.n])
+				for c in r.me.corps: if c.chief.get("n", "") == key: p.facts.append(["Leads", c.get("n", "a corps")])
+				if float(o.get("hurt", -1.0)) > r.day: p.facts.append(["Wounded", "back in %d days" % int(float(o.hurt) - r.day)])
+				if o.has("pay"): p.facts.append(["Pay", "%d francs a month" % int(o.pay)])
+				if o.get("life", {}).size() > 0: p.text.append(Life.story(o.life))
+				p.text.append("{idea:officers|Officers} and the {idea:staff|staff}.")
+				return p
+		"town":
+			var i := int(key)
+			if not key.is_valid_int() or i < 0 or i >= r.map.towns.size(): return {}
+			var t: Dictionary = r.towns[i]
+			var ours: bool = t.o == r.me.o or r.allied(t.o, r.me.o)
+			p.n = r.map.towns[i].n
+			p.sub = "%s in %s" % ["Village" if r.is_village(i) else "Town", r.region(i)]
+			p.town = i
+			p.look = r.town_pos(i)
+			p.facts.append(["Belongs to", nation(t.o)])
+			p.facts.append(["Region", a("region:%d" % int(r.map.towns[i].r), r.region(i))])
+			var pop := float(t.get("pop", 0.0))
+			if pop > 0.0: p.facts.append(["People", num(pop) if ours else "about " + num(round(pop / 500.0) * 500.0 if pop >= 750.0 else 500.0)])
+			if str(r.map.towns[i].get("g", "")) != "": p.facts.append(["Known for", str(r.map.towns[i].g)])
+			if not r.is_village(i): p.facts.append(["Walls", ["none", "a palisade on a bank", "an old town wall", "bastions behind a ditch", "a great fortress"][clampi(Siege.walls(r, i), 0, 4)]])
+			if r.harbour.has(i): p.facts.append(["Harbour", "yes"])
+			p.facts.append(["From you", "%d km" % roundi(r.town_pos(i).distance_to(r.me.p))])
+			p.facts.append(["Trust in its ruler", Kin.word(Kin.trust(r, i)) + ((", %d" % int(Kin.trust(r, i))) if ours else "")])
+			var folk: Array = Kin.of(r, i).filter(func(g): return g.pop > 0.0)
+			if not folk.is_empty(): p.facts.append(["Who lives there", ", ".join(folk.slice(0, 5).map(func(g): return str(g.n)))])
+			if ours and not r.is_village(i):
+				var b: Dictionary = t.get("b", {})
+				var have: Array = b.keys().filter(func(k): return int(b[k]) > 0 and City.BUILD.has(k))
+				if not have.is_empty(): p.facts.append(["Buildings", ", ".join(have.map(func(k): return "%s %d" % [City.BUILD[k][0], int(b[k])]))])
+			if str(t.get("gov", "")) == "me": p.facts.append(["Governed by", "you"])
+			var mine: Array = range(r.towns.size()).filter(func(j): return r.is_village(j) and int(r.boss[j]) == i)
+			if not mine.is_empty(): p.facts.append(["Its villages", ", ".join(mine.slice(0, 10).map(func(j): return town(r, j)))])
+			if r.is_village(i) and int(r.boss[i]) >= 0: p.facts.append(["Market town", town(r, int(r.boss[i]))])
+			p.text.append("{idea:towns|Towns}, {idea:peoples|peoples and trust}, {idea:sieges|sieges}.")
+			return p
+		"region":
+			var i := int(key)
+			if not key.is_valid_int() or i < 0 or i >= r.map.regions.size(): return {}
+			p.n = r.map.regions[i].n
+			p.sub = "Region"
+			var cap := int(r.map.regions[i].c)
+			p.look = r.town_pos(cap)
+			p.facts.append(["Capital", town(r, cap)])
+			p.facts.append(["Belongs to", nation(r.towns[cap].o)])
+			var inside: Array = range(r.towns.size()).filter(func(j): return int(r.map.towns[j].r) == i)
+			p.facts.append(["Towns", ", ".join(inside.filter(func(j): return not r.is_village(j)).map(func(j): return town(r, j)))])
+			var small: Array = inside.filter(func(j): return r.is_village(j))
+			if not small.is_empty(): p.facts.append(["Villages", ", ".join(small.map(func(j): return town(r, j)))])
+			var folk := {}
+			for j in inside: for g in Kin.of(r, j): folk[g.n] = float(folk.get(g.n, 0.0)) + float(g.pop)
+			var names := folk.keys()
+			names.sort_custom(func(x, y): return folk[x] > folk[y])
+			if not names.is_empty(): p.facts.append(["Who lives there", ", ".join(names.slice(0, 5))])
+			return p
+		"unit", "gun":
+			if not Data.T.has(key): return {}
+			var d: Dictionary = Data.T[key]
+			var o := of_kind(key)
+			p.n = d.n
+			p.sub = "%s %s" % [Realm.LAND[o][1] if o != "" else "", {"inf": "infantry", "cav": "cavalry", "art": "artillery"}[d.k]]
+			p.pic = Gilt.card(key)
+			if o != "": p.facts.append(["Nation", nation(o)])
+			p.facts.append(["Men", str(int(d.men))])
+			if d.k == "art":
+				p.facts.append(["Guns", "%d, %s" % [int(d.guns), str(d.get("arm", ""))]])
+				p.facts.append(["Reach", "%d m%s" % [int(d.far), "" if not d.has("lob") else ", shells in a high arc"]])
+				p.facts.append(["Canister inside", "%d m" % int(d.can)])
+				p.facts.append(["Reloading", "%d seconds" % int(d.load)])
+				p.facts.append(["Rounds a gun", str(int(d.ammo))])
+			else:
+				if d.has("acc"):
+					p.facts.append(["Accuracy", str(int(d.acc))])
+					p.facts.append(["Reloading skill", str(int(d.rel))])
+					p.facts.append(["Cartridges", str(int(d.ammo))])
+					p.facts.append(["Reach", "%d m" % int(d.get("reach", 90.0))])
+				p.facts.append(["Melee", "attack %d, defence %d, charge %d" % [int(d.atk), int(d.def), int(d.chg)]])
+				p.facts.append(["Pace", "walk %.1f, run %.1f m a second" % [float(d.walk), float(d.run)]])
+			p.facts.append(["Courage", str(int(d.mor))])
+			p.facts.append(["Discipline", "%d of 10" % roundi(float(d.disc) * 10.0)])
+			if d.get("steel", 0.0) > 0.0: p.facts.append(["Armour", "a cuirass, front and back" if d.get("back", false) else "a breastplate"])
+			if d.get("scare", false): p.facts.append(["Feared", "lesser troops near them lose heart"])
+			if Realm.COST.has(key): p.facts.append(["Costs", "%s francs, then %d a month" % [num(Realm.COST[key][0]), int(Realm.COST[key][1])]])
+			var need := Muster.needs(key)
+			if not need.is_empty(): p.facts.append(["Raised where there is", ", ".join(need.keys().map(func(b): return "%s of level %d" % [City.BUILD[b][0].to_lower() if City.BUILD.has(b) else b, int(need[b])]))])
+			var yours: Array = r.me.units.filter(func(u): return u.k == key)
+			if not yours.is_empty(): p.facts.append(["Yours", ", ".join(yours.map(func(u): return a("reg:" + u.n, u.n)))])
+			p.text.append({"inf": "{idea:forms|Formations}, {idea:morale|courage} and {idea:tired|tiredness}. How to get them: {idea:recruit|recruiting}.", "cav": "{idea:horse|Cavalry}, {idea:morale|courage}. How to get them: {idea:recruit|recruiting}.", "art": "{idea:cannon|Artillery}. How to get them: {idea:recruit|recruiting}."}[d.k])
+			p.text.append("The numbers are those of a new regiment. {idea:experience|Experience} makes yours better.")
+			return p
+		"reg":
+			for u in r.me.units:
+				if u.n != key: continue
+				p.n = key
+				p.sub = "Your regiment"
+				p.pic = Gilt.card(u.k)
+				p.facts.append(["Kind", a(("gun:" if Data.T[u.k].k == "art" else "unit:") + u.k, Data.T[u.k].n)])
+				p.facts.append(["Men", "%d of %d" % [int(u.men), int(Data.T[u.k].men)]])
+				p.facts.append(["Experience", "%s (%d)" % [Realm.LEVEL[Realm.level(u)], int(u.xp)]])
+				p.facts.append(["Fights", str(int(u.get("fights", 0)))])
+				if int(u.get("b", -1)) >= 0 and int(u.b) < r.me.brig.size():
+					var b: Dictionary = r.me.brig[int(u.b)]
+					p.facts.append(["Brigade", b.n + ((", under " + a("officer:" + b.chief.n, b.chief.n)) if not b.chief.is_empty() else "")])
+				if not u.get("names", []).is_empty(): p.facts.append(["On its flag", ", ".join(u.names.map(func(x): return str(x)))])
+				for s in u.get("story", []).slice(-12): p.text.append("%s: %s" % [r.date_text(float(s.d)), str(s.t)])
+				return p
+	return {}
+
+# ---------- the window ----------
+
+static func open(c: Campaign, id := "", push := true, list := "") -> void: # list: keep this list on the left, whatever the page is
+	var r := c.realm
+	if id == "" and at >= 0: id = trail[at]
+	if id == "" or not exists(r, id): id = "idea:start"
+	if push and (at < 0 or trail[at] != id):
+		trail = trail.slice(0, at + 1)
+		trail.append(id)
+		at = trail.size() - 1
+	var what := id.get_slice(":", 0)
+	kind = list if list != "" else {"region": "town", "reg": "unit"}.get(what, what)
+	if what == "reg" and list == "": sift["unit"] = "me"
+	var tall := c.ui_height() - 122.0 - 114.0 - 60.0
+	var cols := c.open("lore", [360, 780])
+	var v: VBoxContainer = cols[0]
+	v.add_child(Paper.title("Encyclopedia", 26))
+	var e := LineEdit.new()
+	e.name = "Seek"
+	e.placeholder_text = "Search every page"
+	e.text = word
+	e.add_theme_font_size_override("font_size", 17)
+	v.add_child(e)
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 4)
+	g.add_theme_constant_override("v_separation", 4)
+	v.add_child(g)
+	for k in KINDS:
+		var b := Paper.button(k[1], func(): word = ""; open(c, "", false, k[0]))
+		b.add_theme_font_size_override("font_size", 14)
+		b.custom_minimum_size = Vector2(174, 30)
+		if k[0] == kind and word == "": b.add_theme_color_override("font_color", Paper.TITLE)
+		g.add_child(b)
+	if kind in ["man", "town", "unit", "gun"] and word == "":
+		var all := entries(r, kind)
+		var nats := []
+		for q in all: if not q[3] in nats and q[3] != "me": nats.append(q[3])
+		nats.sort_custom(func(x, y): return Realm.LAND[x][0] < Realm.LAND[y][0])
+		if not sift.has(kind): sift[kind] = r.me.o if kind in ["unit", "gun"] else ""
+		var pick := OptionButton.new()
+		pick.name = "Sift"
+		pick.add_theme_font_size_override("font_size", 15)
+		pick.add_item("Every nation")
+		if kind == "unit": pick.add_item("Your own regiments")
+		var first := pick.item_count
+		for o in nats: pick.add_item(Realm.LAND[o][0])
+		pick.select(0 if sift[kind] == "" else 1 if sift[kind] == "me" else first + nats.find(sift[kind]) if sift[kind] in nats else 0)
+		pick.item_selected.connect(func(n: int):
+			sift[kind] = "" if n == 0 else "me" if n < first else nats[n - first]
+			open(c, "", false, kind))
+		v.add_child(pick)
+	list_ = c.scroll(v, maxf(160.0, tall - (210.0 if kind in ["man", "town", "unit", "gun"] else 170.0)), "lore_" + kind)
+	list_.add_theme_constant_override("separation", 0)
+	fill(c, id)
+	e.text_changed.connect(func(t: String):
+		word = t
+		fill(c, id))
+	show(c, cols[1], id, tall)
+
+static func fill(c: Campaign, id: String) -> void: # the list on the left
+	if not is_instance_valid(list_): return
+	for x in list_.get_children():
+		list_.remove_child(x)
+		x.queue_free()
+	var got: Array = find(c.realm, word) if word.strip_edges().length() >= 2 else entries(c.realm, kind, str(sift.get(kind, "")))
+	for q in got.slice(0, MANY):
+		var b := Paper.item(q[1], q[2], func(): open(c, q[0]), q[0] == id)
+		b.custom_minimum_size.y = 36
+		b.add_theme_font_size_override("font_size", 18)
+		list_.add_child(b)
+	if got.size() > MANY: list_.add_child(Paper.text("%d more. Type a few letters above to find one." % (got.size() - MANY), 14, Paper.FADED))
+	if got.is_empty(): list_.add_child(Paper.text("Nothing by that name." if word != "" else "Nothing here yet.", 15, Paper.FADED))
+
+static func words(c: Campaign, t: String, size := 16, col := Paper.INK) -> RichTextLabel:
+	var l := RichTextLabel.new()
+	l.bbcode_enabled = true
+	l.fit_content = true
+	l.scroll_active = false
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_override("normal_font", Paper.serif())
+	l.add_theme_font_size_override("normal_font_size", size)
+	l.add_theme_color_override("default_color", col)
+	l.text = bb(t, Paper.TITLE)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.meta_underlined = false
+	l.meta_clicked.connect(func(m): open(c, str(m)))
+	return l
+
+static func show(c: Campaign, v: VBoxContainer, id: String, tall: float) -> void: # the page on the right
+	var r := c.realm
+	var p := page(r, id)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	v.add_child(top)
+	var back := Paper.button("‹", func(): at -= 1; open(c, trail[at], false), at <= 0, "Back")
+	var on := Paper.button("›", func(): at += 1; open(c, trail[at], false), at >= trail.size() - 1, "Forward")
+	for b in [back, on]:
+		b.custom_minimum_size = Vector2(40, 34)
+		top.add_child(b)
+	back.name = "Back"
+	on.name = "Forward"
+	var name_ := Paper.title(p.n, 28)
+	name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	top.add_child(name_)
+	var shut := Paper.button("×", c.close)
+	shut.custom_minimum_size = Vector2(40, 34)
+	top.add_child(shut)
+	v.add_child(Paper.text(p.sub, 15, Paper.FADED))
+	v.add_child(HSeparator.new())
+	var low := c.scroll(v, tall - 96.0, "lore_" + id)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	low.add_child(head)
+	var pic: Control = null
+	if p.bust == "officer": pic = c.head_of(p.n, 110)
+	elif p.bust != "":
+		var t := TextureRect.new()
+		t.texture = Gilt.bust(p.n, r.nation(p.bust))
+		if t.texture != null: pic = t
+	elif p.pic != null:
+		var t := TextureRect.new()
+		t.texture = p.pic
+		pic = t
+	if pic is TextureRect:
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.custom_minimum_size = Vector2(110, 130)
+	if pic != null:
+		pic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		head.add_child(pic)
+	var facts := VBoxContainer.new()
+	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facts.add_theme_constant_override("separation", 5)
+	head.add_child(facts)
+	for f in p.facts:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var l := Paper.text(f[0], 15, Paper.FADED)
+		l.custom_minimum_size.x = 150
+		l.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(l)
+		row.add_child(words(c, f[1], 16))
+		facts.add_child(row)
+	for t in p.text: low.add_child(words(c, t, 17 if id.begins_with("idea:") else 15, Paper.INK if id.begins_with("idea:") else Paper.FADED.lightened(0.25)))
+	var acts := HBoxContainer.new()
+	acts.add_theme_constant_override("separation", 8)
+	if p.look != null:
+		var spot: Vector2 = p.look
+		acts.add_child(Paper.button("Show on the map", func():
+			c.close()
+			c.follow = false
+			c.framed = {}
+			c.look = spot
+			c.zoom = minf(c.dist, 190.0)))
+	if int(p.town) >= 0: acts.add_child(Paper.button("The people", func(): Census.open(c, int(p.town), "peoples")))
+	if id.begins_with("reg:"): acts.add_child(Paper.button("Army", func(): c.toggle("army")))
+	if id.begins_with("officer:"): acts.add_child(Paper.button("Officers", func(): c.toggle("staff")))
+	if acts.get_child_count() > 0: low.add_child(acts)
+	if id == "idea:start":
+		low.add_child(Paper.head("Read next"))
+		for k in ["travel", "buttons", "work", "money", "supply", "recruit", "scouts", "rules"]:
+			for q in IDEAS: if q[0] == k: low.add_child(words(c, a("idea:" + k, q[1]), 17))
+
+static func num(x: float) -> String: # 231,000
+	var s := str(int(x))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.right(3) + out
+		s = s.left(s.length() - 3)
+	return s + out

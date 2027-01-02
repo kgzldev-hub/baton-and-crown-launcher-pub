@@ -433,8 +433,8 @@
 			20
 		],
 		"data.gd": [
-			"cfbb321025052684ad5de3fce9dac9fd332da234b9e6c29f5b9a766ae2887c0e",
-			49817
+			"946fe911c3d99ffc8acd21a5dc94ed3d04528db2ce420804ba935e358a8fcc54",
+			51134
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -697,8 +697,8 @@
 			20
 		],
 		"intent.gd": [
-			"a28132438c75f3e994608716d4f5ee2b7571baab69987c2ca056a91c9bac6af7",
-			28019
+			"d31de3ccbd565888a3d1713a2f5c8b8b5b0979660aca5c0ec13e572a88e0c5ce",
+			34494
 		],
 		"intent.gd.uid": [
 			"8a3676fff9403b9e1fb9896dc8cd736256ef05ff8eecc3adc1a0caba5ca0bcc0",
@@ -789,15 +789,15 @@
 			19
 		],
 		"lore.gd": [
-			"55eb117098524462ea2380df5fbcaaeaa6123da7c444f36a1c5635f8f87257a3",
-			46633
+			"3b79fcfd5d27159dffe337cf32d35579498fba935efb2c4c7a51d9f35fe4e591",
+			47767
 		],
 		"lore.gd.uid": [
 			"eb32510294de06b2de73ec747fa72bf7fd6ec4db4a60533e18f051f500fb08e5",
 			20
 		],
 		"main.gd": [
-			"c12ad9830e1161cdac51fbfe36606fee722e66d75084711b22b54f6392a1f5b4",
+			"644e51f882f64cedbcb24ed7e1225e5a44e6834cac17bb974e1630d0a927a703",
 			182030
 		],
 		"main.gd.uid": [
@@ -1005,8 +1005,8 @@
 			20
 		],
 		"realm.gd": [
-			"4860dee5ec909f7fcf2caf809fd102a8d335d23b915e751206b511bd6be66f16",
-			123196
+			"d2be5e3935ca998525e521f0e4918744fc62506b8b4dea77bb5f2dd99fa5bfa3",
+			125229
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -1061,8 +1061,8 @@
 			20
 		],
 		"rules.gd": [
-			"b7de12c977434d9ea9139541cc95cca0b5e62763a70685a3b5d1774b10380287",
-			150475
+			"f0e17af277d6acc501328c6ede58d173bb84b31b373fa479535505c28b99edef",
+			152091
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1413,8 +1413,8 @@
 			19
 		],
 		"speech.gd": [
-			"39e15f5b24f5091c5885834d71b621bbbf980f9b067c1bdff9288f151bc15884",
-			18705
+			"78b3f57a977ab77aad47914a542f2d4f12c6d4246f7f97fe2510e5763ddc5974",
+			19223
 		],
 		"speech.gd.uid": [
 			"3b4b74cccf636d595e18befc1424258dc4775b7a1215057f7a9469e4a5c1f8fa",
@@ -1653,8 +1653,8 @@
 			20
 		]
 	},
-	"notes": "Version 0.092\n\nA beaten army has to get away, and a taken general is told.\n\n- A battle no longer ends the moment the enemy is beaten. His army marches off the field, and your cavalry can ride it down on the way. \"End the battle\" at the top ends it when you like; whoever is still on the field then gets away. It also ends when the last of them is gone, taken or cut down.\n- The same for you: when your army is beaten, the enemy's horse comes after your runners until they are off the field.\n- A general taken, killed or carried off is told in large letters in the middle of the screen, with the regiment that did it.\n- The prisoner rides with his captors under his own name (\"Prisoner of the 1st Hussars\"). The colonel who steps in has a smaller pin that says whom he replaces, and nobody can be sent after him.\n- \"Their general is taken\" (or killed, or wounded) stands among the reasons for a regiment's spirits for two minutes, for both armies.\n- Launcher: the soldiers, voices and sounds can now come from a second address, so the download has room to grow. Nothing changes for you.",
-	"version": "0.092",
+	"notes": "Version 0.093\n\nGenerals who know what to do when they are outnumbered.\n\n- An enemy commander with the weaker army looks at his ground. On a height or at the edge of a wood he stands and lets you come to him. On bad ground, with time left, he goes back to a better place first.\n- He strikes back with one corps at a mistake (guns left alone, a part of your line that is breaking) and returns to his line.\n- When the position is lost he retreats by halves: one half holds and fires while the other goes back, then they change, and at the end the army marches off the field. Before, most of his army walked away at once under your fire and was shot to pieces.\n- How long he holds goes by his character: stubborn, careful or bold. Your own corps generals do the same when they lead.\n- On the map: a computer army that lost a quarter of its men in one battle, or is down to about half its strength, goes home to friendly country to rest and fill up, and moves on if you follow. At three to one it gets out of your way, unless it stands before its capital or a great town.\n- Infantry screams from the first step of the sprint in a bayonet charge and keeps it up into the first seconds of the fight.\n- A page in the book: \"A general who is outnumbered\".",
+	"version": "0.093",
 	"look": {
 		"all": 763935065,
 		"bytes": 111619,
