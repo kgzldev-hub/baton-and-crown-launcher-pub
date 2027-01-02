@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"008ebf69e707bfb97535830da2426d315743e3a61ca74a20ec282f0b2aae5322",
-			14154
+			"cdb7098bdbe2a6653d2097ab5033aadceb50af47f4b75c3141bcdf93c595afdb",
+			14301
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"fa3a104e2ac69fad5afdd48a131cd3f87477b518a3424749985f38341dd173e3",
-			4725
+			"2d1cb6b32c6695b1ef946458465081761eaf4586b2216742ca3cdc947648d3a3",
+			4750
 		],
 		"abreast.gd": [
 			"ba787cff0fa2159f7441107614af5392e543e65398e5d6bdf83f12ea8b289775",
@@ -321,16 +321,16 @@
 			20
 		],
 		"camp.gd": [
-			"5e65e29b2c1044f5800eba761a69b6fc2b0c419add183c08c646af06ff0733b9",
-			27240
+			"d9fee1a617f623f3f984ad6e20f344c1bce4a7ba6cf4c52ff19173caff25fec7",
+			27407
 		],
 		"camp.gd.uid": [
 			"9f77a41f1fe6a9884851ab975a797434f117430faa88e410117389de56c1272a",
 			20
 		],
 		"campaign.gd": [
-			"159f718731acbf6cd6e5a857f8201fe5d281754d62cef5dfbe24b3f8b3b38cf9",
-			257093
+			"ff36bb3e6108bc91362ef0d4abf73341c581d4371745f0fb980245052d50e13f",
+			246918
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -625,8 +625,8 @@
 			19
 		],
 		"handy.gd": [
-			"cbfb9fc52c58578eea08d3df416e6b5fcc0027a49863c48ed22ae9b03da4c6d8",
-			23606
+			"a379dae1f9b8d2da50c5c3d52e38245f67cb42365dca08311b0522a2b063651c",
+			23920
 		],
 		"handy.gd.uid": [
 			"f1f0ff98ded6753bcc9b52b2bc2d69e9820fb3a6907775bfcbb31f0d426fd6f6",
@@ -764,8 +764,16 @@
 			"a5dd82f228efbfac8a30d9cb59cab52536ceb115a7b07071833d99bf9c1dd4a6",
 			19
 		],
+		"lore.gd": [
+			"aa00c4956a564a4712186348364c61c7ee702c8b4f6ca1623d4fe05a095867ec",
+			42338
+		],
+		"lore.gd.uid": [
+			"eb32510294de06b2de73ec747fa72bf7fd6ec4db4a60533e18f051f500fb08e5",
+			20
+		],
 		"main.gd": [
-			"f0dfd23812ea2eb8589c09501d2e05974778cb23772c78f8098cbb7cf197982e",
+			"6ef2078a2bd6a688ff0e7ad82aeb117b8b5289d7feef26be754ecae301d6d5a4",
 			180484
 		],
 		"main.gd.uid": [
@@ -889,8 +897,8 @@
 			20
 		],
 		"paper.gd": [
-			"0e07493e902d63a368902d714aa55f4c6c1a5c650006e1bb301d66284fcc2fb3",
-			40019
+			"a75974b40204389b7bde59ff8c326e78774252ebb98df607c80bc0a081016a05",
+			40288
 		],
 		"paper.gd.uid": [
 			"a5ec54adbd0a942fd10e961529fa548e8964804422fd07890f10f22537b8b458",
@@ -973,8 +981,8 @@
 			20
 		],
 		"realm.gd": [
-			"81604a534c5fa6b41efda7eac8132d80b4899d6604a69d2981a8b21219ea7a65",
-			120205
+			"12be836b47f7d077bb08c993c96910fb51ae89845356aafb759378d1a8a929de",
+			120254
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -1029,8 +1037,8 @@
 			20
 		],
 		"rules.gd": [
-			"afddb6f6a39b05c4cf7708fdd8440c7c9ca7286162827319830ab1a3ab49b934",
-			126284
+			"952963dcdffdc440931db3768adeb3bd71f623e83a83cf58f4c1c23561633d4b",
+			130907
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1614,6 +1622,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# The peoples of a town\nEvery town now shows who lives there: each people, its share, and how far it trusts your rule, from bitter to devoted. Click the sign \"Peoples\" on a town, or right-click a town and choose \"The people\". Bread, safe roads, fair taxes, work and their own church win trust; taken grain, burnt fields, sieges and a losing war cost it. A conquered town takes two to three years of good treatment to win. Low trust means less tax and a town nearer to a rising.\n\n# Five ways to deal with a people\nIn a town you govern: win them over, pay them to leave, suppress, repress or deport. Before you give the order the page shows what it takes (francs, soldiers, months) and what it leads to: hands and taxes lost, deaths on the road, what those who stay and their kin elsewhere will think, what it does to your name, and which town gains the people you drive out.\n\n# Other rulers do it too\nOther states use the same five steps on their own towns, pay for them from their chests and need the same soldiers. Their refugees may arrive in your towns. You hear of it at once only nearby; otherwise the newspapers bring it days late, and not always right.\n\n# Settlers are real people\nFounding a place now asks who goes there: veterans who have earned their rest, wounded who will not march again, families who follow the army, colonists from home. Settlers trust you from the start.\n\n# Prisoners\nA Prisoners window, reached from Camp (H). Prisoners eat from your wagons when you are cut off and some slip away each night. March them to a depot under an escort of your own men: they really walk there and enemy horse can free them on the road. Propose an exchange, or answer the enemy's offer on your desk. Give them spades and they dig with your engineers. Men of the small states take your coat far more easily than men of a great power, and desert again more easily too.\n\n# How prisoners are treated is remembered\nYou can have prisoners shot or order no quarter, at a heavy price to your name, your standing at court and your men's spirits; the enemy then stops yielding to you and does the same to yours. If they did it to your men first, your army sees it as justice and your aide asks what you order. It is forgotten slowly.\n\n# The computer does it too\nA winning computer army leads its prisoners along, is slowed by them, hands them over in its own towns, and sometimes gives no quarter. Beat an army that leads your men along and they are free. The governments exchange prisoners every month.\n\n# Prisoners march with you\nPrisoners march inside your army and slow it, the more of them for each of your men the slower, up to a quarter. The top bar shows them. Or send them off: the escort takes them to the nearest depot town. Computer armies with many prisoners send such columns too, and your cavalry can free your men from them on the road.",
-	"version": "0.085"
+	"notes": "# The encyclopedia\nPress F1 on the campaign map, or the new round button \"Book\". It has pages for how things work, every nation, its head of state and generals, your officers, towns and regions, every kind of regiment and every battery. Type in the box at the top to search all of it, and pick a nation to narrow a list.\n\n# Names are links\nEvery gold name in a page opens its own page, and the arrows at the top go back and forward. Right-click a town or an army on the map and choose \"In the book\"; a regiment's card on the Army screen has the same, and so have the nations on the Diplomacy page.\n\n# Only what you know\nOf an enemy army the book says what was last reported to you and how old the report is, or that there is no report. Foreign towns are described in words, your own in figures.\n\n# A guide that fits the game as it is now\nThe old help text is rewritten: \"Your first days\" tells you what to do at the start and what to read next, and there are pages for supply and being cut off, winter quarters, prisoners, the peoples of a town, roads, rivers and bridges, and the rules the computer shares with you. Nothing is forced on you and the start is as it was.",
+	"version": "0.086"
 }
