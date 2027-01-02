@@ -1,0 +1,340 @@
+class_name Trade
+# The economy of the campaign: what villages make, what towns use up and turn into other goods, what things cost, and the
+# wagons that carry it all. No drawing in here. The state lives in Realm.towns, so it is saved with everything else.
+# Every load is a real thing: it is made somewhere, carried by a wagon, and used up or stolen.
+
+# name, usual price of a load in francs
+const GOODS := {"grain": ["Grain", 8], "flour": ["Flour", 12], "salt": ["Salt", 12], "wool": ["Wool", 14], "wine": ["Wine", 18], "iron": ["Iron", 22], "cloth": ["Cloth", 30], "horses": ["Horses", 38],
+	"tools": ["Tools", 40], "sugar": ["Sugar and coffee", 52], "uniforms": ["Uniforms", 58], "silk": ["Silk", 70], "muskets": ["Muskets", 74], "powder": ["Powder and shot", 46], "cannon": ["Cannon", 150]}
+# loads a town uses in a day for each point of its size
+const USE := {"flour": 0.26, "salt": 0.05, "wine": 0.10, "cloth": 0.05, "tools": 0.035, "sugar": 0.022, "silk": 0.016, "horses": 0.012}
+# what workshops make: out of what, how much comes out of one load, loads a day for each point of size
+const SHOP := {"flour": ["grain", 1.0, 0.36], "cloth": ["wool", 0.6, 0.05], "uniforms": ["cloth", 0.65, 0.028], "tools": ["iron", 0.7, 0.055], "muskets": ["iron", 0.42, 0.022], "powder": ["salt", 0.7, 0.024], "cannon": ["iron", 0.2, 0.014]}
+const ARMS := ["Paris", "Liège", "Turin", "Vienna", "Prague", "Nuremberg", "Brescia"] # besides the places known for their muskets
+const VILLAGE := ["salt", "tools"]  # what villagers buy. They also sell grain and whatever their village makes
+# what it takes to raise a full regiment, besides men and money
+const KIT := {"inf": {"uniforms": 3.0, "muskets": 3.0}, "cav": {"uniforms": 1.0, "horses": 4.0}, "art": {"iron": 4.0, "horses": 2.0}}
+const RAW := {"uniforms": 0.0, "muskets": 2.0} # National Guards and garrison troops bring their own coats
+
+static func size(r: Realm, i: int) -> float:
+	return float(r.map.towns[i].w)
+
+static func arms(r: Realm, i: int) -> bool:
+	return r.map.towns[i].g == "muskets" or r.map.towns[i].n in ARMS
+
+static func deals_in(r: Realm, i: int) -> Array: # what is bought and sold here
+	if not r.is_village(i): return GOODS.keys()
+	var l := ["grain"]
+	if not r.map.towns[i].g in l: l.append(r.map.towns[i].g)
+	for g in VILLAGE: if not g in l: l.append(g)
+	return l
+
+static func want(r: Realm, i: int, g: String) -> float: # the store a place likes to keep: about three weeks
+	return r.wants[i].get(g, 2.0)
+
+static func wants(r: Realm, i: int) -> Dictionary:
+	var w := size(r, i)
+	var l := {}
+	if r.is_village(i):
+		for g in deals_in(r, i): l[g] = 3.0 if g in VILLAGE else 8.0
+		return l
+	for g in GOODS: l[g] = 2.0 + float(USE.get(g, 0.0)) * w * 22.0
+	for g in SHOP: if makes(r, i, g): l[SHOP[g][0]] += SHOP[g][2] * w * 16.0
+	if w >= 2.0:
+		for g in ["uniforms", "muskets", "horses"]: l[g] += 2.0 + 1.6 * w
+		l.powder += 2.0 + 1.8 * w
+	l.cannon = 1.0 + 1.2 * w if arms(r, i) else 0.4 * w
+	return l
+
+static func makes(r: Realm, i: int, g: String) -> bool:
+	if r.is_village(i): return false
+	match g:
+		"muskets", "cannon": return arms(r, i)
+		"powder": return arms(r, i) or size(r, i) >= 5.0
+		"uniforms": return size(r, i) >= 3.0 or r.map.towns[i].g == "cloth"
+		"cloth": return size(r, i) >= 2.0
+	return true
+
+static func price(r: Realm, i: int, g: String, extra := 0.0) -> float: # plenty makes it cheap, shortage makes it dear
+	var s: float = r.towns[i].stock.get(g, 0.0) + extra
+	return GOODS[g][1] * clampf(pow((want(r, i, g) + 4.0) / (maxf(0.0, s) + 4.0), 0.62), 0.45, 2.6) * (0.72 if r.is_village(i) and not g in VILLAGE else 1.0) # cheapest at the source
+
+static func share(r: Realm, i: int, g: String) -> float: # price against the usual one
+	return price(r, i, g) / GOODS[g][1]
+
+static func put(r: Realm, i: int, g: String, n: float) -> void:
+	r.towns[i].stock[g] = maxf(0.0, r.towns[i].stock.get(g, 0.0) + n)
+
+static func open_up(r: Realm) -> void: # fills the stores of any place that has none: a new game, or a campaign from before v0.020
+	for i in r.towns.size():
+		var t: Dictionary = r.towns[i]
+		if t.has("stock"): continue
+		t.merge({"stock": {}, "due": {}, "rich": randf_range(0.5, 0.7), "calm": 0.75 if t.o == r.map.towns[i].o else 0.35, "safe": 0.8, "scar": 0.0, "grudge": 0.0, "lack": [], "cart": randf() * 6.0})
+		for g in deals_in(r, i):
+			var k := randf_range(0.75, 1.25)
+			if r.map.towns[i].g == g: k *= 2.2
+			t.stock[g] = want(r, i, g) * k
+
+# ---------- a day in every place ----------
+
+static func hours(r: Realm, from: float, to: float) -> void: # every place gets its turn once a day, one after the other, so no moment is heavy
+	var n := r.towns.size()
+	for k in range(int(from * n), int(to * n)):
+		var i := k % n
+		if r.is_village(i): village(r, i)
+		else: town(r, i)
+
+static func own_make(r: Realm, i: int, g: String) -> float: # loads a day of what the place is known for
+	var k := clampf(14.0 / GOODS[g][1], 0.27, 1.15)
+	if g in ["muskets", "tools", "uniforms"]: k *= 0.55
+	elif g == "horses": k *= 0.8
+	return (1.35 if r.is_village(i) else 0.45 + 0.30 * size(r, i)) * k
+
+static func slack(r: Realm, i: int, g: String) -> float: # nobody goes on making what lies about unsold
+	return clampf(2.6 - r.towns[i].stock.get(g, 0.0) / maxf(1.0, want(r, i, g)) * 0.75, 0.0, 1.0)
+
+static func village(r: Realm, i: int) -> void:
+	var t: Dictionary = r.towns[i]
+	var work: float = (1.0 - t.scar) * (0.75 if r.winter() else 1.08)
+	var g: String = r.map.towns[i].g
+	put(r, i, g, own_make(r, i, g) * work * slack(r, i, g))
+	put(r, i, "grain", 0.40 * work * slack(r, i, "grain"))
+	for q in VILLAGE: if q != g: put(r, i, q, -0.06)
+	t.scar = maxf(0.0, t.scar - 0.012)
+	t.grudge = maxf(0.0, t.grudge - 0.006)
+	t.rich = move_toward(t.rich, 0.65 * (1.0 - t.scar) + 0.1, 0.006)
+	t.calm = move_toward(t.calm, (0.85 if t.o == r.map.towns[i].o else 0.4) * (1.0 - 0.7 * t.scar), 0.012)
+	t.cart -= 1.0
+	if t.cart <= 0.0: cart(r, i)
+
+static func town(r: Realm, i: int) -> void:
+	var t: Dictionary = r.towns[i]
+	var w := size(r, i)
+	var shut: bool = t.siege > 0.5
+	var g: String = r.map.towns[i].g
+	var hands: float = 0.55 + 0.6 * t.rich
+	if not shut:
+		put(r, i, g, own_make(r, i, g) * hands * slack(r, i, g))
+		put(r, i, "grain", 0.11 * w * slack(r, i, "grain")) # its own fields and gardens
+		put(r, i, "wool", 0.02 * w * slack(r, i, "wool"))
+		if g == "sugar" and r.war: put(r, i, g, -own_make(r, i, g) * 0.3) # the Royal Navy
+	for q in SHOP:
+		if not makes(r, i, q): continue
+		var s: Array = SHOP[q]
+		var use_: float = minf(t.stock.get(s[0], 0.0), s[2] * w * hands * slack(r, i, q) * (1.7 if g == q else 1.0))
+		if q != "flour" and price(r, i, q) * s[1] < price(r, i, s[0]) * 1.02: continue # it does not pay
+		put(r, i, s[0], -use_)
+		put(r, i, q, use_ * s[1])
+	var met := 0.0
+	for q in USE:
+		var need: float = USE[q] * w * (0.7 + 0.5 * t.rich) * (1.0 if q == "flour" else clampf(1.55 - 0.55 * share(r, i, q), 0.25, 1.1)) # when it is dear they do with less
+		var had: float = t.stock.get(q, 0.0)
+		if q != "flour": met += minf(1.0, had / maxf(0.5, want(r, i, q) * 0.9)) / (USE.size() - 1.0)
+		put(r, i, q, -need)
+	var fed := bread_days(r, i) / 8.0
+	var home: bool = t.o == r.map.towns[i].o
+	t.safe = minf(1.0, t.safe + 0.008)
+	var good: float = 0.22 * minf(1.0, fed) + 0.52 * met + 0.18 * t.safe + (0.08 if home else 0.0) - (0.4 if shut else 0.0)
+	t.rich = move_toward(t.rich, clampf((good - 0.42) * 1.6, 0.02, 1.0), 0.008)
+	t.calm = move_toward(t.calm, clampf(0.40 * minf(1.0, fed) + 0.20 * t.rich + 0.15 * t.safe + (0.25 if home else 0.0) - (0.2 if shut else 0.0), 0.0, 1.0), 0.012)
+	if fed < 0.12 and int(r.day) % 9 == i % 9 and w >= 3.0: r.say("Bread is running out in %s." % r.map.towns[i].n)
+
+static func bread_days(r: Realm, i: int) -> float: # how long the flour lasts
+	return r.towns[i].stock.get("flour", 0.0) / maxf(0.05, USE.flour * size(r, i) * (0.7 + 0.5 * r.towns[i].rich))
+
+static func armies(r: Realm) -> void: # armies eat, and replacements need coats and muskets
+	for p in r.parties:
+		if p.kind != "army": continue
+		var n := r.men(p.units)
+		var need := n * 0.00040
+		var i := r.near_town(p.p)
+		p.fed = 1.0
+		if r.town_pos(i).distance_to(p.p) < 30.0 and r.towns[i].siege < 0.5 and not r.hostile(r.towns[i].o, p.o):
+			var got: float = minf(need, r.towns[i].stock.get("flour", 0.0) * 0.5)
+			put(r, i, "flour", -got)
+			need -= got
+		if need > 0.05: # the rest is taken from the villages around
+			var from := []
+			for q in r.map.towns.size():
+				if r.is_village(q) and r.towns[q].scar < 0.8 and r.pos[q].distance_to(p.p) < 38.0: from.append(q)
+			var got := 0.0
+			for q in from:
+				var x: float = minf(need / from.size(), r.towns[q].stock.get("grain", 0.0) * 0.5 + 0.4 * (1.0 - r.towns[q].scar))
+				put(r, q, "grain", -x)
+				r.towns[q].scar = minf(0.85, r.towns[q].scar + x * (0.05 if r.hostile(r.towns[q].o, p.o) else 0.025))
+				got += x
+			p.fed = clampf(1.0 - (need - got) / maxf(0.1, n * 0.00040), 0.0, 1.0)
+
+static func dress(r: Realm, i: int, men_: float) -> float: # coats and muskets for replacements. Returns how many can be fitted out, 0.4 to 1
+	var need := men_ / 150.0
+	var got := 1.0
+	for g in ["uniforms", "muskets"]:
+		got = minf(got, r.towns[i].stock.get(g, 0.0) / maxf(0.01, need))
+	got = clampf(got, 0.0, 1.0)
+	for g in ["uniforms", "muskets"]: put(r, i, g, -need * got)
+	return 0.4 + 0.6 * got # the depots always send some men in old coats
+
+# ---------- wagons ----------
+
+static func market_for(r: Realm, i: int) -> int: # its own market town, unless another one not far off pays much better
+	var t: Dictionary = r.towns[i]
+	var top := -1
+	var score := 0.0
+	var l: Array = [r.boss[i]] + r.near[i].slice(0, 6)
+	for q in l:
+		if q < 0 or r.towns[q].siege > 0.5 or r.hostile(r.towns[q].o, t.o): continue
+		var d: float = r.pos[i].distance_to(r.pos[q])
+		if q != r.boss[i] and d > 130.0: continue
+		var s := 0.0
+		for g in [r.map.towns[i].g, "grain"]: s += price(r, q, g, float(r.towns[q].due.get(g, 0.0))) * minf(9.0, t.stock.get(g, 0.0))
+		s *= (1.25 if q == r.boss[i] else 1.0) - d * 0.0012
+		if s > score:
+			score = s
+			top = q
+	return top
+
+static func cart(r: Realm, i: int) -> void: # a village sends what it can spare to market
+	var t: Dictionary = r.towns[i]
+	t.cart = 2.0
+	if t.has("occ") and r.hostile(t.occ, t.o): return # an enemy fort holds the village
+	var to := market_for(r, i)
+	if to < 0: return
+	var load_ := {}
+	var n := 0.0
+	for g in ["grain", r.map.towns[i].g]:
+		if load_.has(g): continue
+		var x: float = minf(9.0, t.stock.get(g, 0.0) - (3.0 if g == "grain" else 1.0))
+		if x < 1.0 or price(r, to, g, float(r.towns[to].due.get(g, 0.0))) < GOODS[g][1] * 0.52: continue # not worth the journey
+		load_[g] = x
+		n += x
+	if n < 5.0: return
+	for g in load_: put(r, i, g, -load_[g])
+	t.cart = 5.0
+	send(r, "Wagons from %s" % r.map.towns[i].n, t.o, i, to, load_)
+	for g in VILLAGE: if t.stock.has(g): t.stock[g] = maxf(t.stock[g], 3.0) # they bring back salt and tools
+
+static func send(r: Realm, name_: String, o: String, from: int, to: int, load_: Dictionary) -> Dictionary:
+	for g in load_: r.towns[to].due[g] = r.towns[to].due.get(g, 0.0) + load_[g]
+	var p := r.spawn({"kind": "trader", "o": o, "n": name_, "p": r.town_pos(from), "load": load_, "from": from, "to": to, "gold": randf_range(20, 90),
+		"units": [{"k": "xx_band", "men": randi_range(12, 26) if name_.begins_with("Wagons") else randi_range(22, 48), "xp": 0.0, "n": "Convoy guards", "kills": 0, "fights": 0}]})
+	ride(r, p, from, to)
+	return p
+
+static func ride(r: Realm, p: Dictionary, from: int, to: int) -> bool: # by road, or by ship where there is no road
+	if r.isle[from] == r.isle[to]: return r.send(p, r.town_pos(to))
+	p.path = r.voyage(from, to)
+	if p.path.is_empty(): return false
+	p.sail = true
+	return true
+
+static func best(r: Realm, i: int, o: String, load_ := 26.0) -> Dictionary: # the best business from here: what to carry, and where
+	var top := {}
+	var score := 1.0
+	for g in deals_in(r, i):
+		var have: float = r.towns[i].stock.get(g, 0.0)
+		if have < (4.0 if g != "cannon" else 2.0) or have < want(r, i, g) * 0.35: continue
+		var n := minf(load_ * clampf(30.0 / GOODS[g][1], 0.5, 1.0), have * 0.4)
+		var cost := price(r, i, g, -n * 0.5) * 1.03
+		for d in r.near[i]:
+			if r.towns[d].siege > 0.5 or r.hostile(r.towns[d].o, o): continue
+			if r.isle[d] != r.isle[i] and (r.shut.has(d) or r.shut.has(i)) and randf() > 0.12: continue # few slip past a blockade
+			var gain: float = (price(r, d, g, float(r.towns[d].due.get(g, 0.0)) + n * 0.5) - cost) * n - r.pos[i].distance_to(r.pos[d]) * 0.10
+			gain *= randf_range(0.6, 1.4)
+			if gain > score:
+				score = gain
+				top = {"g": g, "to": d, "n": n, "gain": gain}
+	return top
+
+static func merchant(r: Realm) -> void: # somewhere a merchant loads his wagons
+	var i := -1
+	var b := {}
+	for tries in 7:
+		var q := randi() % r.towns.size()
+		if r.is_village(q) or r.towns[q].siege > 0.5: continue
+		var x := best(r, q, r.towns[q].o)
+		if x.is_empty() or not b.is_empty() and x.gain < b.gain: continue
+		b = x
+		i = q
+	if i < 0: return
+	put(r, i, b.g, -b.n)
+	send(r, Realm.LAND[r.towns[i].o][1] + " merchants", r.towns[i].o, i, b.to, {b.g: b.n})
+
+static func arrive(r: Realm, p: Dictionary) -> void: # the wagons roll in. A party that lost its way or its market looks for another
+	var i: int = p.get("to", -1)
+	if i < 0 or not p.has("load"):
+		p.gone = true
+		return
+	if r.town_pos(i).distance_to(p.p) > 9.0 or r.hostile(r.towns[i].o, p.o):
+		var tries: int = p.get("tries", 0)
+		p.tries = tries + 1
+		if tries < 4 and not r.hostile(r.towns[i].o, p.o) and ride(r, p, r.near_town(p.p), i): return
+		owe(r, p)
+		var n := r.near_town(p.p, p.o)
+		if n < 0 or tries > 6:
+			p.gone = true
+			return
+		p.to = n
+		for g in p.load: r.towns[n].due[g] = r.towns[n].due.get(g, 0.0) + p.load[g]
+		if not ride(r, p, r.near_town(p.p), n): p.gone = true
+		return
+	owe(r, p)
+	for g in p.load: put(r, i, g, p.load[g])
+	if p.get("tries", 0) == 0: r.trodden(int(p.get("from", -1)), i)
+	p.gone = true
+
+static func owe(r: Realm, p: Dictionary) -> void: # it is no longer on its way
+	var i: int = p.get("to", -1)
+	if i < 0: return
+	for g in p.get("load", {}): r.towns[i].due[g] = maxf(0.0, r.towns[i].due.get(g, 0.0) - p.load[g])
+
+static func robbed(r: Realm, p: Dictionary, by: Dictionary) -> void:
+	owe(r, p)
+	var i: int = p.get("to", -1)
+	if i < 0: return
+	r.towns[i].safe = maxf(0.0, r.towns[i].safe - 0.16)
+	if by.get("kind", "") != "me":
+		var loot: Dictionary = by.get("load", {})
+		for g in p.load: loot[g] = loot.get(g, 0.0) + p.load[g]
+		by.load = loot
+		if r.pos[i].distance_to(r.me.p) < 140.0: r.say("%s rob the %s on the road to %s." % [by.n if by.kind == "band" else "Enemy troops", "wagons" if String(p.n).begins_with("Wagons") else "merchants", r.map.towns[i].n])
+
+static func worth(load_: Dictionary) -> float:
+	var s := 0.0
+	for g in load_: s += GOODS[g][1] * load_[g]
+	return s
+
+static func words(load_: Dictionary) -> String:
+	var l := []
+	for g in load_: if load_[g] >= 0.5: l.append("%d %s" % [roundi(load_[g]), GOODS[g][0].to_lower()])
+	return ", ".join(l) if l.size() > 0 else "nothing of value"
+
+static func tips(r: Realm, i: int, many := 3) -> Array: # what a merchant could tell him: true today, perhaps not when he gets there
+	var l := []
+	for g in deals_in(r, i):
+		if r.towns[i].stock.get(g, 0.0) < 5.0: continue
+		var top := -1
+		var gain := 1.18
+		for d in r.near[i]:
+			if r.foe_me(r.towns[d].o): continue
+			var k := price(r, d, g) / price(r, i, g) * (1.0 - r.pos[i].distance_to(r.pos[d]) * 0.0006)
+			if k > gain:
+				gain = k
+				top = d
+		if top >= 0: l.append([(price(r, top, g) - price(r, i, g)) * 10.0, g, top, roundi(price(r, i, g)), roundi(price(r, top, g))])
+	l.sort_custom(func(a, b): return a[0] > b[0])
+	return l.slice(0, many)
+
+# ---------- raising regiments ----------
+
+static func kit(k: String) -> Dictionary:
+	return RAW if k.ends_with("_guard") else KIT[Data.T[k].k]
+
+static func short(r: Realm, i: int, k: String, part := 1.0) -> Array: # what is missing for such a regiment
+	var l := []
+	var need := kit(k)
+	for g in need: if r.towns[i].stock.get(g, 0.0) < need[g] * part: l.append(g)
+	return l
+
+static func hand_out(r: Realm, i: int, k: String, part := 1.0) -> void: # negative part gives it back
+	var need := kit(k)
+	for g in need: put(r, i, g, -need[g] * part)

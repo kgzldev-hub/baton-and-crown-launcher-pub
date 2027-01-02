@@ -1,0 +1,376 @@
+class_name Talks
+# v0.090: how a war ends. An armistice, talks about towns and money, a treaty; the ruler signs it. A general may
+# refuse it and fight on, at a price. The same rules for every state; numbers in Data.TALKS, all ours.
+# State: r.pact = {"talks": {...} or absent, "off": day, "list": [treaties]}, r.lands[o].due = [{to, left, rate}],
+# r.me.rebel = {since, foes, out, till, last}, p.rebel = {till, foes} on a computer army.
+
+static func T(k: String): return Data.TALKS[k]
+
+static func now(r: Realm) -> Dictionary: return r.pact.get("talks", {})
+
+static func truce(r: Realm) -> bool: return r.war and not now(r).is_empty()
+
+static func clear(r: Realm) -> bool: return now(r).is_empty() and r.day >= r.pact.get("off", 0.0)
+
+static func still(r: Realm, a: String, b: String) -> bool: # these two do not fight while the envoys talk
+	return truce(r) and a != "XX" and b != "XX" and a != "GB" and b != "GB" and not Realm.danube(a, b) and r.hostile(a, b)
+
+static func sides(r: Realm) -> Dictionary: # who stands where, before the peace changes it
+	var s := {"fr": [], "at": []}
+	for o in Realm.LAND: if r.bloc(o) in ["fr", "at"] and o != "GB" and o != "ES": s[r.bloc(o)].append(o)
+	s.pay_fr = ["FR"]
+	s.pay_at = r.foes.duplicate()
+	return s
+
+static func payers(r: Realm, side: String) -> Array: # the states that sign for a side
+	return ["FR"] if side == "fr" else r.foes.duplicate()
+
+# ---------- the terms ----------
+
+static func taxes(r: Realm, side: String) -> float:
+	var x := 0.0
+	for o in payers(r, side): x += maxf(Fair.revenue(r, o), 50.0 * War.income(r, o))
+	return x
+
+static func weight(r: Realm, deal: Dictionary) -> float: # how heavy these terms are
+	var x := 0.0
+	for i in deal.keep: x += float(r.map.towns[i].w) * T("town")
+	return x + float(deal.get("months", 0.0)) * T("month")
+
+static func bears(r: Realm, best: String) -> float: # what the loser's envoys are thought ready to sign
+	var loser := "at" if best == "fr" else "fr"
+	var will := 1.0
+	for o in payers(r, loser): will = minf(will, Crown.land(r, o).will)
+	var a := 0.0
+	var b := 0.0
+	for p in r.parties:
+		if p.kind != "army" or p.get("gone", false): continue
+		if r.bloc(p.o) == best: a += r.power(p.units)
+		elif r.bloc(p.o) == loser: b += r.power(p.units)
+	var lost := 0.0
+	for i in r.towns.size(): if r.small[i] == 0 and r.bloc(r.towns[i].o) == best and r.bloc(r.map.towns[i].o) == loser: lost += r.map.towns[i].w * (2.0 if r.has(i, "c") else 1.0)
+	return T("bear") + T("bear_will") * (1.0 - will) + T("bear_arms") * (1.0 - clampf(b / maxf(a, 1.0), 0.0, 1.0)) + T("bear_land") * lost
+
+static func draft(r: Realm, best: String, hard: int, claim := []) -> Dictionary: # what a victor asks: generous 0, fair 1, hard 2. The towns he holds first, then money
+	var loser := "at" if best == "fr" else "fr"
+	var room := bears(r, best) * float(T("fill")[hard])
+	var can: Array = claim if not claim.is_empty() else r.claim(best)
+	can.sort_custom(func(a, b): return r.map.towns[a].w > r.map.towns[b].w)
+	var deal := {"keep": [], "months": 0.0, "hard": hard}
+	for i in can:
+		if weight(r, deal) + float(r.map.towns[i].w) * T("town") > room * T("land"): continue # some of it is always asked in money
+		deal.keep.append(i)
+	for m in T("months"): if weight(r, {"keep": deal.keep, "months": m}) <= room: deal.months = m
+	deal.pay = roundf(deal.months * taxes(r, loser) / 100.0) * 100.0
+	return deal
+
+static func grudge(deal: Dictionary) -> float: # a hard peace does not last: the next war comes sooner
+	return [1.3, 1.0, 0.75][clampi(int(deal.get("hard", 1)), 0, 2)]
+
+static func levy(r: Realm, best: String, s: Dictionary, deal: Dictionary) -> Array: # the loser owes it, month by month. [who, francs, how many pay]
+	var loser := "at" if best == "fr" else "fr"
+	var sum: float = deal.get("pay", 0.0)
+	var from: Array = s["pay_" + loser]
+	var to: Array = s["pay_" + best]
+	if sum <= 0.0 or from.is_empty() or to.is_empty(): return ["", 0.0, 0]
+	var all := 0.0
+	for o in from: all += maxf(Fair.revenue(r, o), 50.0 * War.income(r, o))
+	for o in from:
+		var part: float = sum * maxf(Fair.revenue(r, o), 50.0 * War.income(r, o)) / maxf(all, 1.0)
+		if not r.lands.has(o): continue
+		var l: Dictionary = r.lands[o]
+		if not l.has("due"): l.due = []
+		for q in to: l.due.append({"to": q, "left": part / to.size(), "rate": part / to.size() / float(T("year"))})
+	return [" and ".join(from.map(func(o): return Realm.LAND[o][0])), sum, from.size()]
+
+static func monthly(r: Realm) -> void: # an indemnity is paid from what the chest can spare; what it cannot pay stays owed
+	for o in r.lands:
+		var l: Dictionary = r.lands[o]
+		if not l.has("due"): continue
+		for q in l.due.duplicate():
+			if r.hostile(o, q.to): # at war again: nobody pays his enemy
+				l.due.erase(q)
+				continue
+			var can: float = clampf(l.get("gold", 0.0) - Fair.bill(r, o) * 0.5, 0.0, minf(q.rate, q.left))
+			if can > 0.0:
+				Fair.pay(r, o, can, "tribute")
+				if r.lands.has(q.to) and r.lands[q.to].has("gold"): r.lands[q.to].gold += can
+				q.left -= can
+			if q.left < 1.0: l.due.erase(q)
+		if l.due.is_empty(): l.erase("due")
+
+static func owed(r: Realm, o: String) -> float: # what this state still has to pay
+	var x := 0.0
+	for q in r.lands.get(o, {}).get("due", []): x += q.left
+	return x
+
+static func owed_to(r: Realm, o: String) -> float:
+	var x := 0.0
+	for k in r.lands: for q in r.lands[k].get("due", []): if q.to == o: x += q.left
+	return x
+
+# ---------- armistice and talks ----------
+
+static func place(r: Realm, best: String) -> int: # where the envoys meet: the town nearest to the victor's strongest army
+	var top := {}
+	for p in r.parties: if p.kind == "army" and r.bloc(p.o) == best and not p.get("gone", false) and (top.is_empty() or r.power(p.units) > r.power(top.units)): top = p
+	if top.is_empty(): return r.town_id(War.CAPITAL["FR" if best == "at" else r.foes[0]]) if not r.foes.is_empty() else 0
+	return r.nearest_town(top.p, func(i): return r.small[i] == 0)
+
+static func rules(r: Realm) -> bool: # he is the ruler of a state that is in this war
+	var m: Dictionary = r.me
+	return not m.is_empty() and m.has("court") and m.court.get("ruler", false) and (m.o == "FR" or r.foes.has(m.o))
+
+static func side_of(r: Realm) -> String: # the side of this war his country is on, or ""
+	var b := r.bloc(r.me.get("o", ""))
+	return b if b in ["fr", "at"] and r.me.o != "GB" and r.me.o != "ES" else ""
+
+static func open(r: Realm, best: String) -> void:
+	if not r.war or not clear(r): return
+	var t := {"best": best, "since": r.day, "till": r.day + T("truce") + randf() * T("truce_more"), "at": place(r, best), "claim": r.claim(best), "nerve": randf_range(T("nerve")[0], T("nerve")[1]), "tries": 0}
+	t.deal = draft(r, best, 1, t.claim)
+	var tired := 1.0
+	for o in payers(r, best): tired = minf(tired, Crown.land(r, o).will)
+	t.floor = clampf(T("floor") + T("floor_will") * tired, 0.5, 0.95)
+	r.pact.talks = t
+	var where: String = r.map.towns[t.at].n
+	r.say("ARMISTICE. The guns are silent between France and %s, and envoys meet at %s." % [" and ".join(r.foes.map(func(o): return Realm.LAND[o][0])), where], true)
+	if r.me.is_empty() or side_of(r) == "": return
+	Staff.file(r, "truce", "Armistice", "Hostilities are suspended from today. Envoys meet at %s, and the peace conference opens there in two to three weeks. Until then nobody attacks and no siege goes on; armies stay where they stand.%s" % [where, " Whoever fought this war with some success will have a voice at the table." if side_of(r) == best else ""])
+
+static func daily(r: Realm) -> void:
+	if not r.pact.has("list"): r.pact.list = []
+	if not r.pact.has("off"): r.pact.off = 0.0
+	if not r.me.is_empty(): his_day(r)
+	var t := now(r)
+	if t.is_empty(): return
+	if not r.war:
+		r.pact.erase("talks")
+		return
+	if r.day < t.till: return
+	Conf.convene(r) # v0.090: the victors sit down; with a seat of his own the envoys wait for him
+
+static func fail(r: Realm, why: String) -> void: # the talks break down and the war goes on
+	r.pact.erase("talks")
+	Staff.off(r, "conf")
+	Staff.off(r, "pterms")
+	r.pact.off = r.day + T("off")
+	Staff.off(r, "table")
+	r.say("The talks have failed. %s The armistice is over." % why, true)
+
+static func signed(r: Realm, best: String, s: Dictionary, deal: Dictionary, kept: Array) -> void: # called at the end of Realm.peace()
+	if not r.pact.has("list"): r.pact.list = []
+	var e := {"d": r.day, "best": best, "kept": kept, "pay": deal.get("pay", 0.0), "fr": s.fr, "at": s.at, "hard": deal.get("hard", 1), "said": deal.get("said", "")}
+	r.pact.list.push_front(e)
+	if r.pact.list.size() > 6: r.pact.list.pop_back()
+	r.pact.erase("talks")
+	defy(r, e)
+	var m: Dictionary = r.me
+	if m.is_empty() or not m.has("court"): return
+	var mine := "fr" if m.o in s.fr else "at" if m.o in s.at else ""
+	if mine == "" or m.court.get("ruler", false) or rebel(r) or m.units.is_empty(): return
+	m.peace = {"d": r.day, "side": mine}
+	Staff.file(r, "peace", "Peace is signed", "%s has signed. %s\n\nYour orders: all hostilities cease, the army goes home.\n\nYou may obey. Or you may refuse the treaty and fight on without your country: the Diplomacy page shows what that would cost before you decide. You have %d days." % [lord(r), text(r, e), int(T("choose"))], ["pobey", "pweigh"], true)
+
+
+static func text(r: Realm, e: Dictionary) -> String: # a treaty in a sentence
+	var who := "France" if e.best == "fr" else " and ".join(e.at.filter(func(o): return o in ["AT", "PR", "RU"]).map(func(o): return Realm.LAND[o][0]))
+	var l := "%s has the better of it" % who
+	if e.get("said", "") != "": l += ": " + e.said
+	else: l += " and keeps " + names(e.kept.slice(0, 6)) if not e.kept.is_empty() else " and keeps no town"
+	if e.pay > 0.0: l += "; the beaten side pays %s francs over a year" % Lore.num(e.pay)
+	return l + "."
+
+# ---------- a ruler who is the player ----------
+
+static func ask(r: Realm) -> String: # he rules and wants to talk
+	if not r.war or side_of(r) == "": return "There is no war to end."
+	if truce(r): return "The envoys are already talking."
+	if r.day - r.me.get("sued", -99.0) < 15.0: return "Your last offer is still being read."
+	r.me.sued = r.day
+	if side_of(r) == "at" and r.foes.size() > 1: return War.sue(r) # a peace of his own, apart from his allies
+	var won := {"fr": 0.0, "at": 0.0}
+	for i in r.towns.size():
+		if r.small[i] == 1: continue
+		var a := r.bloc(r.towns[i].o)
+		if a != r.bloc(r.map.towns[i].o) and won.has(a): won[a] += r.map.towns[i].w * (2.0 if r.has(i, "c") else 1.0)
+	var best := "fr" if won.fr >= won.at else "at"
+	var other := "at" if side_of(r) == "fr" else "fr"
+	var will := 1.0
+	for o in payers(r, other): will = minf(will, Crown.land(r, o).will)
+	if best == other or randf() < 1.1 - will + 0.03 * Staff.level(r, "polit"): # the winner is glad to be asked; a loser must be tired of it
+		r.pact.off = 0.0
+		open(r, best)
+		return "They agree to an armistice. Their envoys come to %s." % r.map.towns[now(r).at].n
+	return "They have not suffered enough to listen."
+
+# ---------- a general who refuses the peace ----------
+
+static func rebel(r: Realm) -> bool: return not r.me.is_empty() and r.me.has("rebel")
+
+static func outlaw(r: Realm) -> bool: return rebel(r) and r.me.rebel.get("out", false)
+
+static func against(r: Realm, o: String) -> bool: # this state is his enemy although his country is at peace with it
+	if not rebel(r): return false
+	var q: Dictionary = r.me.rebel
+	return o in q.foes or q.get("out", false) and r.allied(o, r.me.o)
+
+static func may_refuse(r: Realm) -> bool:
+	var m: Dictionary = r.me
+	return m.has("peace") and r.day - m.peace.d <= T("choose") and not rebel(r) and not r.war and not m.court.get("ruler", false) and not m.units.is_empty()
+
+static func quote(r: Realm) -> Dictionary: # before he decides: who would follow him, and what it means
+	var m: Dictionary = r.me
+	var e: Dictionary = r.pact.list[0] if not r.pact.get("list", []).is_empty() else {}
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(int(m.get("peace", {}).get("d", 0.0) * 10.0) + 31)
+	var p: float = T("stay") + T("stay_spirit") * (float(m.get("spirit", 0.5)) - 0.5) * 2.0 + T("stay_wins") * minf(5.0, m.wins - m.get("war_wins", 0))
+	var stay := []
+	var go := []
+	for u in m.units:
+		if g.randf() < p + (T("stay_old") if Realm.level(u) >= 2 else 0.0): stay.append(u)
+		else: go.append(u)
+	if stay.is_empty(): # his best regiment does not leave him
+		var top: Dictionary = m.units[0]
+		for u in m.units: if u.get("xp", 0.0) > top.get("xp", 0.0): top = u
+		stay.append(top)
+		go.erase(top)
+	var with := []
+	var off := []
+	for x in r.officers():
+		if x.is_empty(): continue
+		if People.like(x) >= T("stay_like") or People.like(x) > -10.0 and g.randf() < p + 0.15: with.append(x)
+		else: off.append(x)
+	var foes: Array = e.get("at" if m.get("peace", {}).get("side", "fr") == "fr" else "fr", [])
+	return {"stay": stay, "go": go, "with": with, "off": off, "foes": foes, "men": r.men(stay), "of": r.men(m.units)}
+
+static func refuse(r: Realm) -> String:
+	if not may_refuse(r): return "It is too late for that."
+	var m: Dictionary = r.me
+	var q := quote(r)
+	for u in q.go: r.dismiss(u)
+	for x in q.off: r.let_go(x)
+	for p in Van.his(r): Van.rejoin(r, p)
+	for p in r.parties: if Realm.ours(p) and p.kind in ["convoy", "draft", "depot"]: p.gone = true
+	r.parties = r.parties.filter(func(p): return not p.get("gone", false))
+	m.rebel = {"since": r.day, "foes": q.foes, "out": false, "till": r.day + T("outlaw"), "last": r.day}
+	m.erase("peace")
+	m.court.favour = minf(m.court.favour - 60.0, -50.0)
+	m.court.order = {}
+	m.erase("quarters")
+	Staff.off(r, "peace")
+	People.act(r, "bold", 3.0)
+	r.say("%s refuses the peace and fights on with %d men. %s calls on him to lay down his command." % [m.n, r.men(m.units), Talks.lord(r)], true)
+	Staff.file(r, "rebel", "You are on your own", "%d regiments marched home when they heard it; %d stay with you. No pay comes from the treasury any more, no bread from the magazines, no recruits from the depots: the army lives on what it carries and what the country gives.\n\n%s gives you %d days to lay down your command. After that you are an outlaw, and your own country's armies will come for you too.\n\nThe Diplomacy page shows the ways back." % [q.go.size(), q.stay.size(), Talks.lord(r), int(T("outlaw"))])
+	return "You tear up the order. %d regiments stay with you." % q.stay.size()
+
+static func his_day(r: Realm) -> void:
+	var m: Dictionary = r.me
+	if r.war and not m.get("at_war", false): m.war_wins = m.get("wins", 0) # a new war: his victories in it count from here
+	m.at_war = r.war
+	if m.has("peace") and r.day - m.peace.d > T("choose"):
+		m.erase("peace")
+		Staff.off(r, "peace")
+	if not m.has("rebel"): return
+	var q: Dictionary = m.rebel
+	if m.court.get("ruler", false) or m.units.is_empty():
+		m.erase("rebel")
+		return
+	if not q.foes.is_empty() and r.hostile(m.o, q.foes[0]): # his country is at war with them again and needs every sword
+		m.erase("rebel")
+		m.court.favour = maxf(m.court.favour, -15.0)
+		Staff.file(r, "rebel", "You are pardoned", "There is war again, against the same enemy you never stopped fighting. %s needs every sword: the order against you is withdrawn, and your pay and your bread come from the state again." % Talks.lord(r), [], true)
+		return
+	if not q.out and r.day >= q.till:
+		q.out = true
+		m.court.favour = -80.0
+		r.say("%s is declared an outlaw by %s." % [m.n, Realm.LAND[m.o][0]], true)
+		Staff.file(r, "rebel", "You are an outlaw", "The days you were given are over. Your own country's towns are closed to you and its generals have orders to bring you in. Some of your men go home every day now.", [], true)
+	if q.out:
+		for u in m.units: u.men = maxi(1, int(u.men) - int(ceil(u.men * T("leave") * randf() * 2.0)))
+
+static func submit(r: Realm) -> String: # he lays down his sword before his ruler
+	if not rebel(r): return "You serve as before."
+	var m: Dictionary = r.me
+	var late: bool = m.rebel.out
+	m.erase("rebel")
+	Staff.off(r, "rebel")
+	var i := r.nearest_town(m.p, func(q): return r.small[q] == 0 and r.towns[q].o == m.o)
+	if not late:
+		m.renown *= T("submit")[0]
+		m.court.favour = T("submit")[1]
+		return "You report to headquarters and are received coldly. You keep your command; it will be a long time before you are trusted."
+	m.renown *= T("trial")[0]
+	m.court.favour = T("trial")[1]
+	m.gold *= T("trial")[3]
+	r.day += T("trial")[2]
+	if i >= 0:
+		m.p = r.gate(i)
+		m.path = PackedVector2Array()
+	return "A court-martial breaks your sword over your head in front of the army. After %d days in a fortress you are given your men back, and little else." % int(T("trial")[2])
+
+static func parley(r: Realm) -> String: # his own peace with the enemy he would not stop fighting
+	if not rebel(r) or r.me.rebel.foes.is_empty(): return "There is nobody to talk to."
+	var q: Dictionary = r.me.rebel
+	if r.day - q.last < T("parley"): return "Their general will not receive your officer: blood was shed %d days ago. Keep the peace for %d days first." % [int(r.day - q.last), int(T("parley"))]
+	q.foes = []
+	return "They let you be, on your word that you will not fight them again. At home you are still to answer for it."
+
+static func fought(r: Realm, o: String) -> void: # he has fought somebody
+	if rebel(r) and o in r.me.rebel.foes: r.me.rebel.last = r.day
+
+static func took(r: Realm, i: int) -> Dictionary: # a rebel takes a town: he cannot keep it, but his men eat and are paid from it
+	var t: Dictionary = r.towns[i]
+	var n := int(T("loot") * 60.0 * pow(t.pop, 0.35) * (0.5 + t.rich))
+	r.me.gold += n
+	r.me.food = maxf(r.me.food, Ration.F("reserve"))
+	t.rich *= 0.8
+	t.siege = 0.0
+	r.say("%s takes %s, and with it %d francs and bread for two weeks. He holds it for nobody, and the town is its own again when he marches on." % [r.me.n, r.map.towns[i].n, n], true)
+	return {}
+
+# ---------- computer generals do it too ----------
+
+static func defy(r: Realm, e: Dictionary) -> void: # a bold general of the beaten side may refuse the treaty
+	var loser := "at" if e.best == "fr" else "fr"
+	for p in r.parties:
+		if p.kind != "army" or p.get("gone", false) or not p.o in e[loser] or r.men(p.units) < T("defy_men") or p.get("spirit", 0.5) < 0.45: continue
+		var g: Dictionary = People.general(r, p)
+		if not "bold" in People.KNOWN.get(g.get("n", ""), g.get("life", {}).get("temper", [])) or randf() > T("defy"): continue
+		p.rebel = {"till": r.day + randf_range(T("defy_days")[0], T("defy_days")[1]), "foes": e[e.best], "full": r.men(p.units)}
+		r.say("%s refuses the treaty and fights on with %d men near %s. %s disowns him." % [g.get("n", p.n), r.men(p.units), r.map.towns[r.nearest_town(p.p)].n, Realm.LAND[p.o][0]], true)
+
+static func feud(a: Dictionary, b: Dictionary) -> bool: # one of them fights on against the other's country
+	return a.has("rebel") and b.o in a.rebel.foes or b.has("rebel") and a.o in b.rebel.foes
+
+static func wild(r: Realm, p: Dictionary) -> bool: # a computer general who fights on against his country
+	return p.has("rebel") and r.me.o in p.rebel.foes
+
+static func lead(r: Realm, p: Dictionary) -> bool: # true: nothing else for this army today
+	if p.has("rebel"):
+		var q: Dictionary = p.rebel
+		if r.day > q.till or r.men(p.units) < q.full * T("defy_quit") or q.foes.any(func(o): return r.hostile(o, p.o)):
+			p.erase("rebel")
+			r.say("%s lays down his sword and goes home." % People.general(r, p).get("n", p.n), true)
+			r.go_home(p)
+			return true
+		for u in p.units: u.men = maxi(1, int(u.men) - int(u.men * T("leave") * randf() * 2.0)) # nobody pays them
+		if not p.path.is_empty(): return true
+		var prey := {}
+		for f in r.parties + [r.me]:
+			if f.is_empty() or f.get("gone", false) or f.get("sail", false) or not f.kind in ["army", "van", "convoy", "me"] or not f.o in q.foes or f.p.distance_to(p.p) > 70.0 or r.power(f.units) > r.power(p.units) * 1.1: continue
+			if f.kind == "me" and f.p.distance_to(p.p) > 45.0: continue
+			if prey.is_empty() or f.p.distance_to(p.p) < prey.p.distance_to(p.p): prey = f
+		if not prey.is_empty(): r.send(p, prey.p)
+		elif p.p.distance_to(r.town_pos(p.home)) > 40.0: r.send(p, r.town_pos(p.home))
+		return true
+	if truce(r) and r.bloc(p.o) in ["fr", "at"] and p.o != "GB" and not (r.east and p.o in ["RU", "TR"]): return true # armies stay where they stand
+	return false
+
+static func lord(r: Realm) -> String: # who signs for his country
+	var n := Lore.ruler(r.me.o)
+	return n if n != "" else "Your government"
+
+static func names(a: Array) -> String: # Linz and Innsbruck; Linz, Steyr and Innsbruck
+	if a.size() < 2: return "".join(a)
+	return ", ".join(a.slice(0, -1)) + " and " + a[-1]

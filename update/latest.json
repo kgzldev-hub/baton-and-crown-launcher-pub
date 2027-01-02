@@ -1,8 +1,8 @@
 {
 	"files": {
 		".godot/global_script_class_cache.cfg": [
-			"cdb7098bdbe2a6653d2097ab5033aadceb50af47f4b75c3141bcdf93c595afdb",
-			14301
+			"3a0ddb5c0614192ecff7e98ba5d4aa790ef0185a81363c066b43e0ba640e1134",
+			14901
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
@@ -245,8 +245,8 @@
 			91
 		],
 		".godot/uid_cache.bin": [
-			"2d1cb6b32c6695b1ef946458465081761eaf4586b2216742ca3cdc947648d3a3",
-			4750
+			"fe32837a6b57fcb0f3ef76867a4d4bfd7a7d9acd5a625a156651f6a5c7e08da9",
+			4856
 		],
 		"abreast.gd": [
 			"ba787cff0fa2159f7441107614af5392e543e65398e5d6bdf83f12ea8b289775",
@@ -257,8 +257,8 @@
 			20
 		],
 		"adc.gd": [
-			"b0576b0e07d6de317066849f172bba301f03d87a161f128cab7389d53f2e21ca",
-			5921
+			"9e075a022440cf0f32a522942cbe6532c21cbf6f894dd328ade6f012f5621564",
+			5915
 		],
 		"adc.gd.uid": [
 			"072d35b7538ead3cd01ab3d4b1c74c01663ad9dbb8c1a8c2a0ba68d16d1a5884",
@@ -329,8 +329,8 @@
 			20
 		],
 		"campaign.gd": [
-			"ff36bb3e6108bc91362ef0d4abf73341c581d4371745f0fb980245052d50e13f",
-			246918
+			"2a52dbd464b846c4fb85a70a50443fc087da8625abcab5da873503831547e69f",
+			245841
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
@@ -369,11 +369,27 @@
 			20
 		],
 		"city.gd": [
-			"4296330c6d638ceb4878481934bff55dcc37a4c39e3ac383ca75eedef4dce26d",
-			25775
+			"4e79de22450f8c1c345ed060f60682d4b54169bc6e511e374954b1a3a69512c0",
+			25766
 		],
 		"city.gd.uid": [
 			"d4a77e5d9c0e55a7073b3bf635dad4a98b3c2b9e0e3f2c86b5269ebe52ecd348",
+			20
+		],
+		"conf.gd": [
+			"bf854d803c952aa1e1b852f12bd5ff14a8a86b443a4737df6c5ebf90a698f8d2",
+			19604
+		],
+		"conf.gd.uid": [
+			"cc5e93268ac2b9a42f96fa9146ab34678e3740949af311a666f941509a23f36b",
+			20
+		],
+		"congress.gd": [
+			"991aa1a18fdf74c250497688654d739ba847c798c7bf0976e92b3ca49b7fceb5",
+			26941
+		],
+		"congress.gd.uid": [
+			"f455b2ecbee765578a6654545e611e253e52e5422f0575650f310ab26885fdf5",
 			20
 		],
 		"courier.gd": [
@@ -385,8 +401,8 @@
 			20
 		],
 		"court.gd": [
-			"fa63bb7d5fb0dd8e71f78c53fabf622898ba10cd762f964819384c32f482a28b",
-			24902
+			"08656486eff30e22ea8432bdf3f09cbf5e51d8ce3927fae443b64604c500e069",
+			24884
 		],
 		"court.gd.uid": [
 			"f138545b8adfd250fa1f011e8bd844a4c0560e69875f9563f6d1e4bcee59d04b",
@@ -417,8 +433,8 @@
 			20
 		],
 		"data.gd": [
-			"b88dbe1a4ff4050255c3eff8d674bb610f19cea6732f1e5d95a16d38b111a04b",
-			44896
+			"4e3b54961669b10db0f585704f55dfbd3191ed7e1fb768a2e58ca23cddd65673",
+			49303
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
@@ -433,16 +449,16 @@
 			19
 		],
 		"digging.gd": [
-			"ebf5b6011743cfabb0b6346de406b64143f554dd868f8360823a845d17b250c0",
-			17482
+			"1202c8646fc127a08a47ce15683e05ac14d93917584fb7255b03735f29b652bb",
+			17464
 		],
 		"digging.gd.uid": [
 			"1ac2e237b97612a9dc218506720bf5e18e34944a86932360b5fd782f39f50a8b",
 			20
 		],
 		"drafts.gd": [
-			"15a4e1e2529c5abc3998d746f6737f934d26331cbb992b790bdf73225c8fc549",
-			9612
+			"6011f0f598df84ede479c25ba94dbcb70d9571341e111f64ad5e839908d9f176",
+			9780
 		],
 		"drafts.gd.uid": [
 			"b589620fe794b36c8b1bb89a1bc4eeed69fd353dd3c4401962cb68970b57c151",
@@ -456,9 +472,17 @@
 			"cb5aec543c2912d3958991600296f9304ec4230205c023dc0a100dfd2542ea76",
 			20
 		],
+		"envoy.gd": [
+			"2c7e4c7e22f97e986110a1563925ad80a94b14b7cd6dfaead891c4e2c8f7a651",
+			10221
+		],
+		"envoy.gd.uid": [
+			"45be9ac1036e6f999e06b3b765d09364a6ef570321f2e04f6bcb1099e4d0ca45",
+			20
+		],
 		"fair.gd": [
-			"2548442090258cdb8c933592c49ccd3e2b6087ea990f18daa14d4627bd5cbdcb",
-			20338
+			"9f0eb1b88a6a5cf23bc3dc849acaba0f73e636736ae703106967ebad975460dc",
+			20434
 		],
 		"fair.gd.uid": [
 			"79ffb36802717b616a453fb4ed2742a6779d01e10a0ce03d74830307df8f6e77",
@@ -481,8 +505,8 @@
 			19
 		],
 		"fate.gd": [
-			"6fdbbbae414c052b6010acde1b8f71bc071525b8df0fc173034ffbc44a46adba",
-			11445
+			"27d1aa8d823726c7d3432c80c97d9e5ac3e875125020a600ba0ebcb5e706a030",
+			11440
 		],
 		"fate.gd.uid": [
 			"ee79c6e8cad8558824e1c5f16422bf02b038117c1e12b2b34788489bb585946a",
@@ -529,16 +553,16 @@
 			20
 		],
 		"forage.gd": [
-			"78730eb5005583ddbdb0fbf5eb961f2ec027c3292a48df55491e621d265d409d",
-			9699
+			"7f9d6bc4f2a22e980a79074514bfbedd030e5175cf9b653a54c6f17ee3f93e98",
+			9694
 		],
 		"forage.gd.uid": [
 			"9ff28a10520e4a434036fc2d86acc20b6ac73402911445b2416eacc884e8939a",
 			20
 		],
 		"forts.gd": [
-			"2336274d2d6183d6601e34559a9c8156596f55a12bd20fdc99a1d41596def393",
-			13407
+			"4666a25854cc818fcbe1871fbd057aaf18380e48747950f8321c73eb13b8e423",
+			13398
 		],
 		"forts.gd.uid": [
 			"ef8cb58c7b0f70b60836f6d531abb3ab7281d106e02f4324e68d256ea26390f5",
@@ -625,8 +649,8 @@
 			19
 		],
 		"handy.gd": [
-			"a379dae1f9b8d2da50c5c3d52e38245f67cb42365dca08311b0522a2b063651c",
-			23920
+			"c00f12e689ac29f01f47c502b113a570f7b3cdc49d2311ac9b16740f95632c2d",
+			23882
 		],
 		"handy.gd.uid": [
 			"f1f0ff98ded6753bcc9b52b2bc2d69e9820fb3a6907775bfcbb31f0d426fd6f6",
@@ -757,24 +781,24 @@
 			20
 		],
 		"lookout.gd": [
-			"2d98ae68bbff2e177f0fae8e8a35649f6ccd1666bfb7e69ae4b95e914292211d",
-			9219
+			"9059b9701c1a7831914062737ba815376770890977bb42aa56028aeeed184a6f",
+			9181
 		],
 		"lookout.gd.uid": [
 			"a5dd82f228efbfac8a30d9cb59cab52536ceb115a7b07071833d99bf9c1dd4a6",
 			19
 		],
 		"lore.gd": [
-			"cb4482d7e9dcecf87769c54320168cb45eb2954d20e7971a1824c1df32a68d2d",
-			43115
+			"bb2af25f99af0230833d9bf0f00648052294c4559d81fe231d52751723c652fe",
+			45860
 		],
 		"lore.gd.uid": [
 			"eb32510294de06b2de73ec747fa72bf7fd6ec4db4a60533e18f051f500fb08e5",
 			20
 		],
 		"main.gd": [
-			"97bff1e4a06f0a76336f76f2d4432270b865fa2822b04262739ebe7b9549ea67",
-			180665
+			"06c08754d9a2e216efecf47048170fff29566fe82712ca6c1b3d9c400dc26264",
+			180656
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
@@ -857,8 +881,8 @@
 			20
 		],
 		"navy.gd": [
-			"d13ccf78d72114acecefc6d11d16c3863268ff7ad114c830e62357c3b59f76c5",
-			27524
+			"f00e144b976483f7d0bcd564ccb8ef01c7770a99587010adba21d323a33aa3ba",
+			27478
 		],
 		"navy.gd.uid": [
 			"d216f3a6d9d232db96f76b5ca0d9e0a050f54fabbd799ace9332125140df6ccb",
@@ -913,8 +937,8 @@
 			20
 		],
 		"people.gd": [
-			"3e2c6421153a54441143c9468a5957471637ce785da3937e524a7dddfbfe046c",
-			27657
+			"4b4fe8257906c7c0514e2a2509102e04a76b0348cd6420e77dd4c48321097756",
+			27620
 		],
 		"people.gd.uid": [
 			"08ac05ca33458062a8570028e3e5ca905bb494193ecb24fe12fd141b50043060",
@@ -937,8 +961,8 @@
 			19
 		],
 		"pows.gd": [
-			"70210b7874edcba4d2b734ba33c8052bb8d6b68b8556fa96f08024d5d229bce0",
-			22727
+			"712c744e48f9dc5e726117e2ab90ed46de4d99f5c921e6d88cee46ab4fece5d5",
+			22699
 		],
 		"pows.gd.uid": [
 			"6341061bf76ca04381128b6fde863a9e7ebe0a0f21e4cf4c36b5805db72e803d",
@@ -965,24 +989,24 @@
 			20
 		],
 		"quarter.gd": [
-			"07bcaaa08333ccacd98595e441e836bdcb2166abaa92ebc98db8a2b9d5842c06",
-			32722
+			"081bbfe242c7878d76eb5255d2f62eac7caa943216b6c7ecc5b8680552ed8be9",
+			32707
 		],
 		"quarter.gd.uid": [
 			"55694538d9f569ec7a0ac7c5dce03c6c04795b8569d6fd0835876befda78644d",
 			20
 		],
 		"ration.gd": [
-			"c0c645e3d99881f557c438d8f07b01278ce65f9e2660baad837ff1d20c714156",
-			11029
+			"4597afa00530ead1da96c688d178c8f3424886fd3db45fc02e484c504b99871f",
+			11191
 		],
 		"ration.gd.uid": [
 			"6e5c4dd40eb04f5bdf12745511dc7ab809367be0015f5ca77b2e9c33b7cb5476",
 			20
 		],
 		"realm.gd": [
-			"12be836b47f7d077bb08c993c96910fb51ae89845356aafb759378d1a8a929de",
-			120254
+			"4860dee5ec909f7fcf2caf809fd102a8d335d23b915e751206b511bd6be66f16",
+			123196
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
@@ -1021,8 +1045,8 @@
 			20
 		],
 		"rooms.gd": [
-			"d1213b4a012afe1edc064f3bb0a6f96db9f920809fb714e1433967cee3afe5b6",
-			30011
+			"94ac49f683e6e31f39d9b8e2072b42e37c51536137e35112c4993387c57a8da8",
+			30897
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
@@ -1037,8 +1061,8 @@
 			20
 		],
 		"rules.gd": [
-			"46242d50463ed554d5c3f28477fdce767217d62c8a402e156fde0102df614137",
-			130918
+			"b7de12c977434d9ea9139541cc95cca0b5e62763a70685a3b5d1774b10380287",
+			150475
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
@@ -1093,8 +1117,8 @@
 			19
 		],
 		"season.gd": [
-			"2b567b595fe637387a105215088a091451c1cf8b22a03f69deda77555ac06443",
-			11676
+			"ceac951ca69f6e5729070f9798b60760adf6ca352aba0705dd473e4022e6678b",
+			11640
 		],
 		"season.gd.uid": [
 			"bc301929291212acaf700c4373ad5024614735be35c21f0679118d9b976c83be",
@@ -1109,16 +1133,16 @@
 			20
 		],
 		"siege.gd": [
-			"7f67367f25c1893612d88e1b2f2ad0e7d8b99bfaead7ee898b74e6755c379def",
-			13800
+			"3b549d1bf392a747d31d81ee3679018d58ce75c3bece6d0b4b97bebdb777876f",
+			14218
 		],
 		"siege.gd.uid": [
 			"38477111e8030973376bf98bda965b2d985ca9ff0ca0971444dcad6de57c7f58",
 			20
 		],
 		"sites.gd": [
-			"669318956f4c3479c0d56b7ad95ae42a7182413a857ac7ce4febe525483de295",
-			17649
+			"0e881860f16eed961af129330a32ec7d94238d3adb72273e995d717477ff2ac9",
+			17631
 		],
 		"sites.gd.uid": [
 			"302116027de6c666a73fb7ca1eecf2f812bab400934a08f947f5295c56ffaa31",
@@ -1397,16 +1421,16 @@
 			20
 		],
 		"spies.gd": [
-			"084962a9579a060c25ea41cba0850b09aeb6f227e2838e553ed7f1c3b3eb5c45",
-			15597
+			"19aca116632a4f5dabf1968ef7c0e113c19a56b86edd0556439065e60e0883c3",
+			15527
 		],
 		"spies.gd.uid": [
 			"ea389c841d618579ce6d89d9cf57b3b89b16ff80023fd133ce439612151ec52a",
 			19
 		],
 		"staff.gd": [
-			"fbaf040c6e8fb6bd0568d5376e7e2614ec3f227426ab477397d1bdaf273e8e19",
-			19622
+			"95fddc0efc19bf8d2898d5845553ad9ce3bc6c49a1fbf80c33e5063bb3b8bcc8",
+			19737
 		],
 		"staff.gd.uid": [
 			"5f46d05adbd815cc71c16e0ae9f6ee9a3558c23f48e8f651ebfcce1dda86eeb3",
@@ -1421,8 +1445,8 @@
 			19
 		],
 		"stores.gd": [
-			"09b5744615aeae564dac6ddfb8b2a7dffdeb7a5b94b4e0f2004e905db13b8736",
-			43381
+			"ddd8b796715b0b1b4694327abf2eadf095ae7d34ca505e35fae5813c5fb2f9d5",
+			43357
 		],
 		"stores.gd.uid": [
 			"27a4206595c2f34aced51da972b3c5d6c2ac4347ba2c172a8945e0fb31d00200",
@@ -1459,6 +1483,14 @@
 		"tale.gd.uid": [
 			"db1458b47bfa250af93f06e7e1eb23a9cfa2db7a0d20cb761e365830c9ffa011",
 			20
+		],
+		"talks.gd": [
+			"c7e85638c4667aea399d6cef5e305b2e5373bb111d6fa2dcee9618c3f37187fa",
+			20506
+		],
+		"talks.gd.uid": [
+			"6682a6c3a0b787cda275671a7e0b8d90bafd47379aafb208df5d91b467604d32",
+			19
 		],
 		"tools/ntw/build.gd": [
 			"4b1558f06453a728bbdedc93f3d5a37126a8daba02d035f5f467d446a4b69f4b",
@@ -1501,8 +1533,8 @@
 			7475
 		],
 		"trade.gd": [
-			"35ef694b3f10ece971b10d0c649559f9c99d2b7244ea10aba0f8f118bcc4d18c",
-			16279
+			"7bd26f934de7c7df20f6ce575845d99168a0113d2d06129ef08cf68580b45089",
+			16270
 		],
 		"trade.gd.uid": [
 			"16a92606350fe5ca55c8c42af9673c5c0fd16df11bf2bbbdf46ad24062f261ec",
@@ -1525,16 +1557,16 @@
 			19
 		],
 		"unrest.gd": [
-			"cf8802942491f857cf050ef560df9f4ecbb805ecb9d81be38812c909405393e2",
-			6539
+			"c9296a5665a66cf0aebc1b327a2bbe6455d2f01459e0692afd89c48ac35397d8",
+			6534
 		],
 		"unrest.gd.uid": [
 			"77da7521e21817c3ac0a0fe9e82256ace778248091846c499af293642730b528",
 			20
 		],
 		"van.gd": [
-			"17cad5680be545c73b2f752e727db39c96bd4b268b9fd853d3c110d2291592b4",
-			10328
+			"e566415aa3a52de5551ed6deeba7a3f47cb4385ec5deba0f4f16b75e75458146",
+			10319
 		],
 		"van.gd.uid": [
 			"8854fdfcf8294b3f188e7ad5225636a96bd0b6a31034d47828fe0c5789f50dcc",
@@ -1549,8 +1581,8 @@
 			20
 		],
 		"voice.gd": [
-			"9ed6719b6f6fd5629cdbbffb67491df8cacf04d287f1fa5b8a11f0e6116b32f5",
-			15364
+			"6bb7456fbc55fde50623db91b7f2d1cd0d1dbf7e4d8ced94f5e44de328bb9c22",
+			15355
 		],
 		"voice.gd.uid": [
 			"c4734a3e29766fcad3d8f7ff9595b1a1745863c11062e98aa4bd2e4a9f05ad80",
@@ -1573,8 +1605,8 @@
 			20
 		],
 		"war.gd": [
-			"171ccb92dc0d4e897cbf961c3949ee64ac9716eac7e26ee3a0d9a7f6952b3138",
-			23603
+			"edc8f7397787c9346e27cbb0f3b6e42360c34abed12879ba5ce16af475adb79f",
+			23748
 		],
 		"war.gd.uid": [
 			"2d2a3556bfdbd4b87832b0f47107261cbf77950a6d87c8f1d0debc1e59e6a983",
@@ -1605,8 +1637,8 @@
 			21
 		],
 		"work.gd": [
-			"02aa8cd30f66e33322a3b29584fab3fc4bfc31f75af4f4766d5dc230fef81e96",
-			16760
+			"6bb5bd8ae88a1a1793a757a3b64cfa7873e7572e6857235476af58a1fe3b3381",
+			16796
 		],
 		"work.gd.uid": [
 			"f7b0ca5a8010fe2f3a4ddb0ab6ad1e172c3d2f0a3ede45a5ad6bdc395d16fbe3",
@@ -1626,6 +1658,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "Version 0.089\n\nTorn hands repaired.\n\n- From a little way off, soldiers had slabs of skin stretched along the musket between their two hands, clearest in the bayonet charge. It is gone: hands are hands again at every distance.\n- The fault was in how the game thins out the soldiers' faces and hands for the middle distance, and had been there since v0.069. Close up and far away they were always right. Nothing of the mod's models or movements was wrong, and nothing has to be downloaded or built again.",
-	"version": "0.089"
+	"notes": "Version 0.090\n\nHow wars end: an armistice, a peace conference, and refusing the peace.\n\n- A war no longer ends in one stroke. First comes an armistice of two to three weeks: nobody attacks, no siege goes on. Then the victors meet at a peace conference.\n- The conference has the whole screen to itself: a map of the beaten country's regions, the victors and their shares on the left, what you pick and what it costs on the right, the treaty as it grows below.\n- Every victor has a share to spend, earned in the war: battles won, towns taken, men lost, the enemy's capital held. They take turns. A region can be annexed or given to an ally; the beaten can be made to pay months of their taxes, to pull down the walls of a region, or to keep a smaller army for five years. The weaker their will to fight, the cheaper everything is.\n- As a general you are called to the table once your own deeds in that war are worth it. Your ruler chooses first and says what he is still after. What you demand goes to your country, not to you. Going against his wishes costs favour, leaving your share to him earns some.\n- If you rule the beaten country, the victors' terms are shown on the map and you sign or refuse. Refuse, and the war goes on.\n- A hard peace is remembered: the more land is taken, the sooner the next war.\n- When peace is signed you are ordered home. For ten days you may refuse and fight on without your country. The Diplomacy page shows first who would follow you and what it costs: no pay, no bread from the magazines, no recruits, and after thirty days you are an outlaw. There are ways back.\n- The computer lives by the same rules: its states spend their shares at the same table, and now and then a bold general of a beaten army refuses the treaty.\n- Not in it yet: new countries, vassals, alliances, a change of ruler, occupation, and rewards for yourself.\n- The Diplomacy page (U) is new, and the book (F1) has a page \"Armistice, the peace conference and refusing it\".\n- The morning report scrolls when it is long, and new regiments are numbered within their kind and town.",
+	"version": "0.090"
 }

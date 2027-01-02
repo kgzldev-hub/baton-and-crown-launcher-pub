@@ -1,0 +1,492 @@
+class_name Court
+extends RefCounted
+# Those above him and beside him: the superior who gives orders in war, the favour of the ruler, a rival, honours, captivity, exile, and a coup.
+# State in Realm.me.court: favour (-100 to 100), boss, order, rival, next (day of the next order), whisper, titles, past, plot (somebody waits for an answer), coup, ruler.
+
+const RULER := {"FR": "the Emperor Napoleon", "AT": "Emperor Francis", "GB": "the Duke of York", "RU": "Tsar Alexander", "PR": "King Frederick William", "ES": "Prince Godoy", "TR": "Sultan Selim"} # who decides about generals in 1805
+const HONOUR := { # what a grateful ruler gives, one after the other: title, francs a month. %s is the place of a victory
+	"FR": [["Officer of the Legion of Honour", 60], ["Baron", 200], ["Count of %s", 450], ["Duke of %s", 1000]], "AT": [["Knight of the Order of Maria Theresa", 80], ["Freiherr", 180], ["Graf von %s", 450], ["Fürst von %s", 1000]],
+	"GB": [["Knight of the Bath", 60], ["Baronet", 150], ["Viscount %s", 450], ["Earl of %s", 1000]], "RU": [["Knight of Saint George", 70], ["Baron", 160], ["Count %s", 450], ["Prince of %s", 1000]],
+	"PR": [["Knight of the Order Pour le Mérite", 60], ["Freiherr", 160], ["Graf von %s", 450], ["Fürst von %s", 1000]], "ES": [["Knight of the Order of Charles III", 60], ["Barón", 160], ["Marqués de %s", 450], ["Duque de %s", 1000]],
+	"TR": [["Bearer of the Çelenk", 80], ["Beylerbey", 200], ["Vizier", 450], ["Vizier and Defender of the Faith", 1000]]}
+const FRENCH_NOBLES := 1065.0 # 1 March 1808: before that day Napoleon gives crosses, but makes no barons
+
+static func set_up(r: Realm) -> void:
+	if r.me.is_empty() or r.me.has("court"): return
+	r.me.court = {"favour": 5.0 + 6.0 * r.rank(), "boss": "", "order": {}, "rival": {}, "next": 20.0, "whisper": 90.0, "titles": [], "past": [], "plot": {}, "coup": {}, "ruler": false}
+
+static func fav(r: Realm) -> float: return r.me.court.favour
+
+static func favour(r: Realm, x: float) -> void:
+	if x > 0.0: x *= 1.0 + 0.04 * Staff.level(r, "polit")
+	r.me.court.favour = clampf(r.me.court.favour + x, -100.0, 100.0)
+
+static func word(r: Realm) -> String:
+	var f := fav(r)
+	return "wants you gone" if f < -60 else "is angry with you" if f < -30 else "is displeased" if f < -8 else "hardly knows you" if f < 15 else "thinks well of you" if f < 45 else "relies on you" if f < 75 else "would give you anything"
+
+static func boss(r: Realm) -> Dictionary: # the general he answers to. Empty: only the ruler stands above him
+	var c: Dictionary = r.me.court
+	if r.rank() >= 4 or c.ruler: return {}
+	var p := boss_army(r)
+	return People.general(r, p) if not p.is_empty() else {}
+
+static func boss_army(r: Realm) -> Dictionary:
+	var c: Dictionary = r.me.court
+	var best := {}
+	var bd := 1e9
+	for p in r.parties:
+		if p.kind != "army" or p.o != r.me.o: continue
+		if p.n == c.boss: return p
+		var d: float = p.p.distance_to(r.me.p)
+		if d < bd:
+			bd = d
+			best = p
+	if not best.is_empty(): c.boss = best.n
+	return best
+
+static func who(r: Realm) -> String:
+	var b := boss(r)
+	return RULER[r.me.o] if b.is_empty() else b.n
+
+static func big(t: String) -> String: return t.left(1).to_upper() + t.substr(1)
+
+# ---------- a question that waits for his answer ----------
+
+static func plot(r: Realm, head: String, t: String, ways: Array) -> void: # ways: [what he can do, note, id]
+	r.me.court.plot = {"head": head, "t": t, "ways": ways}
+
+# ---------- orders in war ----------
+
+static func make_order(r: Realm) -> Dictionary: # something he can do with what he has
+	var strong := r.power(r.me.units)
+	var goals := []
+	var holds := []
+	for i in r.towns.size():
+		if r.small[i] == 1 or r.isle[i] != r.isle[r.nearest_town(r.me.p)]: continue
+		var d := r.pos[i].distance_to(r.me.p)
+		if d > 330.0: continue
+		if r.foe_me(r.towns[i].o):
+			if strong > Siege.strength(r, i) * 1.1: goals.append([d, i])
+		elif r.friend_me(r.towns[i].o) and range(r.towns.size()).any(func(q): return r.pos[q].distance_to(r.pos[i]) < 160.0 and r.foe_me(r.towns[q].o)): holds.append([d, i])
+	goals.sort_custom(func(a, b): return a[0] < b[0])
+	holds.sort_custom(func(a, b): return a[0] < b[0])
+	var foe := {}
+	for p in r.parties:
+		if p.kind == "army" and r.foe_me(p.o) and p.p.distance_to(r.me.p) < 300.0 and strong > r.power(p.units) * 1.05: foe = p
+	var b := boss_army(r) if r.rank() < 4 else {}
+	var pick := []
+	if goals.size() > 0: pick.append("take")
+	if holds.size() > 0: pick.append("hold")
+	if not foe.is_empty(): pick.append("beat")
+	if not b.is_empty() and b.p.distance_to(r.me.p) > 40.0 and b.p.distance_to(r.me.p) < 700.0 and r.isle[r.nearest_town(b.p)] == r.isle[r.nearest_town(r.me.p)]: pick.append("join")
+	if pick.is_empty(): return {}
+	match pick[randi() % pick.size()]:
+		"take":
+			var g: Array = goals[mini(goals.size() - 1, randi() % 3)]
+			return {"what": "take", "i": g[1], "till": r.day + 20.0 + g[0] / 18.0 + 45.0 * Siege.worth(r, g[1]), "t": "Take %s" % r.map.towns[g[1]].n}
+		"hold":
+			var g: Array = holds[mini(holds.size() - 1, randi() % 3)]
+			return {"what": "hold", "i": g[1], "till": r.day + 14.0 + g[0] / 18.0, "from": r.day + 4.0 + g[0] / 16.0, "missed": 0, "t": "Hold %s" % r.map.towns[g[1]].n}
+		"beat": return {"what": "beat", "id": foe.id, "till": r.day + 24.0, "wins": r.me.wins, "t": "Find %s and beat it" % foe.n}
+	return {"what": "join", "till": r.day + 6.0 + b.p.distance_to(r.me.p) / 16.0, "t": "Join %s" % b.n}
+
+static func give(r: Realm) -> void:
+	var c: Dictionary = r.me.court
+	var o := make_order(r)
+	if o.is_empty(): return
+	o.wins = r.me.wins
+	o.by = who(r)
+	c.order = o
+	var tone: String = {"hard": "No excuses.", "proud": "I expect to be obeyed.", "bold": "Be quick about it.", "wary": "Take no needless risks.", "merry": "There is good wine there.", "kind": "Spare your men where you can.", "honest": "I rely on you.", "sly": "You need not tell the others."}.get(boss(r).get("life", {"temper": ["honest"]}).temper[0], "I rely on you.")
+	Staff.file(r, "order", "Orders from %s" % o.by, "\"%s%s. %s\"" % [o.t, " until %s" % r.date_text(o.till) if o.what == "hold" else " before %s" % r.date_text(o.till), tone], [], true)
+
+static func order_now(r: Realm) -> void: # is it done, or is it too late?
+	var c: Dictionary = r.me.court
+	var o: Dictionary = c.order
+	if o.is_empty(): return
+	if not r.campaigning(r.me.o): # peace: nobody asks any more
+		c.order = {}
+		return
+	match o.what:
+		"take": if not r.foe_me(r.towns[o.i].o): return obeyed(r, r.towns[o.i].get("won", false) or r.me.p.distance_to(r.pos[o.i]) < 25.0)
+		"beat":
+			var p := r.party(o.id)
+			if p.is_empty() or p.get("heal", false): return obeyed(r, r.me.wins > o.wins)
+		"join": if boss_army(r).get("p", Vector2(-999, -999)).distance_to(r.me.p) < 22.0: return obeyed(r, true)
+		"hold":
+			if r.foe_me(r.towns[o.i].o): return failed(r)
+			if r.day > o.from and r.me.p.distance_to(r.pos[o.i]) > 25.0: o.missed += 1
+			if o.missed > 4: return failed(r)
+			if r.day > o.till: return obeyed(r, true)
+	if r.day > o.till: failed(r)
+
+static func obeyed(r: Realm, himself: bool) -> void:
+	var o: Dictionary = r.me.court.order
+	r.me.court.order = {}
+	r.me.court.next = r.day + randf_range(8.0, 16.0)
+	var b := boss(r)
+	var gold := 200 + 200 * r.rank()
+	if not himself:
+		Staff.file(r, "order", "It is done", "%s: others were quicker. Nothing is said about you." % o.t)
+		return
+	favour(r, 8.0)
+	r.me.gold += gold
+	r.me.renown += 3.0 + r.rank()
+	Staff.learn(r, "lead", 3.0)
+	if not b.is_empty():
+		People.warm(r, b, 8.0)
+		if "proud" in b.life.temper and randf() < 0.5:
+			favour(r, -4.0)
+			return Staff.file(r, "order", "%s writes to the capital" % o.by, "\"%s\": it is done, and the letter says that it was his idea. You receive %d francs." % [o.t, gold])
+	Staff.file(r, "order", "%s is pleased" % big(o.by), "\"%s\": it is done. You receive %d francs, and they speak well of you at court." % [o.t, gold])
+
+static func failed(r: Realm) -> void: # what it costs depends on the man, and on whether he won something else meanwhile
+	var o: Dictionary = r.me.court.order
+	r.me.court.order = {}
+	r.me.court.next = r.day + randf_range(8.0, 16.0)
+	var b := boss(r)
+	var temper: Array = b.get("life", {"temper": ["proud"]}).temper
+	var won: bool = r.me.wins > o.wins
+	if won and "bold" in temper:
+		favour(r, 3.0)
+		return Staff.file(r, "order", "%s laughs" % big(o.by), "You did not do what you were told, and you won. \"Next time tell me first, so that I can forbid it.\"")
+	var x := -10.0
+	if won: x = -9.0 if "hard" in temper else -3.0
+	elif "kind" in temper or "merry" in temper: x = -6.0
+	elif "hard" in temper: x = -15.0
+	favour(r, x)
+	if not b.is_empty(): People.warm(r, b, x)
+	Staff.file(r, "order", "%s wants to know why" % big(o.by), "\"%s.\" It was not done. %s" % [o.t, "That you won elsewhere does not count with him. An order is an order." if won and x < -5.0 else "He takes the credit for your victory, and says nothing about the rest." if won else "He writes a short letter to the capital."], [], true)
+
+# ---------- a rival ----------
+
+static func rival(r: Realm) -> void:
+	var c: Dictionary = r.me.court
+	if c.rival.is_empty():
+		if r.rank() == 0 and r.me.wins < 3: return
+		var x := {}
+		for q in r.me.folk.values(): if q.role == "general" and q.o == r.me.o and People.like(q) < -12.0: x = q
+		if x.is_empty():
+			var o: String = r.me.o
+			var n := Life.name_of(o)
+			x = People.meet(r, "r:" + n, n, o, "rival", "headquarters")
+			x.like = minf(x.like, -20.0)
+		c.rival = {"key": x.key, "heat": 1}
+		Staff.file(r, "rival", "%s talks about you" % x.n, "He tells everybody that your victories were luck. It seems he wants what you have.")
+		return
+	var x: Dictionary = r.me.folk[c.rival.key]
+	if People.like(x) > 10.0:
+		c.rival = {}
+		return Staff.file(r, "rival", "%s speaks well of you" % x.n, "Nobody at headquarters understands it. You do.")
+	c.rival.heat += 1
+	plot(r, "%s has been busy" % x.n, ["He has told %s that you sell bread meant for the army.", "He has reported a victory of yours as his own to %s.", "He warned %s that your officers drink to you, and not to the ruler.", "He says before %s that you hold back in battle and let others bleed."][randi() % 4] % who(r), [
+		["Say nothing", "it will do some harm", "r_silent"], ["Answer with facts", "politics", "r_facts"], ["Dine with him", "300 francs", "r_dine"], ["Call him out", "a duel", "r_duel"]])
+
+static func rival_answer(r: Realm, id: String) -> String:
+	var c: Dictionary = r.me.court
+	var x: Dictionary = r.me.folk[c.rival.key]
+	match id:
+		"r_silent":
+			favour(r, -7.0)
+			People.act(r, "proud")
+			return "You are above it. Others are not so sure."
+		"r_facts":
+			if randf() < 0.35 + 0.07 * Staff.level(r, "polit"):
+				favour(r, 4.0)
+				People.warm(r, x, -8.0)
+				return "Your books are in order, and everyone sees it. For a month %s is very quiet." % x.n
+			favour(r, -4.0)
+			return "Long letters make tired readers. Something always sticks."
+		"r_dine":
+			r.me.gold -= minf(300.0, r.me.gold)
+			People.act(r, "kind")
+			People.warm(r, x, 16.0 if randf() < 0.6 else 4.0)
+			favour(r, -2.0)
+			return "He is better company than you thought." if People.like(x) > -12.0 else "He eats well, and thanks you coldly."
+	var win := randf() < 0.5 + 0.004 * Staff.own(r, "tact")
+	People.act(r, "bold", 2.0)
+	favour(r, -8.0)
+	if win:
+		c.rival = {}
+		r.me.renown += 4.0
+		if randf() < 0.3:
+			r.me.folk.erase(x.key)
+			return "He fell at the first shot. Nobody will ask you in public. Nobody will quite forget it either."
+		People.warm(r, x, 30.0)
+		return "Your ball takes him in the arm. He bows. It is over between you."
+	r.day += 12.0
+	Crown.cheer(r.me, -0.04)
+	return "His ball grazes your ribs. Twelve days in bed, and he is the hero of the week."
+
+# ---------- after a battle, and taken prisoner ----------
+
+static func after(r: Realm, note: Dictionary, foe: Dictionary, hard: float) -> void:
+	if not r.me.has("court") or foe.o == "XX" or foe.get("kind", "") in ["trader", "van", "scout", "convoy"]: return
+	favour(r, 5.0 * clampf(hard, 0.4, 1.6) if note.won else -6.0)
+	if note.won: note_place(r)
+	if note.get("saw", false): return Fate.plots(r, note, foe) # he was on the field himself: no guessing
+	if note.won: return
+	if note.has("ruin") or r.men(r.me.units) < 700 and randf() < 0.25: captured(r, foe)
+
+static func note_place(r: Realm) -> void:
+	r.me.court.field = r.map.towns[r.nearest_town(r.me.p)].n
+
+static func captured(r: Realm, foe: Dictionary) -> void:
+	if foe.o == "XX": return
+	r.me.court.foe = foe.o if Realm.CAREER.has(foe.o) else "FR" if r.bloc(foe.o) == "fr" else "AT" # small states hand him to the great power beside them
+	var price := 500 + int(r.me.renown * 4.0)
+	var ways := [["Give your word", "home at once, no fighting for 45 days", "c_word"], ["Pay a ransom", "%d francs" % price, "c_gold"], ["Wait for a dark night", "scouting", "c_flee"]]
+	for x in Fate.nobles(r): if r.bloc(x.o) == r.bloc(foe.o): ways.push_front(["Be exchanged for %s" % x.n, "about a week", "c_swap:" + x.n])
+	ways.append(["Wait until they exchange you", "for nothing, about two months", "c_wait"])
+	if r.me.renown > 120.0: ways.append(["Listen to their offer", "serve %s" % Realm.LAND[r.me.court.foe][0], "c_serve"])
+	plot(r, "You are a prisoner", "Your horse is down and there are bayonets all around. An officer salutes and asks for your sword. That evening %s has a proposal." % (foe.n if foe.has("n") else "their general"), ways)
+
+static func captive_answer(r: Realm, id: String) -> String:
+	var foe: String = r.me.court.get("foe", "AT")
+	if id.begins_with("c_swap:"):
+		for x in Fate.nobles(r).duplicate(): if x.n == id.substr(7):
+			Fate.nobles(r).erase(x)
+			Fate.send_home(r, x, 7.0)
+		Fate.leave(r, randf_range(5.0, 9.0), "swap")
+		return "General for general, that is the custom. They pour you a last glass of their wine while the papers are written."
+	match id:
+		"c_wait":
+			Fate.leave(r, randf_range(45.0, 75.0), "swap")
+			return "A small town far behind their lines, a room with a stove, a walk before supper. You learn their songs."
+		"c_gold":
+			var price := 500 + int(r.me.renown * 4.0)
+			r.me.gold = maxf(0.0, r.me.gold - price)
+			Fate.leave(r, 10.0, "gold")
+			return "Ten days later a coach takes you to the outposts. Your sword is on the seat beside you."
+		"c_flee":
+			if randf() < 0.45 + 0.06 * Staff.level(r, "scout"):
+				Fate.leave(r, 8.0, "flee")
+				r.me.renown += 6.0
+				People.act(r, "bold", 3.0)
+				People.count(r, "escape")
+				return "A window, a rope of bed linen, a borrowed horse. Eight days later you ride into your own camp, and the men throw their hats in the air."
+			Fate.leave(r, 60.0, "swap")
+			favour(r, -4.0)
+			return "The rope is too short. Sixty days in a cold room, then you are exchanged for a colonel of theirs."
+		"c_serve": return go(r, foe)
+	Fate.leave(r, 6.0, "word")
+	r.me.court.parole = r.day + 51.0
+	r.me.court.parole_o = foe
+	People.act(r, "honest", 2.0)
+	return "They keep your word, not you. Until %s you may not draw your sword against %s. Break it, and nobody will ever trust you again." % [r.date_text(r.me.court.parole), Realm.LAND[foe][0]]
+
+static func fought(r: Realm, o: String) -> void: # he drew his sword although he had given his word
+	var c: Dictionary = r.me.get("court", {})
+	if c.get("parole", 0.0) > r.day and c.get("parole_o", "") == o:
+		c.parole = 0.0
+		favour(r, -10.0)
+		People.act(r, "sly", 6.0)
+		r.say("You broke your word. All Europe hears of it.", true)
+
+# ---------- dismissed, exiled, and beginning again ----------
+
+static func judged(r: Realm) -> void:
+	plot(r, "You are called before a commission", "%s has had enough of you. They read out a long list, and some of it is even true." % big(RULER[r.me.o]), [
+		["Bow, and lose a rank", "", "j_bow"], ["Defend yourself", "politics", "j_speak"], ["Leave the country tonight", "exile", "j_go"]])
+
+static func judge_answer(r: Realm, id: String) -> String:
+	match id:
+		"j_speak":
+			if randf() < 0.25 + 0.07 * Staff.level(r, "polit") + (0.15 if r.me.wins > 8 else 0.0):
+				r.me.court.favour = -15.0
+				return "You speak for an hour. At the end the oldest of them coughs and says that the army needs men who win. You keep your command."
+			r.me.court.favour = -25.0
+			lower(r)
+			return "You speak too well. They take a rank from you and send you back to your regiments."
+		"j_go": return go(r, refuge(r)[0])
+	lower(r)
+	r.me.court.favour = -20.0
+	return "They take your rank down by one, and you say nothing. Regiments beyond what you may lead now go to others."
+
+static func lower(r: Realm) -> void:
+	var k := r.rank()
+	r.me.renown = float(Realm.RANK[maxi(0, k - 1)][0]) + 5.0
+	while r.me.units.size() > r.room() and r.me.units.size() > 1: r.dismiss(r.me.units[-1])
+
+static func refuge(r: Realm) -> Array: # who would take him, the most eager first
+	var l := []
+	for o in Realm.CAREER:
+		if o == r.me.o or o in r.me.court.past.map(func(q): return q[0]) and randf() < 0.5: continue
+		l.append([(3.0 if r.foe_me(o) else 0.0) + (-3.0 if r.friend_me(o) else 0.0) + (2.0 if o in ["RU", "GB"] else 0.0) + (1.0 if o == r.me.life.get("born", "") else 0.0), o])
+	l.sort_custom(func(a, b): return a[0] > b[0])
+	return l.map(func(q): return q[1])
+
+static func go(r: Realm, o: String) -> String: # into the service of another country, as Moreau, Jomini and others did
+	var was: String = r.me.o
+	var c: Dictionary = r.me.court
+	c.past.append([was, r.day])
+	for q in Van.his(r): Van.rejoin(r, q)
+	for i in City.mine(r): City.give_up(r, i)
+	for p in r.parties: if p.kind == "scout" and p.get("boss", -1) == 0: p.gone = true
+	r.parties = r.parties.filter(func(p): return not p.get("gone", false))
+	var with := r.officers().filter(func(x): return People.like(x) > 15.0)
+	for u in r.me.units.duplicate(): r.used.erase(u.n)
+	r.me.units.clear()
+	r.me.brig = [{"n": "1st Brigade", "post": "centre", "deep": true, "chief": {}}]
+	r.me.staff = with
+	r.me.corps = []
+	for k in r.me.posts: r.me.posts[k] = {}
+	r.me.caught = {}
+	r.me.taken = 0
+	r.me.tasks.clear()
+	r.me.orders.clear()
+	r.me.desk.clear()
+	r.me.o = o
+	r.me.renown = maxf(20.0, r.me.renown * 0.55)
+	r.me.gold = maxf(1500.0, r.me.gold * 0.6)
+	r.me.siege = -1
+	var home := r.town_id(Realm.CAREER[o][0])
+	r.me.p = r.gate(home)
+	r.me.path = PackedVector2Array()
+	r.me.target = 0
+	r.day += 25.0
+	for q in clampi(r.rank() * 2, 1, 6): r.me.units.append(r.regiment(r.nation(o) + ("_guard" if q % 3 == 0 else "_line"), r.map.towns[home].n))
+	r.set_up()
+	for u in r.me.units:
+		u.b = 0
+		r.join(u)
+	c.favour = 10.0
+	c.boss = ""
+	c.order = {}
+	c.rival = {}
+	c.coup = {}
+	c.ruler = false
+	c.next = r.day + 20.0
+	r.me.spirit = 0.5
+	for x in r.me.folk.values(): if x.o == was and x.role == "general": x.like = minf(x.like, -30.0)
+	for i in r.towns.size(): if r.towns[i].o == o: r.restock(i)
+	r.say("%s has entered the service of %s." % [r.me.n, Realm.LAND[o][0]], true)
+	return "Twenty-five days on back roads and one night in a hay cart. In %s they give you a new coat, %d regiment%s and the rank of %s. %s" % [r.map.towns[home].n, r.me.units.size(), "" if r.me.units.size() == 1 else "s", Realm.RANKS[o][r.rank()], "%d of your officers came with you." % with.size() if with.size() > 0 else "Nobody came with you."]
+
+# ---------- honours ----------
+
+static func honour(r: Realm) -> void:
+	var c: Dictionary = r.me.court
+	var n: int = c.titles.filter(func(q): return q.o == r.me.o).size()
+	if n >= 4 or c.ruler: return
+	if fav(r) < [22.0, 38.0, 55.0, 72.0][n] or r.rank() < n or r.me.wins < [3, 8, 15, 25][n]: return
+	if r.me.o == "FR" and n >= 1 and r.day < FRENCH_NOBLES: return
+	var h: Array = HONOUR[r.me.o][n]
+	var t: String = h[0] % c.get("field", "Dijon") if "%s" in h[0] else h[0]
+	c.titles.append({"o": r.me.o, "n": t, "pay": h[1]})
+	r.me.renown += 10.0
+	r.say("%s is now %s." % [r.me.n, t], true)
+	Staff.file(r, "title", "You are now %s" % t, "%s has signed it himself. It brings %d francs a month." % [big(RULER[r.me.o]), h[1]], [], true)
+
+static func title(r: Realm) -> String:
+	var c: Dictionary = r.me.get("court", {})
+	return "" if c.get("titles", []).is_empty() else c.titles[-1].n
+
+# ---------- a coup: the end of a long road ----------
+
+static func can_coup(r: Realm) -> String: # why it is not to be thought of
+	if r.me.court.ruler: return "you rule already"
+	if r.rank() < 4: return "only the commander of an army could dare it"
+	if r.me.wins < 12: return "the crowd must know your name: twelve victories at least"
+	return ""
+
+static func allies(r: Realm) -> Array: # generals of his country who might go with him
+	var l := []
+	for p in r.parties:
+		if p.kind == "army" and p.o == r.me.o: l.append(People.general(r, p))
+	return l
+
+static func sway(r: Realm, x: Dictionary) -> String: # he speaks to one man behind closed doors
+	var c: Dictionary = r.me.court
+	if c.coup.is_empty(): c.coup = {"men": [], "chest": 0, "since": r.day}
+	x.swayed = r.day
+	var k := 0.15 + People.like(x) * 0.008 + (0.2 if x.owes > 0 else 0.0) + 0.02 * Staff.level(r, "polit") + (0.1 if "sly" in x.life.temper or "bold" in x.life.temper else -0.1 if "honest" in x.life.temper else 0.0)
+	if randf() < k:
+		c.coup.men.append(x.key)
+		return "%s says nothing for a while. Then he shuts the window. \"When?\"" % x.n
+	People.warm(r, x, -10.0)
+	if randf() < 0.3 - 0.02 * Staff.level(r, "polit"):
+		betrayed(r, x.n)
+		return "%s stands up. \"I did not hear that.\" He goes, and you hear his horse." % x.n
+	return "\"You are tired,\" says %s. \"Go to bed.\"" % x.n
+
+static func betrayed(r: Realm, n: String) -> void:
+	r.me.court.coup = {}
+	r.me.court.favour = -80.0
+	plot(r, "You are betrayed", "%s has told the police everything. They will be here within the hour." % n, [["Leave the country tonight", "exile", "j_go"], ["Deny it all", "politics", "b_deny"]])
+
+static func coup_day(r: Realm) -> float: # the chances that it succeeds
+	var c: Dictionary = r.me.court.coup
+	if c.is_empty(): return 0.0
+	var cap := r.town_id({"FR": "Paris", "AT": "Vienna", "GB": "London", "RU": "St Petersburg", "PR": "Berlin", "ES": "Madrid", "TR": "Constantinople"}[r.me.o])
+	var x: float = 0.12 * c.men.size() + minf(0.25, c.chest / 120000.0) + 0.2 * (r.me.get("spirit", 0.6) - 0.5) + minf(0.2, r.men(r.me.units) / 60000.0) + 0.25 * (0.6 - Crown.land(r, r.me.o).will)
+	if r.me.p.distance_to(r.pos[cap]) > 30.0: return 0.0
+	return clampf(x, 0.0, 0.92)
+
+static func strike(r: Realm) -> String:
+	var k := coup_day(r)
+	if randf() < k:
+		var c: Dictionary = r.me.court
+		c.ruler = true
+		c.coup = {}
+		c.favour = 100.0
+		c.rival = {}
+		c.order = {}
+		r.me.renown += 300.0
+		Crown.shaken(r, r.me.o, 0.15)
+		c.titles.append({"o": r.me.o, "n": "Protector of %s" % Realm.LAND[r.me.o][0], "pay": 6000})
+		r.say("COUP. %s has seized power in %s." % [r.me.n, Realm.LAND[r.me.o][0]], true)
+		return "Grenadiers in the council hall, a few broken windows, and by noon a paper with your name at the bottom. The country is yours. Now everybody wants something from you."
+	r.me.court.favour = -100.0
+	r.me.court.coup = {}
+	Crown.cheer(r.me, -0.3)
+	r.say("A plot in %s has failed." % Realm.LAND[r.me.o][0], true)
+	return "The drums on the square are not yours. Two hours later you ride for the border.\n\n" + go(r, refuge(r)[0])
+
+# ---------- time ----------
+
+static func answer(r: Realm, id: String) -> String:
+	r.me.court.plot = {}
+	if id.begins_with("r_"): return rival_answer(r, id)
+	if id.begins_with("c_"): return captive_answer(r, id)
+	if id.begins_with("w_"): return Fate.bed_answer(r, id)
+	if id.begins_with("j_"): return judge_answer(r, id)
+	if id.begins_with("h_"): return Hearth.answer(r, id)
+	if id == "b_deny":
+		if randf() < 0.25 + 0.07 * Staff.level(r, "polit"):
+			r.me.court.favour = -40.0
+			return "They search your papers for three days and find poems. You are watched, but you are free."
+		return "They have the letters. You get to the stable by the back door.\n\n" + go(r, refuge(r)[0])
+	return ""
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	var c: Dictionary = r.me.court
+	order_now(r)
+	if Fate.gone(r): return
+	if c.order.is_empty() and not c.ruler and not Talks.rebel(r) and r.campaigning(r.me.o) and r.day > c.next and r.power(r.me.units) > 150.0:
+		c.next = r.day + 6.0
+		give(r)
+	if not c.plot.is_empty(): return
+	if r.day > c.whisper:
+		c.whisper = r.day + randf_range(45.0, 90.0)
+		rival(r)
+	if fav(r) < -65.0 and not c.ruler and not Talks.rebel(r): judged(r)
+	if not c.coup.is_empty() and int(r.day) % 30 == 0:
+		for k in c.coup.men:
+			var x: Dictionary = r.me.folk[k]
+			if randf() < 0.05 - 0.0004 * People.like(x): return betrayed(r, x.n)
+
+static func monthly(r: Realm) -> void:
+	set_up(r)
+	var c: Dictionary = r.me.court
+	c.favour = move_toward(c.favour, 0.0 if c.favour < 0.0 else minf(c.favour, 10.0), 1.0)
+	var pay := 0
+	for t in c.titles: if t.o == r.me.o: pay += t.pay
+	r.me.gold += pay
+	if fav(r) > 45.0 and randf() < 0.3:
+		var gift := 400 * (r.rank() + 1)
+		r.me.gold += gift
+		r.say("%s sends you %d francs and a snuff box." % [big(RULER[r.me.o]), gift])
+	honour(r)

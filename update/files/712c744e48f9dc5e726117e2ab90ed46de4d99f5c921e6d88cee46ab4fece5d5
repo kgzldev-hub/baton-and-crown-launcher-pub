@@ -1,0 +1,450 @@
+class_name Pows
+# v0.084: prisoners of war. What was there before (crown.gd: me.caught, hand over, parole, enlist; fate.gd: generals and colonels with names,
+# ransom, exchange) stays. New here: they eat, slip away, can be marched off under guard and freed on the road, work, are exchanged by the
+# states, and how each side treats the other's is remembered. Computer armies do the same in their simple way.
+# State: me.caught {nation: men} with him; a party of kind "pows" on the road (p.pows); p.pows on a computer army; r.cage {holder: {of: men}}
+# in the depots; r.wrongs {"by>to": [score, day]}; u.turn on a regiment (men who changed coats); me.noq (no quarter), me.toil (they dig).
+# All numbers are ours, in Data.POW.
+
+static func P(k: String) -> float: return Data.POW[k]
+
+# ---------- what is remembered ----------
+
+static func wrong(r: Realm, by: String, to: String, x: float) -> void: # by did this to the men of to. Below zero: a kindness
+	var k := by + ">" + to
+	r.wrongs[k] = [clampf(grudge(r, by, to) + x, -4.0, 12.0), r.day]
+
+static func grudge(r: Realm, by: String, to: String) -> float: # what to still holds against by. It halves in a year
+	var q: Array = r.wrongs.get(by + ">" + to, [])
+	if q.is_empty(): return 0.0
+	return float(q[0]) * pow(0.5, (r.day - float(q[1])) / 365.0)
+
+static func bitter(r: Realm, by: String, to: String) -> bool: return grudge(r, by, to) >= P("bitter")
+
+static func mood(r: Realm, o: String) -> String: # one line for the window
+	var theirs := grudge(r, o, r.me.o)
+	var ours := grudge(r, r.me.o, o)
+	if theirs >= P("bitter") and ours >= P("bitter"): return "Neither side gives quarter any more. The men expect none."
+	if theirs >= P("bitter"): return "They have killed prisoners of ours. Your men have not forgotten it."
+	if ours >= P("bitter"): return "They say we kill prisoners. They will not lay down their arms before you, and ours can expect the same."
+	if ours <= -1.0: return "They know their men are treated well with you. They yield more easily."
+	return "So far both sides keep to the customs of war."
+
+# ---------- the depots ----------
+
+static func cage(r: Realm, holder: String, of: String) -> int: return int(r.cage.get(holder, {}).get(of, 0))
+
+static func put(r: Realm, holder: String, of: String, n: int) -> void:
+	if not r.cage.has(holder): r.cage[holder] = {}
+	r.cage[holder][of] = maxi(0, cage(r, holder, of) + n)
+	if r.cage[holder][of] == 0: r.cage[holder].erase(of)
+
+static func home(r: Realm, o: String, n: int, share := 0.8) -> void: # they are free again and find their way back
+	if n <= 0 or not r.lands.has(o): return
+	r.lands[o].men = minf(r.lands[o].full, r.lands[o].men + n * share)
+	r.lands[o].held = maxi(0, int(r.lands[o].held) - n)
+
+static func count(d: Dictionary) -> int:
+	var n := 0
+	for o in d: n += int(d[o])
+	return n
+
+# ---------- with him ----------
+
+static func guards(r: Realm) -> int: return ceili(Crown.caught(r) / P("guard"))
+
+static func too_many(r: Realm) -> bool: return Crown.caught(r) > r.men(r.me.units) * P("hold")
+
+static func slip(r: Realm) -> float: # the share that gets away in a night
+	var x := P("slip")
+	if r.me.get("haste", 1) >= 2: x *= 3.0
+	if Ration.light(r) < 2: x *= 2.0
+	if r.me.get("toil", false): x *= 1.5
+	if too_many(r): x *= 4.0
+	return x
+
+static func hands(r: Realm, p: Dictionary) -> float: # what they add to the digging, see Sites.rate()
+	if p != r.me or not r.me.get("toil", false): return 0.0
+	return Crown.caught(r) * P("toil")
+
+static func lose(r: Realm, share: float) -> int: # this share of those with him is gone
+	var gone := 0
+	for o in r.me.get("caught", {}).keys():
+		var x := int(int(r.me.caught[o]) * share + randf())
+		x = mini(x, int(r.me.caught[o]))
+		r.me.caught[o] = int(r.me.caught[o]) - x
+		if r.me.caught[o] <= 0: r.me.caught.erase(o)
+		home(r, o, x, 0.5)
+		gone += x
+	return gone
+
+static func daily(r: Realm) -> void:
+	var m := r.me
+	var n := Crown.caught(r)
+	if n > 0 and not m.get("sail", false):
+		if not Ration.linked(r): m.food = maxf(0.0, m.food - P("eat") * n / maxf(1.0, r.men(m.units))) # cut off, they eat from his wagons
+		var gone := lose(r, slip(r))
+		m.slipped = int(m.get("slipped", 0)) + gone
+		if int(m.slipped) >= maxi(6, n / 12) and r.day > m.get("slip_told", -99.0) + 6.0:
+			r.say("%d prisoners have slipped away in the last nights%s." % [m.slipped, ": there are too many of them for your men to watch" if too_many(r) else ""], true)
+			m.slipped = 0
+			m.slip_told = r.day
+	for p in r.parties:
+		if p.get("gone", false) or not p.has("pows") or p.kind != "army": continue
+		var k := count(p.pows)
+		if k <= 0:
+			p.erase("pows")
+			continue
+		if p.has("food"): p.food = maxf(0.0, p.food - P("eat") * k / maxf(1.0, r.men(p.units)))
+		var i := r.near_town(p.p, p.o)
+		if i >= 0 and r.town_pos(i).distance_to(p.p) < 9.0: # it hands them over as it passes a town of its own
+			for o in p.pows:
+				var join := int(int(p.pows[o]) * (P("join_small") if not Realm.CAREER.has(o) else P("join")) * 0.5)
+				put(r, p.o, o, int(p.pows[o]) - join)
+				if r.lands.has(p.o): r.lands[p.o].men = minf(r.lands[p.o].full, r.lands[p.o].men + join)
+			p.erase("pows")
+		elif k >= int(P("column")) and i >= 0 and r.isle[i] == r.isle[r.nearest_town(p.p)] and r.town_pos(i).distance_to(p.p) < 400.0 and column(r, p, i): pass # v0.084: it sends them off by road under escort, as he does, and they can be freed there
+		else:
+			for o in p.pows.keys():
+				var x := int(int(p.pows[o]) * P("slip") * (3.0 if p.get("haste", 1) >= 2 else 1.0) + randf())
+				p.pows[o] = maxi(0, int(p.pows[o]) - x)
+				home(r, o, x, 0.5)
+	offer(r)
+
+static func drag(r: Realm, p: Dictionary) -> float: # how much a computer army is slowed by those it leads along
+	var k := count(p.get("pows", {}))
+	if k <= 0: return 1.0
+	return 1.0 - minf(0.25, 0.4 * k / maxf(1.0, r.men(p.units)))
+
+# ---------- marched off under guard ----------
+
+static func depot(r: Realm) -> int: # the town they would go to
+	var here := r.nearest_town(r.me.p)
+	return r.nearest_town(r.me.p, func(q): return r.small[q] == 0 and r.friend_me(r.towns[q].o) and r.isle[q] == r.isle[here]) # the nearest real town of his side: villages cannot hold them
+
+static func send(r: Realm) -> String:
+	var n := Crown.caught(r)
+	if n <= 0: return "There are no prisoners."
+	if r.me.get("sail", false): return "Not at sea."
+	var i := depot(r)
+	if i < 0: return "There is no friendly town they could be marched to."
+	var need := maxi(8, guards(r))
+	var foot: Array = r.me.units.filter(func(u): return Data.T[u.k].k == "inf" and int(u.men) > 60)
+	if foot.is_empty() or r.men(foot) < need * 4: return "You have too few men to spare an escort of %d." % need
+	foot.sort_custom(func(a, b): return int(a.men) > int(b.men))
+	var back := []
+	var left := need
+	for u in foot:
+		var x := mini(left, maxi(1, int(ceil(float(need) / mini(foot.size(), 4)))))
+		x = mini(x, int(u.men) - 40)
+		if x <= 0: continue
+		u.men = int(u.men) - x
+		back.append([u.n, x])
+		left -= x
+		if left <= 0: break
+	var k: String = r.nation(r.me.o) + "_guard"
+	var town: String = r.map.towns[i].n
+	r.spawn({"kind": "pows", "o": r.me.o, "n": "Prisoners for " + town, "p": r.me.p, "boss": 0, "town": i, "pows": r.me.caught.duplicate(), "back": back, "since": r.day, "full": need - left,
+		"units": [{"k": k if Data.T.has(k) else "xx_band", "men": need - left, "xp": 12.0, "n": "Prisoner escort", "kills": 0, "fights": 0}]})
+	r.me.caught = {}
+	Staff.off(r, "prison")
+	var days := ceili(r.town_pos(i).distance_to(r.me.p) * 1.15 / 22.0)
+	return "%d prisoners march for %s under %d of your men, about %d day%s. The escort comes back to its regiments afterwards." % [n, town, need - left, days, "" if days == 1 else "s"]
+
+static func column(r: Realm, a: Dictionary, i: int) -> bool: # a computer army sends its prisoners to town i
+	var n := count(a.pows)
+	var need := maxi(8, ceili(n / P("guard")))
+	var foot: Array = a.units.filter(func(u): return Data.T[u.k].k == "inf" and int(u.men) > 60)
+	if foot.is_empty() or r.men(foot) < need * 4: return false
+	foot.sort_custom(func(x, y): return int(x.men) > int(y.men))
+	var back := []
+	var left := need
+	for u in foot:
+		var x := mini(mini(left, maxi(1, int(ceil(float(need) / mini(foot.size(), 4))))), int(u.men) - 40)
+		if x <= 0: continue
+		u.men = int(u.men) - x
+		back.append([u.n, x])
+		left -= x
+		if left <= 0: break
+	if need - left < 4: return false
+	var k: String = r.nation(a.o) + "_guard"
+	r.spawn({"kind": "pows", "o": a.o, "n": "Prisoners of " + a.n, "p": a.p, "boss": a.id, "town": i, "pows": a.pows.duplicate(), "back": back, "since": r.day, "full": need - left,
+		"units": [{"k": k if Data.T.has(k) else "xx_band", "men": need - left, "xp": 12.0, "n": "Prisoner escort", "kills": 0, "fights": 0}]})
+	a.erase("pows")
+	return true
+
+static func think(r: Realm, p: Dictionary) -> void: # the column on the road
+	var i: int = p.town
+	if not r.allied(r.towns[i].o, p.o): # the town is lost: to the next one
+		i = r.near_town(p.p, p.o)
+		if i < 0: return
+		p.town = i
+	var to: Vector2 = r.town_pos(i)
+	if p.p.distance_to(to) < 7.0: return arrive(r, p)
+	if Lines.blocked(r, p): return
+	if p.path.is_empty() or p.path[-1].distance_to(to) > 6.0: if not r.send(p, to): p.p = p.p.move_toward(to, 3.0)
+
+static func arrive(r: Realm, p: Dictionary) -> void:
+	p.gone = true
+	var n := count(p.pows)
+	var pay := int(n * P("head"))
+	if p.boss != 0: # a computer army's column: some take its coat, the escort goes back to its regiments
+		for o in p.pows:
+			var join := int(int(p.pows[o]) * share(o) * 0.5)
+			put(r, p.o, o, int(p.pows[o]) - join)
+			if r.lands.has(p.o): r.lands[p.o].men = minf(r.lands[p.o].full, r.lands[p.o].men + join)
+		var a := r.party(p.boss)
+		var alive_: float = clampf(float(r.men(p.units)) / maxf(1.0, p.full), 0.0, 1.0)
+		if not a.is_empty() and not a.get("gone", false):
+			for q in p.get("back", []):
+				for u in a.units: if u.n == q[0]:
+					u.men = mini(Data.T[u.k].men, int(u.men) + int(q[1] * alive_))
+					break
+		return
+	for o in p.pows: put(r, p.o, o, int(p.pows[o]))
+	r.me.gold += pay
+	var own := mini(int(r.me.get("taken", 0)), n)
+	var got := 0
+	if own > 0:
+		got = Crown.give_back(r, own)
+		r.me.taken = int(r.me.taken) - own
+	escort_home(r, p)
+	r.say("%d prisoners are in the depot at %s. The state pays you %d francs.%s" % [n, r.map.towns[p.town].n, pay, " %d of your own men are exchanged and come back." % got if got > 0 else ""])
+
+static func escort_home(r: Realm, p: Dictionary) -> void: # the guards walk back to their regiments
+	var alive: float = clampf(float(r.men(p.units)) / maxf(1.0, p.full), 0.0, 1.0)
+	for q in p.get("back", []):
+		for u in r.me.units: if u.n == q[0]:
+			u.lag = int(u.get("lag", 0)) + int(q[1] * alive)
+			break
+
+static func hit(r: Realm, p: Dictionary, win: Dictionary) -> void: # the column was caught on the road
+	if not p.has("pows"): return
+	if r.men(p.units) > p.full * 0.75: return # the escort held them off
+	p.gone = true
+	var n := count(p.pows)
+	for o in p.pows: home(r, o, int(p.pows[o]), 0.8)
+	if win.kind == "army": Crown.cheer(win, 0.04)
+	if p.boss == 0:
+		escort_home(r, p)
+		r.say("%s has freed the %d prisoners on the road to %s. They are back in their ranks; what is left of the escort comes back to you." % [win.n, n, r.map.towns[p.town].n], true)
+
+# ---------- battles of the computer ----------
+
+static func took(r: Realm, win: Dictionary, lose_: Dictionary, lost: int) -> void: # after Crown.beaten(), which has already written the prisoners down as held
+	if lose_.kind != "pows": release(r, lose_, win) # a column is seen to in hit()
+	if lose_.kind != "army" or win.kind != "army" or lose_.o == "XX" or win.o == "XX": return
+	var n := int(lost * 0.3)
+	if n <= 0: return
+	var odds := P("noq") + (P("noq_back") if bitter(r, lose_.o, win.o) else 0.0) + (P("noq_bold") if Season.bold(r, win) else 0.0)
+	if randf() < odds: # no quarter: nobody is led away
+		if r.lands.has(lose_.o): r.lands[lose_.o].held = maxi(0, int(r.lands[lose_.o].held) - n)
+		wrong(r, win.o, lose_.o, P("w_noq"))
+		if lose_.o == r.me.o or win.o == r.me.o or r.friend_me(lose_.o): told(r, win, lose_, n)
+		return
+	if not win.has("pows"): win.pows = {}
+	win.pows[lose_.o] = int(win.pows.get(lose_.o, 0)) + n
+
+static func told(r: Realm, win: Dictionary, lose_: Dictionary, n: int) -> void: # the news reaches him
+	if win.o == r.me.o:
+		r.say("%s gave no quarter to the beaten men of %s. It will be remembered against all of us." % [win.n, lose_.n], true)
+		return
+	r.say("%s gave no quarter: some %d men of %s who had laid down their arms were cut down." % [win.n, n, lose_.n], true)
+	if r.foe_me(win.o) and not r.me.get("noq", false) and r.day > r.me.get("noq_asked", -999.0) + 60.0:
+		r.me.noq_asked = r.day
+		r.me.noq_o = win.o
+		Staff.file(r, "noq", "The men want the same for them", "\"Sir, the army knows what was done to the men of %s. In the ranks they say that nobody who wears that coat should be spared from now on. What are your orders?\"" % lose_.n, ["noqyes", "noqno"], true)
+
+static func release(r: Realm, loser: Dictionary, winner: Dictionary) -> void: # whoever a beaten army led along is free, or changes hands
+	var d: Dictionary = loser.get("pows", {})
+	if d.is_empty(): return
+	loser.erase("pows")
+	if loser.get("kind", "") == "pows": loser.gone = true # a column without prisoners is no column
+	for o in d:
+		var n := int(d[o])
+		if o == winner.o or r.allied(o, winner.o):
+			home(r, o, n, 0.8)
+			if winner == r.me and o == r.me.o:
+				var back := Crown.give_back(r, mini(n, int(r.me.get("taken", 0))))
+				r.me.taken = maxi(0, int(r.me.get("taken", 0)) - n)
+				r.say("You have freed %d prisoners%s." % [n, ". %d of them are your own men and fall in again" % back if back > 0 else ""])
+			elif winner == r.me: r.say("You have freed %d prisoners of your friends." % n)
+		elif winner == r.me: Crown.catch_(r, o, n)
+		else:
+			if not winner.has("pows"): winner.pows = {}
+			winner.pows[o] = int(winner.pows.get(o, 0)) + n
+
+static func beaten_me(r: Realm, foe: Dictionary, note: Dictionary) -> void: # he lost a battle: his prisoners are free, and what becomes of his own men
+	var n := Crown.caught(r)
+	if n > 0:
+		for o in r.me.caught: home(r, o, int(r.me.caught[o]), 0.8)
+		r.me.caught = {}
+		note.freed = n
+	if foe.get("o", "XX") == "XX" or int(note.get("taken", 0)) <= 0: return
+	var odds := P("noq") + (P("noq_back") if bitter(r, r.me.o, foe.o) else 0.0) + (P("noq_bold") if foe.get("kind", "") == "army" and Season.bold(r, foe) else 0.0)
+	if randf() < odds:
+		r.me.taken = maxi(0, int(r.me.get("taken", 0)) - int(note.taken))
+		note.butchered = int(note.taken)
+		note.taken = 0
+		wrong(r, foe.o, r.me.o, P("w_noq"))
+		told(r, foe, {"n": "your army", "o": r.me.o}, note.butchered)
+	elif foe.get("kind", "") == "army":
+		if not foe.has("pows"): foe.pows = {}
+		foe.pows[r.me.o] = int(foe.pows.get(r.me.o, 0)) + int(note.taken)
+
+static func won_me(r: Realm, foe: Dictionary, note: Dictionary) -> void: # he won: no quarter if he ordered it, and whoever they led along is free
+	release(r, foe, r.me)
+	var n := int(note.get("caught", 0))
+	if n > 0 and r.me.get("noq", false) and foe.get("o", "XX") != "XX":
+		lose_all(r, foe.o, n)
+		note.caught = 0
+		note.noq = n
+		price(r, foe.o, n, false)
+
+static func lose_all(r: Realm, o: String, n: int) -> void: # they are dead, not prisoners
+	if r.me.get("caught", {}).has(o):
+		r.me.caught[o] = maxi(0, int(r.me.caught[o]) - n)
+		if r.me.caught[o] <= 0: r.me.caught.erase(o)
+	if r.lands.has(o): r.lands[o].held = maxi(0, int(r.lands[o].held) - n)
+
+# ---------- what he may do that is not in crown.gd ----------
+
+static func price(r: Realm, o: String, n: int, cold: bool) -> String: # what killing prisoners costs him. cold: shot afterwards, not cut down in the fight
+	var back := bitter(r, o, r.me.o) # they did it to his first
+	wrong(r, r.me.o, o, P("w_kill") if cold else P("w_noq"))
+	r.me.renown = maxf(0.0, r.me.renown - (P("kill_renown") if cold else P("noq_renown")) * (0.4 if back else 1.0) - (n / 60.0 if cold else 0.0))
+	Court.favour(r, -(6.0 if cold else 3.0) * (0.3 if back else 1.0))
+	People.act(r, "hard", 5.0 if cold else 2.5)
+	r.me.mercy = 0
+	Crown.cheer(r.me, 0.02 if back else (-0.10 if cold else -0.05))
+	Crown.shaken(r, o, -0.03) # it makes them fight on
+	return "Your men did it willingly: they remember what was done to theirs." if back else "Your men did it, and do not look at each other. It will be told in every army, and against you."
+
+static func shoot(r: Realm) -> String:
+	var n := Crown.caught(r)
+	if n <= 0: return "There are no prisoners."
+	var t := ""
+	for o in r.me.caught.keys():
+		var k := int(r.me.caught[o])
+		lose_all(r, o, k)
+		t = price(r, o, k, true)
+	r.me.caught = {}
+	Staff.off(r, "prison")
+	People.count(r, "shot")
+	return "%d prisoners are shot. %s" % [n, t]
+
+static func no_quarter(r: Realm, on: bool) -> String:
+	r.me.noq = on
+	Staff.off(r, "noq")
+	return "The order goes through the ranks: no prisoners. Whoever lays down his arms before you from now on dies, and they will know it." if on else "The order is taken back: whoever lays down his arms is spared."
+
+static func toil(r: Realm, on: bool) -> String:
+	r.me.toil = on
+	return "They are given spades. With your engineers they dig, and more of them slip away at night." if on else "The spades are taken from them."
+
+static func share(o: String) -> float: return P("join") if Realm.CAREER.has(o) else P("join_small") # men of the small states were pressed into it: they change coats more easily
+
+static func enlist(r: Realm) -> String: # replaces Crown.enlist(): foreigners come more easily, and are marked as men who changed coats
+	var n := Crown.caught(r)
+	var got := 0
+	for o in r.me.get("caught", {}).keys():
+		var will := int(int(r.me.caught[o]) * share(o))
+		for u in r.me.units:
+			if Data.T[u.k].k != "inf" or will <= 0: continue
+			var x := mini(will, maxi(0, Data.T[u.k].men - int(u.men) - int(u.get("lag", 0))))
+			if x <= 0: continue
+			u.xp *= 1.0 - 0.5 * float(x) / Data.T[u.k].men
+			u.men = int(u.men) + x
+			u.turn = int(u.get("turn", 0)) + x
+			will -= x
+			got += x
+			r.me.caught[o] = int(r.me.caught[o]) - x
+			if r.lands.has(o): r.lands[o].held = maxi(0, int(r.lands[o].held) - x)
+		if int(r.me.caught[o]) <= 0: r.me.caught.erase(o)
+	if got <= 0: return "Nobody wants to, or your regiments are full."
+	r.me.spirit = maxf(0.0, r.me.get("spirit", Crown.REST) - 0.04)
+	return "%d of %d take your coat. Your old soldiers do not like it, and such men leave as easily as they came." % [got, n]
+
+static func turned(r: Realm) -> int:
+	var n := 0
+	for u in r.me.units: n += int(u.get("turn", 0))
+	return n
+
+# ---------- exchange ----------
+
+static func partner(r: Realm) -> String: # whose prisoners he has while they have his
+	if int(r.me.get("taken", 0)) <= 0: return ""
+	for o in r.me.get("caught", {}): if int(r.me.caught[o]) > 0 and r.foe_me(o): return o
+	return ""
+
+static func offer(r: Realm) -> void: # an officer of theirs comes with a flag of truce
+	var o := partner(r)
+	if o == "" or r.day < r.me.get("swap_day", -99.0) + P("offer_gap") or bitter(r, r.me.o, o): return
+	if not r.parties.any(func(p): return p.kind == "army" and not p.get("gone", false) and p.o == o and p.p.distance_to(r.me.p) < P("parley")): return
+	r.me.swap_day = r.day
+	var n := mini(int(r.me.caught[o]), int(r.me.taken))
+	r.me.swap = {"o": o, "n": n}
+	Staff.file(r, "swap", "An offer of exchange", "An officer of theirs has come to the outposts with a trumpeter and a white flag. They offer %d of your men for %d of theirs, man for man." % [n, n], ["swapyes", "swapno"])
+
+static func swap(r: Realm, yes: bool) -> String:
+	var q: Dictionary = r.me.get("swap", {})
+	r.me.erase("swap")
+	Staff.off(r, "swap")
+	if q.is_empty(): return "The officer has gone."
+	if not yes: return "The officer bows and rides back."
+	var n := mini(mini(int(q.n), int(r.me.get("caught", {}).get(q.o, 0))), int(r.me.get("taken", 0)))
+	if n <= 0: return "There is nobody left to exchange."
+	r.me.caught[q.o] = int(r.me.caught[q.o]) - n
+	if r.me.caught[q.o] <= 0: r.me.caught.erase(q.o)
+	home(r, q.o, n, 0.9)
+	r.me.taken = int(r.me.taken) - n
+	var back := Crown.give_back(r, n)
+	wrong(r, r.me.o, q.o, -0.5)
+	return "%d men cross between the outposts each way. %d of yours fall in again%s." % [n, back, "" if back >= n else "; for the others there is no room in the ranks, they go to the depots"]
+
+static func propose(r: Realm) -> String: # he sends the trumpeter himself
+	var o := partner(r)
+	if o == "": return "They hold none of your men, or you none of theirs."
+	if r.day < r.me.get("ask_day", -99.0) + 10.0: return "Your last trumpeter is hardly back."
+	if not r.parties.any(func(p): return p.kind == "army" and not p.get("gone", false) and p.o == o and p.p.distance_to(r.me.p) < P("parley")): return "No army of theirs is near enough to treat with."
+	r.me.ask_day = r.day
+	if bitter(r, r.me.o, o) or randf() > 0.8 - 0.1 * grudge(r, r.me.o, o): return "Your officer comes back: they will not treat with you."
+	r.me.swap = {"o": o, "n": mini(int(r.me.caught[o]), int(r.me.taken))}
+	return swap(r, true)
+
+static func monthly(r: Realm) -> void:
+	for a in r.cage.keys(): # the states exchange man for man while they are at war, and send everybody home when they are not
+		for b in r.cage[a].keys():
+			if not r.hostile(a, b):
+				home(r, b, cage(r, a, b), 0.9)
+				put(r, a, b, -cage(r, a, b))
+				continue
+			if a >= b or bitter(r, a, b) or bitter(r, b, a): continue
+			var x := int(mini(cage(r, a, b), cage(r, b, a)) * P("swap"))
+			if x <= 0: continue
+			put(r, a, b, -x)
+			put(r, b, a, -x)
+			home(r, a, x, 0.9)
+			home(r, b, x, 0.9)
+			if (a == r.me.o or b == r.me.o) and int(r.me.get("taken", 0)) > 0:
+				var n := mini(int(r.me.taken), maxi(1, x / 4))
+				var back := Crown.give_back(r, n)
+				r.me.taken = int(r.me.taken) - n
+				if back > 0: r.say("A cartel of exchange between the governments: %d of your men come back from captivity." % back)
+	var gone := 0
+	var hard: bool = r.me.get("unpaid", 0) > 0 or Ration.light(r) < 2
+	for u in r.me.units: # those who changed coats change them again
+		var t := int(u.get("turn", 0))
+		if t <= 0: continue
+		var x := mini(mini(t, int(u.men) - 1), int(t * P("leave") * (3.0 if hard else 1.0) + randf()))
+		x = maxi(0, x)
+		u.men = int(u.men) - x
+		u.turn = int((t - x) * 0.92) # in a year they are his men like the others
+		if u.turn <= 0: u.erase("turn")
+		gone += x
+	if gone >= 5: r.say("%d of the men who took your coat as prisoners have deserted%s." % [gone, ": hungry and unpaid, they had no reason to stay" if hard else ""], true)
+
+static func slow(r: Realm) -> float: # his pace with prisoners in the column: the same rule as drag() for a computer army
+	var k := Crown.caught(r)
+	if k <= 0: return 1.0
+	return 1.0 - minf(0.25, 0.4 * k / maxf(1.0, r.men(r.me.units)))

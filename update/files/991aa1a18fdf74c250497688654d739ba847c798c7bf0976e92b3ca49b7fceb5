@@ -1,0 +1,627 @@
+class_name Congress
+# v0.090: the screen of the peace conference (rules: conf.gd). A screen of its own over the whole window: the map of the
+# countries at the table in the middle, every region in the colour of its owner or of whoever has been given it, the
+# victors and the treaty so far on the left, what can be demanded and its price on the right, one Confirm below.
+
+static var on := false
+static var c: Campaign
+static var layer: CanvasLayer
+static var root: Control
+static var chart: ColorRect
+static var names: Control
+static var picked := -1            # the region he has clicked
+static var choice := {}            # the demand he has picked, not yet confirmed
+static var org := Vector2.ZERO     # the corner of the map in view, in kilometres
+static var span := Vector2.ONE     # and how much of it
+static var box := Rect2()
+static var said := ""
+static var drag := false
+
+const GOLD := Color(1.0, 0.86, 0.40)
+const INK := Color(0.90, 0.86, 0.76)
+const DIM := Color(0.62, 0.60, 0.55)
+const CODE := "
+shader_type canvas_item;
+uniform sampler2D zones : filter_nearest;
+uniform sampler2D pal : filter_nearest;
+uniform sampler2D ids : filter_nearest;
+uniform sampler2D pal2 : filter_nearest;
+uniform vec2 org;
+uniform vec2 span;
+uniform vec2 px;
+uniform float count;
+int town(vec2 uv) {
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -1;
+	vec4 z = texture(zones, uv);
+	return int(z.r * 255.0 + 0.5) + int(z.g * 255.0 + 0.5) * 256 - 1;
+}
+void fragment() {
+	vec2 uv = org + UV * span;
+	int t = town(uv);
+	vec3 col = vec3(0.07, 0.10, 0.15);
+	if (t >= 0) {
+		vec2 u = vec2((float(t) + 0.5) / count, 0.5);
+		vec4 id = texture(ids, u);
+		vec4 h = texture(pal2, u);
+		col = texture(pal, u).rgb;
+		if (h.a > 0.5 && mod(FRAGCOORD.x + FRAGCOORD.y, 14.0) < 7.0) col = h.rgb;
+		float e = 0.0;
+		bool lit = false;
+		for (int k = 0; k < 4; k++) {
+			vec2 d = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);
+			int t2 = town(uv + d * px * 1.6);
+			if (t2 < 0) { e = max(e, 2.0); continue; }
+			vec4 id2 = texture(ids, vec2((float(t2) + 0.5) / count, 0.5));
+			if (abs(id2.r - id.r) + abs(id2.g - id.g) > 0.001) {
+				e = max(e, 1.0);
+				if (abs(id2.b - id.b) > 0.001) e = 2.0;
+				if (id.a > 0.5 || id2.a > 0.5) lit = true;
+			}
+		}
+		if (lit) col = vec3(1.0, 0.86, 0.40);
+		else if (e > 1.5) col *= 0.25;
+		else if (e > 0.5) col *= 0.62;
+	}
+	COLOR = vec4(col, 1.0);
+}"
+
+static func cf() -> Dictionary: return Conf.of(c.realm) if c != null and c.realm != null else {}
+
+static func open(c_: Campaign) -> void:
+	c = c_
+	var r := c.realm
+	var t := Talks.now(r)
+	if t.is_empty() or not t.has("conf"):
+		c.told("There is no conference sitting.")
+		return
+	close()
+	c.stop()
+	Conf.run(r, t.conf)
+	on = true
+	picked = -1
+	choice = {}
+	said = ""
+	layer = CanvasLayer.new()
+	layer.layer = 40
+	c.add_child(layer)
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(root)
+	frame_all()
+	build()
+
+static func close() -> void:
+	on = false
+	if layer != null and is_instance_valid(layer): layer.queue_free()
+	layer = null
+	root = null
+	chart = null
+	names = null
+
+static func size() -> Vector2: return c.get_viewport().get_visible_rect().size
+
+static func frame_all() -> void: # everything that is on the table, in view
+	var r := c.realm
+	var f := cf()
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for g in Conf.regions(r):
+		if not Conf.open_to(r, f, g): continue
+		for i in Conf.regions(r)[g]:
+			lo = lo.min(r.town_pos(i))
+			hi = hi.max(r.town_pos(i))
+	if lo.x > hi.x:
+		lo = Vector2.ZERO
+		hi = Vector2(r.W, r.H)
+	var s := size()
+	box = Rect2(306, 70, s.x - 306 - 326, s.y - 70 - 128)
+	span = (hi - lo) * 1.12 + Vector2(60, 60)
+	if span.x / span.y < box.size.x / box.size.y: span.x = span.y * box.size.x / box.size.y
+	else: span.y = span.x * box.size.y / box.size.x
+	org = (lo + hi) * 0.5 - span * 0.5
+
+# ---------- small helpers ----------
+
+static func lab(t: String, s := 15, col := INK, wrap := false) -> Label:
+	var l := Paper.text(t, s, col, true)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	return l
+
+static func panel(at: Rect2) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Paper.box(Color(0.06, 0.08, 0.13, 0.97), Color(0.62, 0.50, 0.25), 1, 16, 12))
+	p.position = at.position
+	p.size = at.size
+	p.custom_minimum_size = at.size
+	root.add_child(p)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(sc)
+	var mg := MarginContainer.new()
+	mg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mg.add_theme_constant_override("margin_right", 12)
+	sc.add_child(mg)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 7)
+	mg.add_child(v)
+	return v
+
+static var drawn := {}
+
+static func flag(o: String, w := 40.0) -> Control:
+	var tex: Texture2D = Gilt.colours(c.realm.nation(o), 0)
+	if tex == null and Meshes.field(c.realm.nation(o), 0.5, 0.8) != Color(0.30, 0.24, 0.18): # the flag the game draws itself where the mod has none for 1805
+		if not drawn.has(o): drawn[o] = Meshes.paint_flag(c.realm.nation(o))
+		tex = drawn[o]
+	if tex == null:
+		var q := ColorRect.new()
+		q.color = Realm.LAND[o][2]
+		q.custom_minimum_size = Vector2(w, w * 0.72)
+		q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		return q
+	var t := TextureRect.new()
+	t.texture = tex
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	t.custom_minimum_size = Vector2(w, w * 0.72)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	t.clip_contents = true
+	return t
+
+static func line(t: String, price: String, f: Callable, lit: bool, off: bool, why := "") -> Button: # one demand that can be clicked
+	var b := Button.new()
+	b.text = ""
+	b.custom_minimum_size.y = 32
+	b.disabled = off
+	b.tooltip_text = why
+	b.focus_mode = Control.FOCUS_NONE
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, Paper.box(Color(0.50, 0.14, 0.12) if lit else Color(1, 1, 1, 0.12 if st == "hover" else 0.05), GOLD if lit else Color.TRANSPARENT, 1 if lit else 0, 12, 6))
+	var h := HBoxContainer.new()
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 12
+	h.offset_right = -12
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	var col := Color(0.5, 0.5, 0.5) if off else Color(0.92, 0.88, 0.78)
+	var a := lab(t, 16, col)
+	a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	a.clip_text = true
+	a.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(a)
+	var p := lab(price, 15, col)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(p)
+	if not off: b.pressed.connect(f)
+	return b
+
+static func who(q: Dictionary) -> String:
+	return "You" if q.get("gen", false) else Realm.LAND[q.o][0]
+
+# ---------- the screen ----------
+
+static func build() -> void:
+	if root == null: return
+	for x in root.get_children(): x.queue_free()
+	var r := c.realm
+	var f := cf()
+	if f.is_empty():
+		close()
+		return
+	var s := size()
+	var bg := ColorRect.new()
+	bg.color = Color(0.035, 0.045, 0.07)
+	bg.size = s
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bg)
+	box = Rect2(306, 70, s.x - 306 - 326, s.y - 70 - 128)
+	var k := Conf.mine(f)
+	var mine_turn := Conf.his_turn(f)
+	var turn_of: Dictionary = f.seats[f.turn % f.seats.size()]
+	var top := Paper.title("The peace conference of %s" % r.map.towns[f.at].n, 32)
+	top.position = Vector2(0, 8)
+	top.size = Vector2(s.x, 40)
+	top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(top)
+	var state := "The treaty is ready to be signed" if Conf.over(f) else "You are choosing" if mine_turn else "%s is choosing" % Realm.LAND[turn_of.o][0]
+	if f.get("terms", false): state = "The victors have agreed. It is for you to sign or to refuse"
+	elif k < 0: state = "You have no voice here: you watch"
+	var sub := lab("%s  ·  %s" % [r.date_text(), state], 16, DIM)
+	sub.position = Vector2(0, 44)
+	sub.size = Vector2(s.x, 20)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(sub)
+	map_(r, f)
+	left(r, f, k, mine_turn)
+	right(r, f, k, mine_turn)
+	bottom(r, f, k, mine_turn)
+
+static func map_(r: Realm, f: Dictionary) -> void:
+	chart = ColorRect.new()
+	chart.position = box.position
+	chart.size = box.size
+	var m := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = CODE
+	m.shader = sh
+	chart.material = m
+	chart.mouse_filter = Control.MOUSE_FILTER_STOP
+	chart.gui_input.connect(on_map)
+	root.add_child(chart)
+	m.set_shader_parameter("zones", ImageTexture.create_from_image(r.zones))
+	names = Control.new()
+	names.position = box.position
+	names.size = box.size
+	names.clip_contents = true
+	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(names)
+	var rim := ReferenceRect.new()
+	rim.editor_only = false
+	rim.border_color = Color(0.62, 0.50, 0.25)
+	rim.border_width = 1.5
+	rim.position = box.position
+	rim.size = box.size
+	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(rim)
+	paint()
+	view()
+
+static func at_table(f: Dictionary) -> Array:
+	var l: Array = f.losers.duplicate()
+	for q in f.seats: if not q.o in l: l.append(q.o)
+	return l
+
+static func paint() -> void: # the colours of every town's land
+	if chart == null: return
+	var r := c.realm
+	var f := cf()
+	var n: int = r.towns.size()
+	var pal := Image.create(n, 1, false, Image.FORMAT_RGBA8)
+	var ids := Image.create(n, 1, false, Image.FORMAT_RGBA8)
+	var pal2 := Image.create(n, 1, false, Image.FORMAT_RGBA8)
+	var table := at_table(f)
+	var owners := []
+	for i in n:
+		var g := Conf.region_of(r, i)
+		var o: String = r.map.towns[i].o
+		if g >= 0 and f.taken.has(g) and Conf.open_to(r, f, g): o = f.taken[g]
+		var col: Color = Realm.LAND[o][2] if Realm.LAND.has(o) else Color(0.5, 0.5, 0.5)
+		if o in table: col = col.lerp(Color(0.5, 0.48, 0.42), 0.18).lightened(0.04 * float(maxi(g, 0) % 3))
+		else: col = Color(0.5, 0.5, 0.5).lerp(col, 0.12).darkened(0.68)
+		pal.set_pixel(i, 0, col)
+		var w := owners.find(o)
+		if w < 0:
+			owners.append(o)
+			w = owners.size() - 1
+		ids.set_pixel(i, 0, Color8(maxi(g, 0) % 256, maxi(g, 0) / 256, w % 256, 255 if g == picked and g >= 0 else 0))
+		var hatch: bool = g == picked and g >= 0 and choice.get("k", "") == "take"
+		pal2.set_pixel(i, 0, Color(Color(Realm.LAND[choice.to][2]).lightened(0.25), 1.0) if hatch else Color(0, 0, 0, 0))
+	var m: ShaderMaterial = chart.material
+	m.set_shader_parameter("pal", ImageTexture.create_from_image(pal))
+	m.set_shader_parameter("ids", ImageTexture.create_from_image(ids))
+	m.set_shader_parameter("pal2", ImageTexture.create_from_image(pal2))
+	m.set_shader_parameter("count", float(n))
+
+static func view() -> void: # where the map looks, and the names that fit
+	if chart == null: return
+	var r := c.realm
+	var f := cf()
+	var zs := Vector2(r.zones.get_width(), r.zones.get_height()) * 2.0 # the zones picture has a dot for two kilometres
+	var m: ShaderMaterial = chart.material
+	m.set_shader_parameter("org", org / zs)
+	m.set_shader_parameter("span", span / zs)
+	m.set_shader_parameter("px", (span / zs) / (box.size * c.get_viewport().get_screen_transform().get_scale()))
+	for x in names.get_children(): x.queue_free()
+	var table := at_table(f)
+	var l := []
+	for g in Conf.regions(r):
+		var o: String = Conf.owner(r, f, g)
+		var legal: String = r.map.towns[Conf.regions(r)[g][0]].o
+		if not (o in table or legal in table): continue
+		l.append([(1000.0 if g == picked else 0.0) + (200.0 if f.taken.has(g) else 0.0) + (100.0 if legal in f.losers else 0.0) + Conf.worth(r, g), g])
+	l.sort_custom(func(a, b): return a[0] > b[0])
+	var put := []
+	for q in l:
+		var g: int = q[1]
+		var mid := Vector2.ZERO
+		for i in Conf.regions(r)[g]: mid += r.town_pos(i)
+		mid /= Conf.regions(r)[g].size()
+		var at := (mid - org) / span * box.size
+		if at.x < 20 or at.y < 10 or at.x > box.size.x - 20 or at.y > box.size.y - 10: continue
+		var t: String = r.map.regions[g].n
+		var legal: String = r.map.towns[Conf.regions(r)[g][0]].o
+		if f.taken.has(g) and Conf.open_to(r, f, g): t += "\nto " + Realm.LAND[f.taken[g]][0]
+		if g == picked and not choice.is_empty() and choice.get("g", -1) == g: t += "\n" + Lore.num(Conf.cost(r, f, f.seats[maxi(Conf.mine(f), 0)].o, choice))
+		var big: bool = g == picked
+		var longest := 0
+		for x in t.split("\n"): longest = maxi(longest, x.length())
+		var wide: float = longest * (9.5 if big else 7.2) + 10.0
+		var high: float = (24.0 if big else 18.0) * (t.count("\n") + 1)
+		var rect := Rect2(at - Vector2(wide, high) * 0.5, Vector2(wide, high))
+		if put.any(func(p): return p.intersects(rect)): continue
+		put.append(rect)
+		var dark: bool = legal in f.losers and not f.taken.has(g) and Realm.LAND[legal][2].get_luminance() > 0.45 or big
+		var lb := lab(t, 18 if big else 13, Color(0.08, 0.07, 0.05) if dark else Color(0.96, 0.94, 0.88))
+		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lb.add_theme_color_override("font_outline_color", Color(1, 0.96, 0.8, 0.6) if dark else Color(0, 0, 0, 0.75))
+		lb.add_theme_constant_override("outline_size", 4)
+		lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		names.add_child(lb)
+		lb.size = rect.size
+		lb.position = rect.position
+
+static func left(r: Realm, f: Dictionary, k: int, mine_turn: bool) -> void:
+	var s := size()
+	var v := panel(Rect2(14, 70, 278, s.y - 84))
+	v.add_child(Paper.head("The victors"))
+	var turn: int = f.turn % f.seats.size()
+	for i in f.seats.size():
+		var q: Dictionary = f.seats[i]
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		v.add_child(h)
+		h.add_child(flag(q.o))
+		var w := VBoxContainer.new()
+		w.add_theme_constant_override("separation", 0)
+		w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(w)
+		var now_: bool = i == turn and not Conf.over(f) and not q.get("out", false)
+		w.add_child(lab(("You, for %s" % Realm.LAND[q.o][0] if q.get("gen", false) else Realm.LAND[q.o][0] + (" (you)" if q.get("me", false) else "")) + ("   ◄" if now_ else ""), 16, Paper.TITLE if now_ else INK))
+		w.add_child(lab("%s of %s left%s" % [Lore.num(q.left), Lore.num(q.score), ", done" if q.get("out", false) else ""], 13, Paper.GREEN if q.get("me", false) else DIM))
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.max_value = maxf(1.0, q.score)
+		bar.value = q.left
+		bar.custom_minimum_size.y = 5
+		bar.add_theme_stylebox_override("fill", Paper.box(Color(Realm.LAND[q.o][2]).lightened(0.2), Color.TRANSPARENT, 0, 0, 0))
+		bar.add_theme_stylebox_override("background", Paper.box(Color(1, 1, 1, 0.1), Color.TRANSPARENT, 0, 0, 0))
+		w.add_child(bar)
+	v.add_child(lab("Score is earned in the war: battles won, towns taken, men lost, the enemy's capital held.", 13, DIM, true))
+	if k >= 0 and f.seats[k].get("gen", false):
+		var aim: Array = f.aims.get(f.seats[k].o, []).filter(func(g): return not f.taken.has(g))
+		v.add_child(lab("%s chose first. %s What you demand goes to %s, not to you. Going against his wishes costs you favour; what you leave to him earns some." % [Talks.lord(r), "He is still after %s." % Talks.names(aim.map(func(g): return r.map.regions[g].n)) if not aim.is_empty() else "He has what he was after.", Realm.LAND[f.seats[k].o][0]], 13, Color(0.80, 0.86, 0.95), true))
+	v.add_child(HSeparator.new())
+	v.add_child(Paper.head("The beaten"))
+	for o in f.losers:
+		var h2 := HBoxContainer.new()
+		h2.add_theme_constant_override("separation", 10)
+		v.add_child(h2)
+		h2.add_child(flag(o))
+		var w2 := VBoxContainer.new()
+		w2.add_theme_constant_override("separation", 0)
+		w2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h2.add_child(w2)
+		w2.add_child(lab(Realm.LAND[o][0], 16, INK))
+		w2.add_child(lab("will to fight: %s" % ("broken" if Crown.land(r, o).will < 0.25 else "shaken" if Crown.land(r, o).will < 0.55 else "firm"), 13, DIM))
+	v.add_child(lab(("They are beaten but not broken: every demand costs %s times its price." % str(f.dear)) if f.dear > 1.05 else ("They are broken: every demand costs only %s of its price." % str(f.dear)) if f.dear < 0.95 else "Demands cost their plain price.", 13, DIM, true))
+	v.add_child(HSeparator.new())
+	v.add_child(Paper.head("The treaty so far"))
+	if f.list.is_empty(): v.add_child(lab("Nothing yet.", 14, DIM))
+	var months := 0
+	for e in f.list:
+		if e.k == "pay":
+			months += 1
+			continue
+		treaty_line(v, Conf.line(r, e) + (" (yours)" if e.get("gen", false) else ""), Lore.num(e.cost), Color(Realm.LAND[e.by][2]).lightened(0.15), INK)
+	if months > 0: treaty_line(v, "%d %s of their taxes" % [months, "month" if months == 1 else "months"], "", Color(0.8, 0.8, 0.8), INK)
+	if not choice.is_empty() and k >= 0: treaty_line(v, Conf.line(r, choice) + "  (not confirmed)", Lore.num(Conf.cost(r, f, f.seats[k].o, choice)), GOLD, GOLD)
+	v.add_child(lab("What nobody takes stays with its owner.", 13, DIM, true))
+
+static func treaty_line(v: Control, t: String, price: String, dot: Color, col: Color) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	var sq := ColorRect.new()
+	sq.color = dot
+	sq.custom_minimum_size = Vector2(10, 10)
+	sq.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(sq)
+	var a := lab(t, 14, col, true)
+	a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(a)
+	h.add_child(lab(price, 14, col if col == GOLD else DIM))
+
+static func right(r: Realm, f: Dictionary, k: int, mine_turn: bool) -> void:
+	var s := size()
+	var w := panel(Rect2(s.x - 312, 70, 298, s.y - 84))
+	var by: String = f.seats[k].o if k >= 0 else ""
+	if picked < 0:
+		w.add_child(Paper.title("Pick a region" if k >= 0 else "The map", 24))
+		w.add_child(lab("Click a region on the map to see what can be demanded of it and what it costs. The wheel comes closer, the right button moves the map." if k >= 0 else "Click a region on the map to see whose it is and what the treaty does with it. The wheel comes closer, the right button moves the map.", 14, DIM, true))
+	else:
+		w.add_child(Paper.title(r.map.regions[picked].n, 24))
+		var towns: Array = Conf.regions(r)[picked]
+		var vill := 0
+		for i in r.towns.size(): if r.small[i] == 1 and Conf.region_of(r, i) == picked: vill += 1
+		var legal: String = r.map.towns[towns[0]].o
+		var ppl := Conf.people(r, picked)
+		w.add_child(lab("%s · %d %s, %d %s%s%s" % [Realm.LAND[legal][0], towns.size(), "town" if towns.size() == 1 else "towns", vill, "village" if vill == 1 else "villages", " · about %s people" % Lore.num(int(round(ppl / 1000.0)) * 1000) if ppl > 0 else "", " · " + ("held by the victors" if Conf.held(r, f, picked) else "not occupied") if Conf.open_to(r, f, picked) else ""], 14, DIM, true))
+		w.add_child(lab(Talks.names(towns.map(func(i): return r.map.towns[i].n)), 13, DIM, true))
+		if not Conf.open_to(r, f, picked): w.add_child(lab("It does not belong to the beaten: nothing can be demanded of it.", 14, INK, true))
+		elif f.taken.has(picked): w.add_child(lab("Already in the treaty: it goes to %s." % Realm.LAND[f.taken[picked]][0], 14, INK, true))
+		elif Conf.heart(r, picked): w.add_child(lab("The region of their capital is not given away: a beaten empire stays an empire.", 14, INK, true))
+		if Conf.open_to(r, f, picked) and k >= 0:
+			w.add_child(Paper.head("What to do with it"))
+			var opts := [{"k": "take", "g": picked, "to": by}]
+			for q in f.seats: if q.o != by: opts.append({"k": "take", "g": picked, "to": q.o})
+			opts.append({"k": "raze", "g": picked})
+			for d in opts:
+				var no := Conf.may(r, f, k, d)
+				if d.k == "raze" and Conf.forts(r, picked) == 0: continue
+				var t: String = ("Annex it to %s" if d.get("to", "") == by else "Give it to %s") % Realm.LAND[d.to][0] if d.k == "take" else "Raze its fortresses"
+				w.add_child(line(t, Lore.num(Conf.cost(r, f, by, d)), choose.bind(d), choice == d, no != "" or not mine_turn, no))
+			if choice.get("k", "") == "take" and choice.get("g", -1) == picked: w.add_child(lab("%s: %s" % [Lore.num(Conf.cost(r, f, by, choice)), Conf.why(r, f, by, choice)], 13, DIM, true))
+	if k >= 0:
+		w.add_child(HSeparator.new())
+		w.add_child(Paper.head("Demands on the beaten"))
+		var d1 := {"k": "pay"}
+		var no1 := Conf.may(r, f, k, d1)
+		w.add_child(line("A month of their taxes", Lore.num(Conf.cost(r, f, by, d1)), choose.bind(d1), choice == d1, no1 != "" or not mine_turn, no1))
+		for o in f.losers:
+			var d2 := {"k": "cap", "o": o}
+			var no2 := Conf.may(r, f, k, d2)
+			w.add_child(line("Limit %s's army" % Realm.LAND[o][0], Lore.num(Conf.cost(r, f, by, d2)), choose.bind(d2), choice == d2, no2 != "" or not mine_turn, no2))
+		w.add_child(lab("Money is paid over a year from what their treasury can spare. A limited army is six tenths of what they could keep, for %d years.\n\nA hard peace is remembered: the more land is taken, the sooner the next war. All prices are the game's own." % int(Conf.C("cap_years")), 13, DIM, true))
+
+static func bottom(r: Realm, f: Dictionary, k: int, mine_turn: bool) -> void:
+	var s := size()
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Paper.box(Color(0.06, 0.08, 0.13, 0.97), Color(0.62, 0.50, 0.25), 1, 16, 10))
+	p.position = Vector2(306, s.y - 118)
+	p.size = Vector2(s.x - 306 - 326, 104)
+	root.add_child(p)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	p.add_child(hb)
+	var lf := VBoxContainer.new()
+	lf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(lf)
+	var t := ""
+	var t2 := ""
+	if f.get("terms", false):
+		t = "Their terms are on the left and on the map.%s" % (" With them, %s francs over a year." % Lore.num(Conf.deal(r, f).pay) if f.months > 0 else "")
+		t2 = "Sign, and there is peace. Refuse, and the war goes on."
+	elif k < 0:
+		t = "You have no voice at this table."
+		t2 = "The treaty is signed when the victors are done."
+	elif Conf.over(f) or f.seats[k].get("out", false):
+		t = "You have nothing more to ask."
+		t2 = "The treaty is signed when everybody is done."
+	elif not choice.is_empty():
+		var q: Dictionary = f.seats[k]
+		var cost := Conf.cost(r, f, q.o, choice)
+		t = "%s: %s of your %s. %s left after this." % [Conf.line(r, choice), Lore.num(cost), Lore.num(q.left), Lore.num(q.left - cost)]
+		t2 = "The hatched land on the map is your choice, not yet in the treaty. Click another region or another demand to change it." if choice.k == "take" else "Not yet in the treaty. Confirm it, or pick something else."
+	else:
+		t = "Your turn. You have %s to spend." % Lore.num(f.seats[k].left)
+		t2 = "Click a region on the map and pick a demand on the right. After each demand the others have their turn."
+	if said != "": t2 = said
+	lf.add_child(lab(t, 17, INK, true))
+	lf.add_child(lab(t2, 13, GOLD if said != "" else DIM, true))
+	var rt := VBoxContainer.new()
+	if f.get("terms", false):
+		var ok := Paper.cream("Sign", sign_now)
+		ok.custom_minimum_size = Vector2(150, 54)
+		ok.add_theme_font_size_override("font_size", 22)
+		hb.add_child(ok)
+		rt.add_child(Paper.button("Refuse", refuse_now, false, "The armistice ends and the war goes on"))
+		rt.add_child(Paper.button("Not yet", leave))
+	elif k >= 0 and not f.seats[k].get("out", false):
+		var ok2 := Paper.cream("Confirm", confirm, choice.is_empty() or not mine_turn)
+		ok2.custom_minimum_size = Vector2(150, 54)
+		ok2.add_theme_font_size_override("font_size", 22)
+		hb.add_child(ok2)
+		rt.add_child(Paper.button("Pass the turn", pass_turn, not mine_turn, "Ask nothing this round; the others go on"))
+		if f.seats[k].get("gen", false): rt.add_child(Paper.button("Leave the rest to %s" % Talks.lord(r).get_slice(" ", 1), finish.bind(true), false, "He spends what you have left. He will remember it kindly"))
+		rt.add_child(Paper.button("I am done", finish.bind(false), false, "You ask nothing more. When everybody is done the treaty is signed"))
+	else:
+		var ok3 := Paper.cream("Close", leave)
+		ok3.custom_minimum_size = Vector2(150, 54)
+		hb.add_child(ok3)
+	hb.add_child(rt)
+
+# ---------- what he does ----------
+
+static func pick(g: int) -> void:
+	picked = g
+	choice = {}
+	said = ""
+	build()
+
+static func choose(d: Dictionary) -> void:
+	choice = {} if choice == d else d
+	said = ""
+	build()
+
+static func confirm() -> void:
+	var r := c.realm
+	var f := cf()
+	var k := Conf.mine(f)
+	if k < 0 or choice.is_empty() or not Conf.his_turn(f): return
+	said = Conf.add(r, f, k, choice)
+	if said == "":
+		choice = {}
+		picked = -1
+		f.turn += 1
+		Conf.run(r, f)
+	after()
+
+static func pass_turn() -> void:
+	var f := cf()
+	if not Conf.his_turn(f): return
+	choice = {}
+	Conf.pass_turn(c.realm, f)
+	after()
+
+static func finish(leave_it: bool) -> void:
+	choice = {}
+	Conf.done(c.realm, cf(), leave_it)
+	after()
+
+static func after() -> void: # signed, if everybody is done
+	var r := c.realm
+	var f := cf()
+	if f.is_empty() or not Conf.over(f):
+		build()
+		return
+	Conf.seal(r)
+	close()
+	c.toggle("desk")
+
+static func sign_now() -> void:
+	Conf.seal(c.realm)
+	close()
+	c.toggle("desk")
+
+static func refuse_now() -> void:
+	c.flash = Conf.refuse(c.realm)
+	close()
+	c.toggle("desk")
+
+static func leave() -> void:
+	close()
+
+static func on_map(e: InputEvent) -> void:
+	var r := c.realm
+	if e is InputEventMouseButton and e.pressed:
+		var km: Vector2 = org + e.position / box.size * span
+		if e.button_index == MOUSE_BUTTON_LEFT: pick(region_at(km))
+		elif e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			var k := 0.85 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.85
+			var ns := (span * k).clamp(Vector2(200, 200 * box.size.y / box.size.x), Vector2(r.W, r.W * box.size.y / box.size.x) * 1.2)
+			org = km - e.position / box.size * ns
+			span = ns
+			view()
+		elif e.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]: drag = true
+	elif e is InputEventMouseButton and not e.pressed and e.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]: drag = false
+	elif e is InputEventMouseMotion and drag:
+		org -= e.relative / box.size * span
+		view()
+
+static func region_at(km: Vector2) -> int:
+	var r := c.realm
+	var z: Image = r.zones
+	var x := int(km.x / 2.0)
+	var y := int(km.y / 2.0)
+	if x < 0 or y < 0 or x >= z.get_width() or y >= z.get_height(): return -1
+	var q := z.get_pixel(x, y)
+	var i := q.r8 + q.g8 * 256 - 1
+	return Conf.region_of(r, i) if i >= 0 and i < r.towns.size() else -1
+
+static func input(e: InputEvent) -> void: # keys while the conference is on the screen
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode == KEY_ESCAPE: leave()
+		elif e.keycode in [KEY_ENTER, KEY_KP_ENTER] and not choice.is_empty(): confirm()
+
+static func texts() -> Array: # everything written on it, for the checks
+	var out := []
+	if root == null: return out
+	var todo: Array = [root]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		if n is Label and n.text != "": out.append(n.text)
+		elif n is Button and n.text != "": out.append(n.text)
+		todo.append_array(n.get_children())
+	return out

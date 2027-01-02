@@ -1,0 +1,238 @@
+class_name Ration
+extends RefCounted
+# v0.076: food and money redone (his words, 1 Jan 2027: "kinda boring to manage the food an money", "It should hurt after a few weeks").
+# While the army is connected to its depots the state feeds and pays it, and nobody counts loaves. Cut off, it lives on the
+# reserve on its wagons and on what the country gives, and that is felt after a few weeks. His own money is for choices.
+# Only static. State in realm.me: food (days of reserve on the wagons, as before), cut (day he was cut off, or absent), bare, ate_at, late, arrears.
+# All numbers are ours: Data.RATION.
+
+static func F(k: String): return Data.RATION[k]
+
+static func linked(r: Realm) -> bool: # connected to his depots: the state's wagons reach him
+	var m: Dictionary = r.me
+	if Talks.rebel(r): return false # v0.087: he has refused the peace: no wagon of the state comes to him
+	if m.is_empty() or m.get("sail", false) or Work.calm(r): return true
+	if Stores.here(r) >= 0: return true # beside a friendly town
+	var d := Stores.depot_near(r, m.p, F("depot_km"))
+	if not d.is_empty() and d.get("cargo", {}).get("food", 0.0) > r.men(m.units) * 2.0: return true # a depot of his own with bread in it
+	var l: Dictionary = m.get("line", {})
+	return not l.is_empty() and l.state < 2
+
+static func light(r: Realm) -> int: # 2 fed, 1 running low, 0 hungry
+	if linked(r): return 2
+	return 2 if r.me.food >= F("low") else 1 if r.me.food >= F("hungry") else 0
+
+static func poor(r: Realm, at: Vector2) -> bool: # thin country: Spain, Portugal, Russia, the Ottoman lands (Poland is not marked on our map yet)
+	return r.map.towns[r.nearest_town(at)].o in ["ES", "PT", "RU", "TR"]
+
+static func land(r: Realm, m: Dictionary = {}) -> Array: # [part of a day's bread the country gives, the reasons in words]. For him, or for any army
+	if m.is_empty(): m = r.me
+	var i := r.nearest_town(m.p)
+	var t: Dictionary = r.towns[i]
+	var why := []
+	var x: float = F("land") * (0.55 + 0.75 * clampf(t.rich, 0.0, 1.0)) * (1.0 - 0.8 * clampf(t.scar, 0.0, 1.0))
+	if t.rich > 0.6 and t.scar < 0.2: why.append("rich farmland")
+	if t.scar >= 0.3: why.append("a country already plundered")
+	var cell := clampi(int(m.p.y / 10.0), 0, r.gh - 1) * r.gw + clampi(int(m.p.x / 10.0), 0, r.gw - 1)
+	if r.kind[cell] == 3:
+		x *= F("mountain")
+		why.append("mountains")
+	elif r.kind[cell] == 2:
+		x *= F("forest")
+		why.append("woods")
+	if poor(r, m.p):
+		x *= F("poor")
+		why.append("poor country")
+	var month := int(r.date().month)
+	if month in [12, 1, 2, 3]:
+		x *= F("winter")
+		why.append("winter")
+	elif month in [8, 9, 10]:
+		x *= F("harvest")
+		why.append("full barns")
+	if r.hostile(t.o, m.o):
+		x *= F("hostile")
+		why.append("the people hide what they have")
+	var men_ := r.men(m.units)
+	if men_ > F("size"):
+		x *= sqrt(F("size") / men_)
+		why.append("a large army")
+	var bare: float = m.get("bare", 0.0)
+	if bare > 0.15:
+		x *= 1.0 - bare
+		why.append("the district is eaten bare")
+	return [clampf(x, 0.0, 1.0), why]
+
+static func daily(r: Realm) -> void: # called once a day in place of the old loaf count
+	var m: Dictionary = r.me
+	if m.is_empty() or m.units.is_empty(): return
+	# how bare the district is: standing still eats it up, marching on finds fresh country
+	var at: Vector2 = m.get("ate_at", m.p)
+	if m.p.distance_to(at) > F("fresh"):
+		m.ate_at = m.p
+		m.bare = maxf(0.0, m.get("bare", 0.0) - 0.5)
+	else:
+		if not m.has("ate_at"): m.ate_at = m.p
+		m.bare = clampf(m.get("bare", 0.0) + (F("bare") if not linked(r) else -0.02), 0.0, 0.7)
+	if linked(r):
+		if m.has("cut"):
+			m.erase("cut")
+			m.erase("told_food")
+			Staff.off(r, "cutoff")
+			if m.food < F("low"): r.say("The wagons get through again. The men are fed.")
+			if m.get("arrears", 0) > 0: # the paymaster catches up
+				r.say("The paymaster has caught up with you: %d francs of your own pay, and the men get what they are owed." % m.arrears, true)
+				m.gold += m.arrears
+				m.arrears = 0
+				m.late = 0
+				m.unpaid = 0
+		m.food = minf(maxf(m.food, F("reserve")), m.food + F("refill")) if m.food < F("reserve") else m.food
+		return
+	# cut off
+	var got: Array = land(r)
+	if not m.has("cut"):
+		m.cut = r.day
+		Staff.file(r, "cutoff", "We are cut off from our depots", "No wagons of the state reach us. The country gives %s. If we stay where we are, the bread on our wagons lasts about %s; on the move through fresh country, longer. After that the men go hungry: sickness first, then desertion. Keep moving, forage, or open the road home. Powder and shot cannot be foraged." % [share(got[0]), span(lasts(r))], [], false)
+	m.food = maxf(0.0, m.food - (1.0 - got[0]))
+	var lamp := light(r)
+	if lamp < m.get("told_food", 2):
+		m.told_food = lamp
+		if lamp == 1: r.say("The bread wagons are getting empty. %d days since a convoy reached you. The first men report sick." % int(r.day - m.cut), true)
+		else: r.say("The men are hungry. They march slowly, fall sick and slip away at night.", true)
+	var rate: float = F("sick")[0 if m.food <= 0.0 else 1 if lamp == 0 else 2 if lamp == 1 else 3]
+	if rate > 0.0:
+		var gone := 0
+		for u in m.units:
+			var n := int(u.men * rate + randf())
+			u.men = maxi(1, u.men - n)
+			gone += n
+		m.starved = m.get("starved", 0) + gone
+
+# ---------- v0.077: the computer plays by the same rules (his words: "I hate it when the ai doesn't play by the same rules") ----------
+
+static func linked_army(r: Realm, p: Dictionary) -> bool: # the same test as for him
+	if not r.campaigning(p.o): return true
+	var i := r.near_town(p.p)
+	if r.town_pos(i).distance_to(p.p) < 30.0 and r.towns[i].siege < 0.5 and not r.hostile(r.towns[i].o, p.o): return true
+	var l: Dictionary = p.get("line", {})
+	return l.is_empty() or l.state < 2
+
+static func light_of(r: Realm, p: Dictionary) -> int:
+	if p.kind == "me": return light(r)
+	if linked_army(r, p): return 2
+	var f: float = p.get("food", F("reserve"))
+	return 2 if f >= F("low") else 1 if f >= F("hungry") else 0
+
+static func armies(r: Realm) -> void: # once a day, after the towns and villages have given what they had
+	for p in r.parties:
+		if p.kind != "army" or p.get("gone", false): continue
+		var at: Vector2 = p.get("ate_at", p.p)
+		var on := linked_army(r, p)
+		if p.p.distance_to(at) > F("fresh"):
+			p.ate_at = p.p
+			p.bare = maxf(0.0, p.get("bare", 0.0) - 0.5)
+		else:
+			if not p.has("ate_at"): p.ate_at = p.p
+			p.bare = clampf(p.get("bare", 0.0) + (F("bare") if not on else -0.02), 0.0, 0.7)
+		var f: float = p.get("food", F("reserve"))
+		if on:
+			p.erase("cut")
+			p.late = 0
+			p.food = minf(F("reserve"), f + F("refill"))
+			p.fed = 1.0
+			continue
+		if not p.has("cut"): p.cut = r.day
+		f = maxf(0.0, f - (1.0 - land(r, p)[0]))
+		p.food = f
+		var lamp := light_of(r, p)
+		p.fed = [0.55, 0.8, 1.0][lamp] # Crown.spirit and the march read this
+		var rate: float = F("sick")[0 if f <= 0.0 else 1 if lamp == 0 else 2 if lamp == 1 else 3]
+		if rate > 0.0:
+			for u in p.units: u.men = maxi(1, u.men - int(u.men * rate + randf()))
+
+static func armies_pay(r: Realm) -> void: # pay day: no paymaster reaches an army that is cut off
+	for p in r.parties:
+		if p.kind != "army" or p.get("gone", false) or linked_army(r, p): continue
+		p.late = p.get("late", 0) + 1
+		if p.late >= 2:
+			for u in p.units: u.men = maxi(1, int(u.men * (1.0 - F("late"))))
+
+static func lasts(r: Realm) -> float: # days until the men go hungry if he stays where he is: the district gives less every day
+	var m: Dictionary = r.me
+	var bare: float = m.get("bare", 0.0)
+	var food: float = m.food
+	var d := 0.0
+	while food > F("hungry") and d < 90.0:
+		m.bare = minf(0.7, bare + F("bare") * d)
+		food -= 1.0 - land(r)[0]
+		d += 1.0
+	m.bare = bare
+	return d
+
+static func span(days: float) -> String: # no loaf counts: "about two weeks"
+	if days >= 60.0: return "a long time"
+	if days >= 25.0: return "%d weeks" % roundi(days / 7.0)
+	if days >= 17.0: return "three weeks"
+	if days >= 10.0: return "two weeks"
+	if days >= 5.0: return "a week"
+	return "a few days"
+
+static func share(x: float) -> String:
+	return "nearly all we need" if x > 0.85 else "most of what we need" if x > 0.65 else "about half of what we need" if x > 0.4 else "a little" if x > 0.15 else "almost nothing"
+
+static func words(r: Realm) -> String: # for the light on the bar and the supply page
+	var m: Dictionary = r.me
+	if linked(r):
+		if Work.calm(r): return "Fed. In peace the state's magazines feed your men wherever you are."
+		return "Fed. You are connected to your depots, and the state feeds and pays the army. Keep the road home open."
+	var got: Array = land(r)
+	var t := "Cut off from your depots for %d day%s. " % [int(r.day - m.get("cut", r.day)), "" if int(r.day - m.get("cut", r.day)) == 1 else "s"]
+	t += "The country gives %s%s. " % [share(got[0]), "" if got[1].is_empty() else " (%s)" % ", ".join(got[1])]
+	if m.food >= F("hungry"): t += "The wagons hold bread for about %s more." % span(m.food / maxf(0.05, 1.0 - got[0]))
+	else: t += "The wagons are empty. Men fall sick and desert every day."
+	return t + "\nMarch into fresh country, forage, or open the road home."
+
+static func slow(r: Realm) -> float: # hungry men march slowly
+	return F("slow") if not linked(r) and light(r) == 0 else 0.0
+
+# ---------- money ----------
+
+static func my_pay(r: Realm) -> int: # what is his own of his pay; the rest of it kept his table and his horses
+	if Talks.rebel(r): return 0
+	return int(Realm.RANK[r.rank()][2] * F("keep"))
+
+static func state_cost(r: Realm) -> int: # what the state pays: the regiments a man of his rank may lead, and his officers
+	if Talks.rebel(r): return 0
+	var cost := 0.0
+	for u in (r.me.units + Van.away(r)).slice(0, r.room()): cost += Realm.COST[u.k][1] * (0.4 + 0.6 * float(u.men) / Data.T[u.k].men)
+	cost *= (1.0 - 0.008 * Staff.level(r, "supply")) * (0.92 if Staff.has(r, "purse") else 1.0)
+	for o in r.officers(): cost += Realm.officer_pay(o)
+	return int(cost)
+
+static func own_cost(r: Realm) -> int: # what he pays himself: regiments beyond his rank, outposts
+	return maxi(0, r.upkeep() - state_cost(r))
+
+static func pay_day(r: Realm) -> void: # the first of the month
+	var m: Dictionary = r.me
+	var mine := my_pay(r)
+	var own := own_cost(r)
+	if linked(r) and not Fair.broke(r, m.o): # v0.080: a state with an empty chest pays nobody, him neither
+		m.gold += mine + m.get("arrears", 0) - own
+		if m.get("arrears", 0) > 0: r.say("Pay day. The paymaster brings what was owed as well: %d francs for you." % (mine + m.arrears))
+		else: r.say("Pay day. The state pays your regiments and officers. Your own pay: %d francs%s." % [mine, "" if own <= 0 else ", and %d go to what you keep beyond your rank" % own])
+		m.arrears = 0
+		m.late = 0
+		m.unpaid = 0
+	else:
+		m.late = m.get("late", 0) + 1
+		m.arrears = m.get("arrears", 0) + mine
+		m.unpaid = m.late
+		m.gold -= own
+		if m.late == 1: r.say("Pay day, but the chest of the state is empty. The men wait for their pay, and so do you." if linked(r) else "Pay day, but no paymaster gets through to you. The men wait for their pay, and so do you.", true)
+		else:
+			var left := 0
+			for u in m.units:
+				var n := int(u.men * F("late"))
+				u.men = maxi(1, u.men - n)
+				left += n
+			r.say("A second month without pay. %d men have gone home." % left, true)

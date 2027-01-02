@@ -1,0 +1,126 @@
+class_name Envoy
+# v0.090: the Diplomacy page, the peace table of a ruler, and the page that shows what refusing a peace would cost.
+# The rules are in talks.gd.
+
+static var page := ""        # "", "table", "refuse"
+static var keep: Array = []  # the towns ticked at the table
+static var months := 0.0
+static var set_for := -1.0   # the talks these ticks belong to
+
+static func open(c: Campaign, to := "keep") -> void:
+	if to != "keep": page = to
+	var r := c.realm
+	if page == "refuse" and not Talks.may_refuse(r): page = ""
+	match page:
+		"refuse": refusal(c)
+		_: front(c)
+
+static func note(v: Control, t: String, col := Paper.FADED, size := 16, left := false) -> void:
+	var l := Paper.text(t, size, col, left)
+	if left: l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(l)
+
+static func stand(r: Realm) -> Array: # [sentence, colour] on how the war stands
+	var t := Talks.now(r)
+	if not t.is_empty():
+		var l := "Armistice since %s. Envoys meet at %s" % [r.date_text(t.since), r.map.towns[t.at].n]
+		l += "; the envoys wait for you until %s." % r.date_text(t.conf.wait) if t.has("conf") and t.conf.has("wait") else "; the peace conference opens about %s." % r.date_text(t.till)
+		return [l, Paper.TITLE]
+	return [r.wars(), Paper.FADED]
+
+static func terms(r: Realm, deal: Dictionary, best: String) -> String:
+	var who := "France" if best == "fr" else " and ".join(r.foes.map(func(o): return Realm.LAND[o][0]))
+	var l: String = "%s keeps %s" % [who, Talks.names(deal.keep.map(func(i): return r.map.towns[i].n))] if not deal.keep.is_empty() else "%s keeps no town" % who
+	return l + (", and is paid %s francs over a year." % Lore.num(deal.pay) if deal.get("pay", 0.0) > 0.0 else ", and asks no money.")
+
+static func front(c: Campaign) -> void:
+	var r := c.realm
+	var m: Dictionary = r.me
+	var v: VBoxContainer = c.open("diplo", [880])[0]
+	v.add_child(Paper.title("Diplomacy", 28))
+	var s := stand(r)
+	note(v, s[0], s[1], 17)
+	var t := Talks.now(r)
+	if not t.is_empty() and Talks.side_of(r) != "":
+		if t.has("conf"): note(v, "The peace conference is sitting at %s. So far: %s." % [r.map.towns[t.at].n, Conf.terms(r, t.conf)], c.INK)
+		else: note(v, "Armistice. The peace conference opens at %s in %d days. Until the treaty nobody attacks and no siege goes on." % [r.map.towns[t.at].n, maxi(1, int(ceil(t.till - r.day)))])
+	if c.flash != "": note(v, c.flash, Paper.GREEN, 17)
+	if Talks.rebel(r): outcast(c, v)
+	elif Talks.may_refuse(r):
+		v.add_child(HSeparator.new())
+		note(v, "Peace is signed and your orders are to go home. You have %d more days to decide otherwise." % int(ceil(Talks.T("choose") - (r.day - m.peace.d))), c.INK)
+		var h0 := HBoxContainer.new()
+		v.add_child(h0)
+		h0.add_child(Paper.button("What refusing would cost", func(): open(c, "refuse"), false, "Who would follow you, and what you would lose. Nothing happens yet"))
+	v.add_child(HSeparator.new())
+	Paper.row(v, ["", "Power", "With us", "Their wars", "Will to fight", "Owes / is owed"], [16, 190, 110, 250, 110, 170], 14, Paper.FADED)
+	for o in Realm.CAREER:
+		if o == m.o: continue
+		var sq := ColorRect.new()
+		sq.color = Realm.LAND[o][2]
+		var foes: Array = Realm.CAREER.keys().filter(func(x): return x != o and x != m.o and r.hostile(o, x))
+		var war: bool = r.foe_me(o)
+		var friend: bool = not war and r.friend_me(o)
+		var calm: bool = war and Talks.still(r, o, m.o)
+		var l := Crown.land(r, o)
+		var owes := Talks.owed(r, o)
+		var gets := Talks.owed_to(r, o)
+		Paper.row(v, [sq, Lore.words(c, Lore.nation(o), 16), Paper.text("Armistice" if calm else ("At war with you" if Talks.rebel(r) else "At war") if war else "Beside us" if friend else "At peace", 16, Paper.TITLE if calm else Paper.RED if war else Paper.GREEN if friend else c.INK), Paper.text("nobody else" if foes.is_empty() else ", ".join(foes.map(func(x): return Realm.LAND[x][0])), 15, Paper.FADED), Paper.text("broken" if l.will < 0.22 else "weary" if l.will < 0.45 else "firm" if l.will < 0.75 else "strong", 16, Paper.RED if l.will < 0.22 else c.INK), Paper.text("owes %s" % Lore.num(owes) if owes > 0.0 else "is owed %s" % Lore.num(gets) if gets > 0.0 else "", 15, Paper.FADED)], [16, 190, 110, 250, 110, 170])
+	var mine_owes := Talks.owed(r, m.o)
+	var mine_gets := Talks.owed_to(r, m.o)
+	if mine_owes > 0.0: note(v, "%s still owes %s francs of indemnity, paid month by month from what the treasury can spare." % [Realm.LAND[m.o][0], Lore.num(mine_owes)])
+	if mine_gets > 0.0: note(v, "%s is still owed %s francs of indemnity." % [Realm.LAND[m.o][0], Lore.num(mine_gets)])
+	v.add_child(HSeparator.new())
+	v.add_child(Paper.head("Treaties"))
+	var list: Array = r.pact.get("list", [])
+	if list.is_empty(): note(v, "No treaty has been signed since you took the field.")
+	for e in list.slice(0, 3): note(v, "%s: %s" % [r.date_text(e.d), Talks.text(r, e)], c.INK)
+	v.add_child(HSeparator.new())
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	v.add_child(h)
+	if t.has("conf"): h.add_child(Paper.cream("The peace conference", func(): Congress.open(c), false, "The map, the victors and what is demanded"))
+	if Talks.rules(r) or m.court.get("ruler", false) and Talks.side_of(r) != "":
+		if false: pass
+		elif r.war and t.is_empty(): h.add_child(Paper.cream("Offer to talk", func(): c.act(func(): c.flash = Talks.ask(r)), r.day - m.get("sued", -99.0) < 15.0, "Ask for an armistice. The winner is glad to be asked; a loser must be tired of the war"))
+	h.add_child(Paper.button("The powers and their lands", func(): c.toggle("empire"), false, "[M]"))
+	h.add_child(Paper.button("Council of war", func(): c.toggle("council"), not Rooms.open_to(r, "council"), Rooms.SHUT.council[1] if not Rooms.open_to(r, "council") else "[P]"))
+	h.add_child(Paper.button("Court and family", func(): c.toggle("court"), false, "[J]"))
+	h.add_child(Paper.button("How peace is made", func(): Lore.open(c, "idea:peace"), false, "In the book"))
+
+static func outcast(c: Campaign, v: VBoxContainer) -> void: # he has refused the peace
+	var r := c.realm
+	var q: Dictionary = r.me.rebel
+	v.add_child(HSeparator.new())
+	v.add_child(Paper.head("You fight on against the treaty"))
+	var foes: String = " and ".join(q.foes.filter(func(o): return Realm.CAREER.has(o)).map(func(o): return Realm.LAND[o][0]))
+	note(v, ("You are an outlaw: %s's towns are closed to you and her generals have orders to bring you in. Men leave you every day." % Realm.LAND[r.me.o][0]) if q.out else "%s gives you until %s to lay down your command. After that you are an outlaw." % [Talks.lord(r), r.date_text(q.till)], Paper.RED if q.out else c.INK)
+	note(v, "No pay, no bread from the magazines, no recruits. %s" % ("Still your enemy: %s." % foes if foes != "" else "The enemy has let you go; only your own country is left to answer to."))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	v.add_child(h)
+	var cost: Array = Talks.T("trial") if q.out else Talks.T("submit")
+	h.add_child(Paper.cream("Lay down your command", func(): c.act(func(): c.flash = Talks.submit(r)), false, ("A court-martial: you keep about half your renown, lose a fifth of your money and sit %d days in a fortress. You keep your men" % int(cost[2])) if q.out else "You report to headquarters: you keep four fifths of your renown and your command, and are not trusted for a long time"))
+	if not q.foes.is_empty(): h.add_child(Paper.button("Send an officer to their general", func(): c.act(func(): c.flash = Talks.parley(r)), false, "Your own peace with the enemy. They listen once you have kept the peace for %d days" % int(Talks.T("parley"))))
+	h.add_child(Paper.button("Go abroad", func(): c.toggle("court"), false, "Another country may take you into its service: Court and family"))
+
+static func refusal(c: Campaign) -> void: # the price of refusing, before he decides
+	var r := c.realm
+	var q := Talks.quote(r)
+	var cols := c.open("diplo", [520, 420])
+	var v: VBoxContainer = cols[0]
+	var w: VBoxContainer = cols[1]
+	v.add_child(Paper.title("Refuse the peace?", 26))
+	note(v, "%s has signed; you would fight on without your country. This is what your staff expects." % Talks.lord(r), c.INK)
+	v.add_child(Paper.head("Who follows you"))
+	note(v, "%d of %d regiments, %s of %s men. The others march home." % [q.stay.size(), q.stay.size() + q.go.size(), Lore.num(q.men), Lore.num(q.of)], c.INK, 17)
+	var box: VBoxContainer = c.scroll(v, minf(260.0, 30.0 * (q.stay.size() + q.go.size()) + 8.0), "follow")
+	for u in q.stay: box.add_child(Paper.text("%s  stays" % u.n, 15, Paper.GREEN))
+	for u in q.go: box.add_child(Paper.text("%s  goes home" % u.n, 15, Paper.FADED))
+	if not q.with.is_empty() or not q.off.is_empty(): note(v, "Officers: %d stay%s." % [q.with.size(), ", %d leave (%s)" % [q.off.size(), ", ".join(q.off.slice(0, 4).map(func(x): return x.n))] if not q.off.is_empty() else ""])
+	w.add_child(Paper.head("What it means"))
+	for l in ["No pay from the treasury, for you or the men: you pay every regiment yourself.", "No bread from the magazines and no recruits from the depots: the army lives on its wagons and the country, as when it is cut off.", "No orders, no jobs, and nobody marches to the sound of your guns.", "Still your enemy: %s. Their armies hunt you as before." % " and ".join(q.foes.filter(func(o): return Realm.CAREER.has(o)).map(func(o): return Realm.LAND[o][0])), "Towns you take you cannot keep; they feed and pay your men once.", "%s gives you %d days to lay down your command. After that you are an outlaw: your own country's armies come for you and men leave every day." % [Talks.lord(r), int(Talks.T("outlaw"))], "Ways back: lay down your command (early: a cold welcome; late: a court-martial and a fortress), your own peace with the enemy, service abroad, or a new war against the same enemy, which pardons you."]: note(w, "·  " + l, c.INK, 15, true)
+	w.add_child(HSeparator.new())
+	w.add_child(Paper.cream("Refuse the treaty and fight on", func(): page = ""; c.act(func(): c.flash = Talks.refuse(r)), false, "It cannot be taken back, only answered for"))
+	w.add_child(Paper.button("Obey", func(): page = ""; c.realm.me.erase("peace"); Staff.off(r, "peace"); c.close(), false, "The army goes home"))
+	w.add_child(Paper.button("Not yet", func(): open(c, "")))

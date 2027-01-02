@@ -1,0 +1,305 @@
+class_name Digging
+# The windows for earthworks on the campaign map, and how they look there. The rules are in sites.gd
+
+class Plan extends Control: # what one of them looks like from above. The enemy is at the top
+	var k := ""
+	func _init(what: String) -> void:
+		k = what
+		custom_minimum_size = Vector2(64, 40)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	func _draw() -> void:
+		var earth := Color(0.62, 0.47, 0.29)
+		var dark := Color(0.30, 0.22, 0.13)
+		var line := func(l: Array) -> void:
+			var a := PackedVector2Array(l)
+			draw_polyline(a, dark, 9.0)
+			draw_polyline(a, earth, 4.5)
+		match k:
+			"redoubt": line.call([Vector2(29, 35), Vector2(15, 35), Vector2(15, 6), Vector2(49, 6), Vector2(49, 35), Vector2(35, 35)])
+			"fleche": line.call([Vector2(8, 31), Vector2(32, 9), Vector2(56, 31)])
+			"breast": line.call([Vector2(6, 20), Vector2(58, 20)])
+			"battery":
+				for i in 7: if i % 2 == 0: line.call([Vector2(4 + i * 8, 14), Vector2(12 + i * 8, 14)])
+				for i in 3: draw_line(Vector2(16 + i * 16, 9), Vector2(16 + i * 16, 27), Color(0.85, 0.72, 0.42), 3.0)
+			"abatis":
+				for i in 6:
+					var x := 9.0 + i * 9.4
+					draw_line(Vector2(x, 32), Vector2(x, 10), Color(0.35, 0.50, 0.25), 2.0)
+					for y in [12, 18, 24]: for s in [-1, 1]: draw_line(Vector2(x, y + 4), Vector2(x + s * 5, y - 2), Color(0.35, 0.50, 0.25), 1.6)
+			"horses":
+				draw_line(Vector2(6, 20), Vector2(58, 20), earth, 3.0)
+				for i in 8: draw_line(Vector2(8 + i * 6.6, 11 if i % 2 else 29), Vector2(12 + i * 6.6, 29 if i % 2 else 11), Color(0.80, 0.66, 0.42), 1.6)
+			"gabion":
+				for i in 7: draw_circle(Vector2(8 + i * 8, 22), 4.6, dark); 
+				for i in 7: draw_circle(Vector2(8 + i * 8, 22), 3.2, earth)
+				for i in 6: draw_circle(Vector2(12 + i * 8, 15), 3.0, Color(0.50, 0.40, 0.25))
+			"stakes":
+				for i in 9: draw_line(Vector2(7 + i * 6, 31), Vector2(11 + i * 6, 9), Color(0.80, 0.66, 0.42), 2.0)
+			"pits":
+				for y in 3: for x in 6: draw_circle(Vector2(9 + x * 9 + (4 if y == 1 else 0), 10 + y * 10), 3.3, dark)
+			"bridge":
+				draw_rect(Rect2(0, 13, 64, 14), Color(0.22, 0.36, 0.50))
+				for x in [22, 38]: draw_line(Vector2(x, 6), Vector2(x, 15), earth, 9.0); draw_line(Vector2(x, 25), Vector2(x, 34), earth, 9.0)
+
+static func span(d: float) -> String:
+	return "half a day" if d < 0.75 else "a day" if d < 1.5 else "%d days" % roundi(d)
+
+static func window(c: Campaign) -> void:
+	var r := c.realm
+	var m: Dictionary = r.me
+	var v: VBoxContainer = c.open("works", [600], "right")[0]
+	v.add_child(Paper.title("Dig in here", 28))
+	for q in Sites.coming(r).slice(0, 1): v.add_child(Paper.text("%s, about %s away." % [q[0].n, span(q[1])], 18, Paper.RED))
+	v.add_child(Paper.text("%s. %d engineers, tools for %d men, wood: %s." % [r.field_words(m.p), Sites.engineers(m.units), Sites.tools(m.units), ["none, it must be fetched", "a little", "enough", "plenty"][clampi(int(Sites.timber(r, m.p) * 4.0), 0, 3)]], 16, Paper.FADED))
+	var no := Sites.can_dig(r, m)
+	var s := Sites.at(r, m.p, m.o)
+	if no != "": v.add_child(Paper.text("Not here: %s." % no, 18, Paper.RED))
+	else:
+		var box := c.scroll(v, 398, "works")
+		for k in Sites.KINDS + (["star"] if not Forts.haven(r, m.p, m.o, 3.0).is_empty() and Forts.haven(r, m.p, m.o, 3.0).grade < 3 and Forts.haven(r, m.p, m.o, 3.0).boss == 0 else ["fort"]):
+			var d: Dictionary = Data.WORKS[k]
+			var stands: int = s.works.get(k, 0) if not s.is_empty() else 0
+			var ordered: int = s.todo.count(k) if not s.is_empty() else 0
+			var t := VBoxContainer.new()
+			t.add_theme_constant_override("separation", -2)
+			t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			t.add_child(Paper.one(Paper.text("%s, %s" % [d.n, span(Sites.days(r, k))], 18, Paper.TITLE if ordered > 0 else Paper.INK)))
+			t.add_child(Paper.text(d.t, 13, Paper.FADED))
+			var n := Paper.text(("%d stand%s" % [stands, "s" if stands == 1 else ""] if stands > 0 else "") + (", " if stands > 0 and ordered > 0 else "") + ("+%d" % ordered if ordered > 0 else ""), 15, Paper.GREEN)
+			n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			var less := Paper.button(" - ", func(): Sites.drop(r, s, k); window(c), ordered == 0)
+			var bar_ := "No more of these fit in one place" if stands + ordered >= d.most else ""
+			if k == "fort" and bar_ == "": bar_ = Forts.can_build(r, m)
+			if k in ["fort", "star"] and bar_ == "" and m.gold < Forts.F("price" if k == "fort" else "better"): bar_ = "You have only %d francs" % int(m.gold)
+			var more := Paper.button(" + ", func(): Sites.add(r, m, k); window(c), bar_ != "", bar_)
+			Paper.row(box, [Plan.new(k), t, n, less, more], [64, 260, 84, 34, 34])
+		if not s.is_empty():
+			var way := HBoxContainer.new()
+			way.add_theme_constant_override("separation", 8)
+			v.add_child(way)
+			var w := Paper.text("They face the %s" % Sites.compass(s.yaw), 17)
+			w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			way.add_child(w)
+			var fixed: bool = Sites.many(s) > 0
+			way.add_child(Paper.button("Turn left", func(): s.yaw = wrapf(s.yaw + PI / 4.0, -PI, PI); window(c), fixed, "What stands cannot be turned"))
+			way.add_child(Paper.button("Turn right", func(): s.yaw = wrapf(s.yaw - PI / 4.0, -PI, PI); window(c), fixed, "What stands cannot be turned"))
+			var x := Sites.left(r, s, m)
+			if x > 0.0: v.add_child(Paper.cream("Stay and dig, %s" % span(x), func(): begin(c, x)))
+			else: v.add_child(Paper.text("Everything here is finished, and %s. It stays when you march on, but falls into ruin when nobody keeps it up." % Sites.state(s), 15, Paper.FADED))
+	if Sites.can_blow(r, m) == "": v.add_child(Paper.button("Blow up the bridge here", func(): Sites.blow(r, m); c.flash = ""; window(c), false, Data.WORKS.bridge.t + " It is mended after %d days." % int(Data.WORKS.mend)))
+	elif Sites.can_blow(r, m) == "it is broken already": v.add_child(Paper.text("The bridge here is blown up. Nobody crosses until it is mended.", 15, Paper.FADED))
+	if Sites.can_float(r, m) == "":
+		var days: float = Data.MARCH.pontoon_days * (1.4 if r.winter() else 1.0)
+		v.add_child(Paper.button("Lay a bridge of boats over the %s, %s" % [r.ways.bank(m.p)[1], span(days)], func(): begin(c, Sites.float_(r, m)), false, "Your engineers gather boats and lay planks across. Everybody can use it, the enemy too. It is taken up when none of yours is near for %d days." % int(Data.MARCH.pontoon_keep)))
+	elif not r.ways.bank(m.p).is_empty() and not Sites.can_float(r, m) in ["a bridge stands here", "there is one already"]: v.add_child(Paper.text("No bridge of boats over the %s here: %s." % [r.ways.bank(m.p)[1], Sites.can_float(r, m)], 15, Paper.FADED))
+	var g := Sites.good_ground(r)
+	if not g.is_empty() and g.p.distance_to(m.p) > 4.0:
+		v.add_child(Paper.button("Better ground lies %d km to the %s" % [roundi(g.p.distance_to(m.p)), Sites.compass(atan2(g.p.x - m.p.x, g.p.y - m.p.y))], func():
+			c.close()
+			r.order(g.p)
+			c.go_on(c.speed), false, g.words + (", with a river in front" if g.wet else "")))
+	v.add_child(Paper.button("Close", c.close))
+
+static func begin(c: Campaign, days: float) -> void:
+	c.close()
+	c.halted = false
+	c.waiting = days + 0.05
+	c.refresh()
+
+static func card(v: VBoxContainer, r: Realm, s: Dictionary, c: Campaign) -> void: # what one reads when the pointer rests on them
+	c.tip_head(v, "Earthworks", s.o, Paper.RED if r.foe_me(s.o) else Paper.TITLE)
+	v.add_child(Paper.text(Sites.words(s.works).capitalize() if Sites.many(s) > 0 else "They are still digging", 16))
+	v.add_child(Paper.text("They face the %s and are %s." % [Sites.compass(s.yaw), Sites.state(s)], 15, Paper.FADED))
+
+# ---------- on the map ----------
+
+static var earth: StandardMaterial3D
+static func bank(n: Node3D, a: Vector2, b: Vector2, h := 0.8) -> void: # a bank of earth between two points
+	if earth == null:
+		earth = StandardMaterial3D.new()
+		earth.albedo_color = Color(0.36, 0.25, 0.14)
+		earth.roughness = 1.0
+	var m := MeshInstance3D.new()
+	var p := PrismMesh.new()
+	p.size = Vector3(1.7, h, a.distance_to(b) + 0.6)
+	m.mesh = p
+	m.material_override = earth
+	m.position = Vector3((a.x + b.x) * 0.5, h * 0.5, (a.y + b.y) * 0.5)
+	m.rotation.y = atan2(b.x - a.x, b.y - a.y)
+	n.add_child(m)
+
+static func model(works: Dictionary) -> Node3D: # front at +z
+	var n := Node3D.new()
+	var spots := [Vector2(0, 0), Vector2(7, -1.5), Vector2(-7, -1.5), Vector2(13.5, -4), Vector2(-13.5, -4), Vector2(4, 6), Vector2(-4, 6)]
+	var l := []
+	for k in ["redoubt", "fleche", "battery", "breast", "gabion"]: for i in works.get(k, 0): l.append(k)
+	for i in mini(l.size(), spots.size()):
+		var o: Vector2 = spots[i]
+		match l[i]:
+			"redoubt":
+				for q in [[-2.4, -2.4, -2.4, 2.4], [-2.4, 2.4, 2.4, 2.4], [2.4, 2.4, 2.4, -2.4], [-2.4, -2.4, -0.8, -2.4], [2.4, -2.4, 0.8, -2.4]]: bank(n, o + Vector2(q[0], q[1]), o + Vector2(q[2], q[3]), 1.1)
+			"fleche":
+				bank(n, o + Vector2(-2.6, -1.4), o + Vector2(0, 1.5))
+				bank(n, o + Vector2(2.6, -1.4), o + Vector2(0, 1.5))
+			"battery": for x in [-2.0, 0.0, 2.0]: bank(n, o + Vector2(x - 0.4, 0), o + Vector2(x + 0.4, 0), 1.0)
+			"breast": bank(n, o + Vector2(-2.7, 0), o + Vector2(2.7, 0))
+			"gabion": bank(n, o + Vector2(-2.7, 0), o + Vector2(2.7, 0), 0.7)
+	var before := 0
+	for k in ["abatis", "horses", "stakes", "pits"]: for i in mini(works.get(k, 0), 3):
+		var x := (before % 5 - 2) * 5.4
+		before += 1
+		for q in 5:
+			var m := MeshInstance3D.new()
+			var y := CylinderMesh.new()
+			y.top_radius = 0.04
+			y.bottom_radius = 0.55 if k == "abatis" else 0.10
+			y.height = 1.5
+			y.radial_segments = 5
+			m.mesh = y
+			var g := StandardMaterial3D.new()
+			g.albedo_color = Color(0.12, 0.20, 0.08) if k == "abatis" else Color(0.34, 0.25, 0.15)
+			m.material_override = g
+			m.position = Vector3(x + (q - 2) * 0.95, 0.35, 5.0)
+			m.rotation.x = 1.25 if k == "abatis" else 0.8
+			n.add_child(m)
+	return n
+
+static var shown := {} # number of the site: [what is drawn, node]
+static func seen(c: Campaign, s: Dictionary) -> bool:
+	return c.realm.allied(s.o, c.realm.me.o) or Lookout.eyes(c.realm).any(func(q): return q[0].distance_to(s.p) < q[1])
+
+static func show(c: Campaign) -> void:
+	for id in shown.keys(): if not is_instance_valid(shown[id][1]) or shown[id][1].get_parent() != c: shown.erase(id)
+	for s in c.realm.sites:
+		var key: String = str(s.works) + s.o + str(s.yaw)
+		if shown.has(s.id) and shown[s.id][0] != key:
+			shown[s.id][1].queue_free()
+			shown.erase(s.id)
+		if not shown.has(s.id):
+			var n := model(s.works)
+			if Sites.many(s) > 0: c.flag_on(n, c.realm.nation(s.o), 0.0)
+			n.rotation.y = s.yaw
+			c.add_child(n)
+			shown[s.id] = [key, n]
+		var n: Node3D = shown[s.id][1]
+		n.position = c.on(s.p + Vector2(sin(s.yaw), cos(s.yaw)) * 4.5)
+		n.scale = Vector3.ONE * 0.8 * minf(c.size_now(), 1.0)
+		n.visible = c.dist < 900.0 and seen(c, s)
+	for id in shown.keys(): if not c.realm.sites.any(func(s): return s.id == id):
+		shown[id][1].queue_free()
+		shown.erase(id)
+
+static func hit(c: Campaign, px: Vector2) -> Dictionary: # the one under the pointer
+	for s in c.realm.sites:
+		if not seen(c, s) or c.dist > 900.0: continue
+		var v := c.on(s.p + Vector2(sin(s.yaw), cos(s.yaw)) * 4.5, 0.5)
+		if not c.cam.is_position_behind(v) and c.cam.unproject_position(v).distance_to(px) < 30.0: return s
+	return {}
+
+# ---------- forts ----------
+
+static func fort(grade: int) -> Node3D: # a star of earth with huts in it
+	var n := Node3D.new()
+	var l := []
+	var many := 5 if grade > 1 else 4
+	for i in many * 2: l.append(Vector2.from_angle(i * PI / many + 0.3) * ((6.4 if i % 2 == 0 else 3.6) if grade > 1 else (5.2 if i % 2 == 0 else 3.9)))
+	for i in l.size(): bank(n, l[i], l[(i + 1) % l.size()], 1.7 if grade > 1 else 1.2)
+	var huts := Scenery.camp(60)
+	huts.position = Vector3(0, 0, 3.6)
+	huts.scale = Vector3.ONE * 0.75
+	n.add_child(huts)
+	return n
+
+static func ring(c: Campaign, p: Vector2, km: float) -> PackedVector2Array: # a circle on the ground, on the screen
+	var l := PackedVector2Array()
+	for i in 48:
+		var v := c.on(p + Vector2.from_angle(i * TAU / 48.0) * km, 0.6)
+		if c.cam.is_position_behind(v): return PackedVector2Array()
+		l.append(c.cam.unproject_position(v))
+	return l
+
+static func draw_land(c: Campaign) -> void: # the land that forts hold in a war
+	if c.dist > 900.0 or c.dist < 55.0: return
+	for f in c.realm.forts:
+		if f.get("gone", false) or not c.realm.seen(f) or c.realm.men(f.units) < 50 or Forts.land(c.realm, f).is_empty(): continue
+		var l := ring(c, f.p, Forts.F("land"))
+		if l.is_empty(): continue
+		var ink := Color(1.0, 0.45, 0.35) if c.realm.hostile(f.o, c.realm.me.o) else Color(0.45, 0.68, 1.0)
+		c.over.draw_colored_polygon(l, Color(ink, 0.10))
+		for i in 48: if i % 2 == 0: c.over.draw_line(l[i], l[(i + 1) % 48], Color(ink, 0.85), 2.0)
+
+static func fort_page(c: Campaign, f: Dictionary) -> void:
+	var r := c.realm
+	if f.get("gone", false): return c.close()
+	c.waiting = 0.0
+	var near: bool = f.p.distance_to(r.me.p) < 8.0
+	var ours: bool = Realm.ours(f)
+	var bad := r.foe_me(f.o)
+	var v: VBoxContainer = c.open("fort", [560], "right")[0]
+	v.add_child(Paper.title(f.n, 28, Paper.RED if bad else Paper.TITLE))
+	v.add_child(Paper.text("%s, held by %s men." % ["Earth walls and bastions" if f.grade > 1 else "A bank with a palisade", str(r.men(f.units)) if ours or near else Staff.count(r, f)], 17, Paper.FADED))
+	if ours or near:
+		var b := Forts.bread(r, f)
+		Paper.row(v, [Paper.text("Bread", 17), Paper.bar(b / Forts.F("full"), Paper.RED if b < 6.0 else Paper.BLUE), "%d days" % int(b)], [90, 300, 90], 17)
+	var l := Forts.land(r, f)
+	if not l.is_empty(): v.add_child(Paper.text("It holds %d place%s around it until peace is made: %s." % [l.size(), "" if l.size() == 1 else "s", ", ".join(l.slice(0, 5).map(func(i): return r.map.towns[i].n)) + (" and others" if l.size() > 5 else "")], 16, Paper.RED if bad else Paper.BLUE.lightened(0.4)))
+	elif ours: v.add_child(Paper.text("There is no enemy land around it now. It guards the road and gives you a place to fall back to.", 16, Paper.FADED))
+	if f.hole > 0.02: v.add_child(Paper.text("The guns have shot away %d%% of its front." % int(f.hole * 100), 16, Paper.AMBER))
+	v.add_child(HSeparator.new())
+	if ours:
+		for u in f.units: if not u.get("det", false): v.add_child(Paper.item(u.n, "%d men%s" % [u.men, ", take them along" if near else ""], func(): if near and f.units.size() > 1: Stores.guard_less(r, f, u); fort_page(c, f)))
+		if near:
+			if c.look_at == "guard": for u in r.me.units.slice(0, 8): if Stores.kind(u) != "cav" and r.me.units.size() > 1: v.add_child(Paper.item("Leave " + u.n, "%d men" % u.men, func(): c.look_at = ""; Stores.guard_more(r, f, u); fort_page(c, f)))
+			if c.look_at != "guard" and r.me.units.size() > 1: v.add_child(Paper.item("Strengthen the garrison", "", func(): c.look_at = "guard"; fort_page(c, f)))
+			if Forts.bread(r, f) < Forts.F("full") - 3.0: v.add_child(Paper.item("Give them bread", "from your wagons", func(): give(r, f); fort_page(c, f)))
+			v.add_child(Paper.item("Leave it and blow it up", "the garrison joins you", func(): Forts.leave(r, f); c.close()))
+		else: v.add_child(Paper.item("Ride there", "%d km" % int(f.p.distance_to(r.me.p)), func(): c.close(); r.order(f.p)))
+	elif bad and near:
+		var sieging: bool = f.get("sg", {}).get("by", -1) == 0
+		v.add_child(Paper.text(Siege.word(Forts.hope(r, f, r.me.units)) + ".", 17, Paper.TITLE))
+		if not sieging: v.add_child(Paper.item("Lay siege to it", "your guns open it, hunger does the rest", func(): f.sg = {"by": 0, "since": r.day}; stay(c, 3.0)))
+		else: v.add_child(Paper.item("Wait three days", "", func(): stay(c, 3.0)))
+		if f.get("asked", -9.0) < r.day - 2.0: v.add_child(Paper.item("Call on them to surrender", "", func():
+			var a := Forts.demand(r, f)
+			if a[0]:
+				f.gone = true
+				Forts.gather(r)
+				taken(c, f, a[1])
+			else: c.open_news(f.n, a[1])))
+		v.add_child(Paper.item("Lead the storm", "", func(): lead(c, f)))
+		v.add_child(Paper.item("Send your officers in", c.chance(r.power(r.me.units) / maxf(1.0, Forts.strength(r, f))), func():
+			var note := Forts.storm(r, f)
+			c.refresh()
+			c.open_report(note, f)))
+	v.add_child(Paper.item("Close", "", c.close))
+
+static func stay(c: Campaign, d: float) -> void:
+	c.close()
+	c.halted = false
+	c.waiting = d
+	c.refresh()
+
+static func give(r: Realm, f: Dictionary) -> void: # ten days at most, and he keeps three for himself
+	var men_ := maxf(1.0, r.men(r.me.units))
+	var x := minf(r.men(f.units) * 10.0, maxf(0.0, r.me.food - 3.0) * men_)
+	r.me.food -= x / men_
+	f.cargo.food += x
+
+static func taken(c: Campaign, f: Dictionary, t: String) -> void:
+	var v: VBoxContainer = c.open("fort", [560])[0]
+	v.add_child(Paper.title(f.n, 28))
+	v.add_child(Paper.text(t, 18))
+	v.add_child(Paper.item("Hold it", "%d men stay there" % Forts.F("guard"), func(): Forts.move_in(c.realm, f); c.close()))
+	v.add_child(Paper.item("Blow it up and march on", "", c.close))
+
+static func lead(c: Campaign, f: Dictionary) -> void:
+	var r := c.realm
+	c.foe = f
+	c.foe_town = -1
+	c.friends = []
+	c.others = []
+	c.storming = true
+	r.led()
+	r.save()
+	c.close()
+	c.main.campaign_battle(r.me.units.filter(Stores.can_fight), f.units, [r.nation(r.me.o), r.nation(f.o)], r.me.brig, r.field_at(f.p), [], {"kind": f.grade, "hole": f.hole, "town": f.n})

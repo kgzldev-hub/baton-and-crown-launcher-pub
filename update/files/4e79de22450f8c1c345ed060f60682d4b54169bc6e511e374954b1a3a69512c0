@@ -1,0 +1,361 @@
+class_name City
+extends RefCounted
+# Towns as places that live: people, growth, taxes, buildings with levels, governors, and new places that the player founds.
+# State in Realm.towns[i]: pop, tax (0 to 2), b {building: level}, work {what, left, of}, chest, gov ("" nobody, "me" the player), man (the officer who runs it for him), wish.
+
+const TAX := [["Low", 0.55, 0.05], ["Usual", 1.0, 0.0], ["High", 1.5, -0.14]] # word, share, what the people make of it
+const WISH := {"grow": ["Let it grow", ["water", "granary", "school", "market", "roads", "shops"]], "money": ["Fill the chest", ["market", "port", "shops", "roads", "water"]], "troops": ["Raise soldiers", ["barracks", "stables", "arsenal", "hospital", "granary", "walls"]], "strong": ["Make it strong", ["walls", "granary", "barracks", "arsenal", "hospital"]]}
+const BUILD := { # name and its levels, francs and days of the first level, what it does, smallest size, needs
+	"walls": ["Walls", ["Palisade", "Town wall", "Bastions", "Great fortress"], 1500, 60, "one more battalion can hold the place, and a siege takes longer", 1, ""],
+	"barracks": ["Barracks", ["Drill ground", "Barracks", "Military school"], 900, 40, "line infantry, then light infantry, then grenadiers; more regiments a month", 1, ""],
+	"stables": ["Stables", ["Stables", "Cavalry depot", "Remount school"], 1200, 45, "hussars, then dragoons and lancers, then heavy cavalry", 1, "barracks"],
+	"arsenal": ["Arsenal", ["Gunsmith", "Musket factory", "Arsenal and foundry"], 1400, 50, "muskets; the second level casts cannon, the third heavy guns and howitzers", 2, "barracks"],
+	"hospital": ["Hospital", ["Infirmary", "Hospital", "Military hospital"], 700, 35, "wounded heal faster, fewer people die", 1, ""],
+	"granary": ["Granary", ["Barns", "Granary", "Magazine"], 600, 30, "flour every day, and bread for a siege", 0, ""],
+	"market": ["Market", ["Market hall", "Exchange", "Chamber of trade"], 1000, 40, "more taxes, a richer town", 1, ""],
+	"shops": ["Workshops", ["Weavers", "Cloth mill", "Uniform works"], 1100, 45, "cloth, later coats for the army", 1, "market"],
+	"roads": ["Roads", ["Gravel road", "Paved road", "Post road"], 900, 45, "safer roads, and your columns march faster near by", 0, ""],
+	"port": ["Harbour", ["Quay", "Docks", "Shipyard"], 1500, 60, "trade by sea, cheaper passages", 0, ""],
+	"water": ["Wells and baths", ["Wells", "Water pipes", "Baths"], 700, 30, "the town grows faster", 0, ""],
+	"school": ["School", ["Parish school", "Lyceum", "University"], 800, 40, "contented people, better officers at the inn", 1, ""],
+	"hall": ["Town hall", ["Guard house", "Town hall", "Prefecture"], 900, 35, "order, and taxes that really arrive", 1, ""]}
+const CROWDS := {"Paris": 547, "London": 1000, "Constantinople": 550, "Vienna": 231, "Amsterdam": 200, "Naples": 350, "St Petersburg": 220, "Moscow": 250, "Berlin": 160, "Hamburg": 120, "Rome": 150, "Madrid": 170, "Lisbon": 180, "Venice": 135, "Milan": 125, "Prague": 77, "Lyon": 109, "Bordeaux": 90, "Marseille": 100, "Copenhagen": 100, "Dublin": 170, "Barcelona": 110, "Warsaw": 65, "Stockholm": 75, "Liverpool": 80} # thousands of people about 1800, from general knowledge, unchecked
+const KIN := { # who lives in a region: estimates by us, not a census. By region first, then by country
+	"Brittany": [["Bretons", 70], ["French", 30]], "Alsace": [["Alsatian Germans", 85], ["French", 15]], "Flanders": [["Flemings", 55], ["French", 45]], "Brabant": [["Flemings", 75], ["Walloons", 25]], "Liège": [["Walloons", 90], ["Germans", 10]], "Rhineland": [["Germans", 95], ["French", 5]], "Palatinate": [["Germans", 95], ["French", 5]], "Corsica": [["Corsicans", 95], ["French", 5]], "Piedmont": [["Piedmontese", 92], ["French", 8]], "Gascony": [["Gascons", 75], ["Basques", 25]],
+	"Tyrol": [["Tyrolean Germans", 65], ["Italians", 35]], "Venetia": [["Venetians", 93], ["Germans", 7]], "Dalmatia": [["South Slavs", 85], ["Italians", 15]], "Trieste and Istria": [["Italians", 45], ["Slovenes and Croats", 55]], "Carniola": [["Slovenes", 88], ["Germans", 12]], "Carinthia": [["Germans", 70], ["Slovenes", 30]], "Bohemia": [["Czechs", 65], ["Germans", 35]], "East Bohemia": [["Czechs", 70], ["Germans", 30]], "Moravia": [["Czechs", 70], ["Germans", 30]], "Austrian Silesia": [["Germans", 55], ["Poles", 25], ["Czechs", 20]],
+	"West Galicia": [["Poles", 88], ["Jews", 12]], "Lublin": [["Poles", 70], ["Ruthenians", 20], ["Jews", 10]], "Galicia": [["Ruthenians", 55], ["Poles", 35], ["Jews", 10]], "Upper Hungary": [["Slovaks", 75], ["Hungarians", 25]], "Kaschau": [["Slovaks", 60], ["Hungarians", 40]], "Hungary": [["Hungarians", 75], ["Germans", 15], ["Slovaks", 10]], "Transdanubia": [["Hungarians", 75], ["Germans", 25]], "East Hungary": [["Hungarians", 65], ["Romanians", 35]], "Banat": [["Romanians", 45], ["Serbs", 30], ["Germans", 25]], "Croatia": [["Croats", 85], ["Serbs", 15]], "Slavonia": [["Croats", 60], ["Serbs", 40]], "Transylvania": [["Romanians", 55], ["Hungarians", 30], ["Saxon Germans", 15]], "South Transylvania": [["Romanians", 60], ["Saxon Germans", 25], ["Hungarians", 15]],
+	"South Prussia": [["Poles", 75], ["Germans", 15], ["Jews", 10]], "Masovia": [["Poles", 80], ["Jews", 15], ["Germans", 5]], "New East Prussia": [["Poles", 60], ["Lithuanians", 25], ["Jews", 15]], "West Prussia": [["Germans", 50], ["Poles", 50]], "East Prussia": [["Germans", 75], ["Lithuanians", 15], ["Poles", 10]], "Upper Silesia": [["Poles", 60], ["Germans", 40]],
+	"Wales": [["Welsh", 95], ["English", 5]], "Lowlands": [["Scots", 97], ["English", 3]], "Highlands": [["Highland Scots", 98], ["Scots", 2]], "Ulster": [["Irish", 50], ["Ulster Scots", 50]], "Leinster": [["Irish", 90], ["English", 10]], "Munster": [["Irish", 97], ["English", 3]], "Connacht": [["Irish", 98], ["English", 2]], "Catalonia": [["Catalans", 95], ["Spaniards", 5]], "Basque Provinces": [["Basques", 80], ["Spaniards", 20]], "Navarre": [["Navarrese", 60], ["Basques", 40]],
+	"Finland": [["Finns", 85], ["Swedes", 15]], "Old Finland": [["Finns", 90], ["Russians", 10]], "Estonia": [["Estonians", 92], ["Baltic Germans", 8]], "Livonia": [["Latvians", 55], ["Estonians", 35], ["Baltic Germans", 10]], "Courland": [["Latvians", 90], ["Baltic Germans", 10]], "Lithuania": [["Lithuanians", 65], ["Poles", 25], ["Jews", 10]], "Grodno": [["Belarusians", 70], ["Poles", 20], ["Jews", 10]], "Minsk": [["Belarusians", 80], ["Poles", 10], ["Jews", 10]], "Vitebsk": [["Belarusians", 85], ["Jews", 15]], "Kiev": [["Ukrainians", 85], ["Jews", 10], ["Russians", 5]], "Volhynia": [["Ukrainians", 78], ["Poles", 12], ["Jews", 10]], "Podolia": [["Ukrainians", 80], ["Poles", 8], ["Jews", 12]], "Chernigov": [["Ukrainians", 95], ["Russians", 5]], "Poltava": [["Ukrainians", 97], ["Russians", 3]], "Kharkov": [["Ukrainians", 85], ["Russians", 15]], "New Russia": [["Ukrainians", 60], ["Russians", 25], ["Greeks and Germans", 15]], "Crimea": [["Tatars", 85], ["Russians", 15]], "Georgia": [["Georgians", 85], ["Armenians", 15]], "Don Cossacks": [["Cossacks", 90], ["Kalmyks", 10]], "Kuban": [["Circassians", 80], ["Cossacks", 20]],
+	"Rumelia": [["Turks", 40], ["Bulgarians", 35], ["Greeks", 25]], "Thrace": [["Turks", 45], ["Greeks", 35], ["Bulgarians", 20]], "Bulgaria": [["Bulgarians", 75], ["Turks", 25]], "Dobruja": [["Turks and Tatars", 65], ["Romanians", 35]], "Vidin": [["Bulgarians", 80], ["Turks", 20]], "Serbia": [["Serbs", 92], ["Turks", 8]], "Bosnia": [["Bosnians", 95], ["Turks", 5]], "Macedonia": [["Slavs", 50], ["Greeks", 25], ["Turks", 25]], "Epirus": [["Greeks", 55], ["Albanians", 45]], "Albania": [["Albanians", 95], ["Greeks", 5]], "Morea": [["Greeks", 90], ["Turks", 10]], "Attica": [["Greeks", 80], ["Albanians", 15], ["Turks", 5]], "Wallachia": [["Romanians", 95], ["Greeks", 5]], "Moldavia": [["Romanians", 88], ["Jews", 7], ["Greeks", 5]], "Bessarabia": [["Romanians", 80], ["Tatars", 20]], "Ionia": [["Turks", 70], ["Greeks", 30]], "Trebizond": [["Turks", 70], ["Greeks", 20], ["Armenians", 10]], "Armenia": [["Armenians", 50], ["Kurds", 25], ["Turks", 25]], "Cyprus": [["Greeks", 75], ["Turks", 25]], "Crete": [["Greeks", 60], ["Turks", 40]], "Malta": [["Maltese", 98], ["English", 2]], "Ionian Islands": [["Greeks", 95], ["Italians", 5]],
+	"FR": [["French", 100]], "AT": [["Germans", 100]], "GB": [["English", 100]], "RU": [["Russians", 100]], "PR": [["Germans", 100]], "ES": [["Spaniards", 100]], "TR": [["Turks", 100]], "IT": [["Italians", 100]], "LI": [["Italians", 100]], "ET": [["Italians", 100]], "PA": [["Italians", 100]], "NA": [["Italians", 100]], "SD": [["Sardinians", 100]], "PT": [["Portuguese", 100]], "SE": [["Swedes", 100]], "DK": [["Danes and Norwegians", 100]], "BA": [["Dutch", 100]], "CH": [["Swiss", 100]]}
+const PORT := {"Rome": "Civitavecchia", "Murcia": "Cartagena", "Padua": "Venice", "Jerez": "Cádiz", "Manisa": "Smyrna", "Mitau": "Riga", "Oviedo": "Gijón", "Schwerin": "Wismar", "Simferopol": "Sevastopol", "Braga": "Porto", "Montpellier": "Cette", "Norwich": "Great Yarmouth", "Stettin": "Swinemünde", "Bursa": "Mudanya", "Nicosia": "Larnaca", "Granada": "Motril", "Perpignan": "Port-Vendres", "Caen": "Ouistreham", "Leeuwarden": "Harlingen", "Sassari": "Porto Torres", "Exeter": "Exmouth", "Larissa": "Volos"} # cities whose harbour is a place of its own
+
+# ---------- people ----------
+
+static func open_up(r: Realm) -> void:
+	for i in r.towns.size():
+		var t: Dictionary = r.towns[i]
+		if t.has("pop"): continue
+		var m: Dictionary = r.map.towns[i]
+		var g := RandomNumberGenerator.new()
+		g.seed = hash(m.n)
+		var k: float = CROWDS.get(m.n, 0) * 1000.0
+		if k == 0.0: k = g.randf_range(0.8, 2.4) * 1000.0 if r.small[i] == 1 else [0, 5, 9, 21, 52, 95, 160, 300][clampi(int(m.w), 1, 7)] * 1000.0 * g.randf_range(0.75, 1.3)
+		t.pop = roundf(k)
+		t.tax = 1
+		t.chest = 0.0
+		t.gov = ""
+		t.man = {}
+		t.wish = "grow"
+		t.work = {}
+		t.b = {}
+		var w := int(m.w)
+		if r.has(i, "f"): t.b.walls = 2 if w < 6 else 3
+		if r.harbour.has(i): t.b.port = clampi(1 + int(w >= 3) + int(w >= 5), 1, 3)
+		if r.small[i] == 1: continue
+		if w >= 2: t.b.market = clampi(w / 2, 1, 3)
+		if w >= 3: t.b.merge({"barracks": 1 + int(w >= 5), "hall": 1 + int(w >= 5), "granary": 1, "school": 1 + int(w >= 5), "hospital": 1, "shops": 1})
+		if w >= 6: t.b.merge({"water": 1, "roads": 1})
+		if Trade.arms(r, i): t.b.merge({"barracks": 1, "arsenal": 2})
+		var camp := Muster.begin(r, i)
+		for b in camp: t.b[b] = maxi(t.b.get(b, 0), camp[b])
+		t.drill = t.b.get("barracks", 0)
+
+static func lv(r: Realm, i: int, what: String) -> int:
+	return int(r.towns[i].get("b", {}).get(what, 0))
+
+static func people(n: float) -> String: # rounded, as nobody counted exactly
+	var step := 10 if n < 1000 else 100 if n < 20000 else 1000
+	var s := str(int(round(n / step)) * step)
+	return s if s.length() < 4 else s.left(-3) + "," + s.right(3) if s.length() < 7 else s.left(-6) + "," + s.substr(s.length() - 6, 3) + "," + s.right(3)
+
+static func kin(r: Realm, i: int) -> Array: # who lives here
+	if r.towns[i].has("kin"): return r.towns[i].kin
+	return KIN.get(r.region(i), KIN.get(r.born[i], [["Germans", 100]]))
+
+static func growth(r: Realm, i: int) -> Array: # part of the people a year: [why, how much]
+	var t: Dictionary = r.towns[i]
+	var l := [["Births over deaths", 0.006]]
+	if r.small[i] == 0:
+		var fed := Trade.bread_days(r, i)
+		if fed < 3.0: l.append(["Bread is short", -0.05 * (1.0 - fed / 3.0)])
+	if t.scar > 0.3: l.append(["Burnt fields", -0.04 * t.scar])
+	if t.calm > 0.6: l.append(["People like it here", 0.004])
+	elif t.calm < 0.3: l.append(["People leave", -0.012])
+	if t.tax == 2: l.append(["High taxes", -0.008])
+	elif t.tax == 0: l.append(["Low taxes", 0.006])
+	if lv(r, i, "water") > 0: l.append(["Clean water", 0.004 * lv(r, i, "water")])
+	if lv(r, i, "hospital") > 0: l.append(["Hospital", 0.0015 * lv(r, i, "hospital")])
+	if t.get("siege", 0.0) > 0.5: l.append(["Siege", -0.12])
+	if Navy.closed(r, i): l.append(["Harbour closed by the enemy", -0.015])
+	if t.has("born"): l.append(["A new place draws people", clampf(2.2 - t.pop / 4000.0, 0.1, 2.2) * (0.6 + 0.6 * t.calm)])
+	return l
+
+# ---------- money ----------
+
+static func income(r: Realm, i: int) -> Array: # francs a month: [what for, how much]
+	var t: Dictionary = r.towns[i]
+	var base: float = pow(t.pop, 0.80) * 0.16 * TAX[t.tax][1]
+	var l := [["Taxes of %s people" % people(t.pop), base]]
+	l.append(["Wealth of the place" if t.rich > 0.5 else "Poverty", base * (t.rich - 0.5) * 0.8])
+	var tr := Kin.trust(r, i) # v0.085
+	if absf(tr - 55.0) > 5.0: l.append(["Willing taxpayers" if tr > 55.0 else "They hide what they can", base * (tr - 55.0) / 100.0 * 0.5])
+	for a in t.get("acts", []): if a.m in ["sup", "rep"]: l.append(["%s: shops shut early" % Kin.NAME[a.m], -base * Kin.group(r, i, a.g).get("pop", 0.0) / maxf(1.0, t.pop) * Kin.K(a.m).tax])
+	if lv(r, i, "market") > 0: l.append([BUILD.market[1][lv(r, i, "market") - 1], base * 0.12 * lv(r, i, "market")])
+	if lv(r, i, "port") > 0 and r.harbour.has(i) and not Navy.closed(r, i): l.append(["Harbour dues", base * 0.10 * lv(r, i, "port")])
+	var lost := (0.30 - 0.09 * lv(r, i, "hall")) * base
+	if t.calm < 0.45: lost += base * (0.45 - t.calm)
+	l.append(["Lost on the way", -lost])
+	l.append(["Pay of the garrison", -r.men(r.garrison(i)) * 0.09])
+	var up := 0
+	for b in t.b: up += t.b[b]
+	l.append(["Upkeep of the buildings", -6.0 * up])
+	if not t.man.is_empty(): l.append(["The governor", -60.0 - 30.0 * t.man.s])
+	return l
+
+static func sum(l: Array) -> float:
+	var x := 0.0
+	for q in l: x += q[1]
+	return x
+
+# ---------- buildings ----------
+
+static func cost(r: Realm, i: int, what: String) -> int:
+	var l := lv(r, i, what)
+	return int(BUILD[what][2] * [1.0, 2.4, 5.5, 10.0][mini(l, 3)] * (0.6 + 0.2 * float(r.map.towns[i].w)) * (0.55 if r.small[i] == 1 else 1.0))
+
+static func days(r: Realm, i: int, what: String) -> int:
+	return int(BUILD[what][3] * [1.0, 1.8, 3.0, 4.5][mini(lv(r, i, what), 3)])
+
+static func bar(r: Realm, i: int, what: String) -> String: # why it cannot be built now, whoever pays
+	var q: Array = BUILD[what]
+	var l := lv(r, i, what)
+	if l >= (4 if what == "walls" else 3): return "finished"
+	if what == "walls" and r.has(i, "f"): return "the fortress is as strong as it can be made"
+	if what == "port" and not r.harbour.has(i): return "there is no water for ships"
+	if int(r.map.towns[i].w) + (0 if r.small[i] == 1 else 1) < q[5] or r.small[i] == 1 and l >= 1: return "the place is too small"
+	if l >= int(r.map.towns[i].w) and what != "walls": return "the place is too small for more"
+	if q[6] != "" and lv(r, i, q[6]) == 0: return "needs %s" % BUILD[q[6]][1][0].to_lower()
+	if not r.towns[i].work.is_empty(): return "the builders are busy"
+	return ""
+
+static func why_not(r: Realm, i: int, what: String) -> String: # the same when the town pays
+	var why := bar(r, i, what)
+	return why if why != "" or r.towns[i].chest >= cost(r, i, what) else "the chest has only %d francs" % int(r.towns[i].chest)
+
+static func build(r: Realm, i: int, what: String) -> bool:
+	if why_not(r, i, what) != "": return false
+	r.towns[i].chest -= cost(r, i, what)
+	start(r, i, what)
+	return true
+
+static func start(r: Realm, i: int, what: String) -> void:
+	r.towns[i].work = {"what": what, "left": float(days(r, i, what)), "of": float(days(r, i, what))}
+
+static func built(r: Realm, i: int) -> void:
+	var t: Dictionary = r.towns[i]
+	var what: String = t.work.what
+	var paid: bool = t.work.get("paid", false)
+	t.work = {}
+	t.b[what] = lv(r, i, what) + 1
+	if t.gov == "me" or paid: Staff.file(r, "built%d" % i, "%s has a new %s" % [r.map.towns[i].n, BUILD[what][1][t.b[what] - 1].to_lower()], "What it does: %s." % BUILD[what][4])
+
+# ---------- who governs ----------
+
+static func mine(r: Realm) -> Array:
+	return range(r.towns.size()).filter(func(i): return r.towns[i].get("gov", "") == "me")
+
+static func most(r: Realm) -> int: # towns he may govern, by rank. Places he founded do not count
+	return [0, 1, 2, 4, 7][r.rank()]
+
+static func may_ask(r: Realm, i: int) -> String: # why the government would not give him this town. Empty: they would
+	var t: Dictionary = r.towns[i]
+	if t.gov == "me": return "it is yours already"
+	if t.o != r.me.o: return "it does not belong to %s" % Realm.LAND[r.me.o][0]
+	if r.small[i] == 1: return "a village has only its elder"
+	if r.rank() == 0: return "a colonel governs nothing"
+	if Court.fav(r) < -20.0: return "you are out of favour"
+	if mine(r).filter(func(q): return not r.towns[q].has("born")).size() >= most(r): return "your rank allows %d" % most(r)
+	if int(r.map.towns[i].w) > r.rank() + 1 + int(t.get("won", false)): return "such a city goes to greater men"
+	if r.has(i, "c") and r.rank() < 3 and not t.get("won", false): return "a capital goes to greater men"
+	return ""
+
+static func fee(r: Realm, i: int) -> int: # presents, dinners and a new coat
+	return 0 if r.towns[i].get("won", false) else int(300 * float(r.map.towns[i].w) * (1.1 - 0.06 * Staff.level(r, "polit")) * clampf(1.2 - 0.008 * Court.fav(r), 0.5, 1.6))
+
+static func ask(r: Realm, i: int) -> String:
+	if may_ask(r, i) != "": return "They refuse: %s." % may_ask(r, i)
+	if r.me.gold < fee(r, i): return "It takes %d francs of presents and dinners." % fee(r, i)
+	r.me.gold -= fee(r, i)
+	var t: Dictionary = r.towns[i]
+	t.gov = "me"
+	t.chest = maxf(t.chest, 200.0 * float(r.map.towns[i].w))
+	r.say("You are now governor of %s." % r.map.towns[i].n, true)
+	return "The letter has a seal the size of a plate. %s is yours to govern." % r.map.towns[i].n
+
+static func give_up(r: Realm, i: int) -> void:
+	var t: Dictionary = r.towns[i]
+	t.gov = ""
+	if not t.man.is_empty():
+		r.me.staff.append(t.man)
+		t.man = {}
+
+static func put_man(r: Realm, i: int, o: Dictionary) -> void:
+	var t: Dictionary = r.towns[i]
+	if not t.man.is_empty(): r.me.staff.append(t.man)
+	for k in range(r.me.staff.size() - 1, -1, -1): if not o.is_empty() and is_same(r.me.staff[k], o): r.me.staff.remove_at(k)
+	if not o.is_empty(): Staff.his(o)
+	t.man = o
+
+static func skill(r: Realm, i: int) -> float: # how well it is run, 0 to 10
+	var t: Dictionary = r.towns[i]
+	var a := (Staff.own(r, "polit") + Staff.own(r, "supply")) * 0.05
+	if t.man.is_empty(): return a if r.town_pos(i).distance_to(r.me.p) < 40.0 else a * 0.4 # from far away one governs badly
+	var b: float = (Staff.his(t.man)["polit"] + Staff.his(t.man)["supply"]) * 0.05
+	return minf(10.0, maxf(a, b) + minf(a, b) / 3.0)
+
+static func levy(r: Realm, i: int) -> String: # he takes from the town's chest more than his share
+	var t: Dictionary = r.towns[i]
+	var n := int(t.chest * 0.5)
+	t.chest -= n
+	r.me.gold += n
+	t.calm = maxf(0.0, t.calm - 0.10)
+	People.act(r, "sly", 2.0)
+	return "%d francs from the town's chest are now in yours. People talk." % n
+
+# ---------- time ----------
+
+static func daily(r: Realm) -> void:
+	for i in r.towns.size():
+		var t: Dictionary = r.towns[i]
+		if not t.has("pop"): open_up(r)
+		if int(r.day) % 5 == i % 5: # every place every five days is enough
+			t.pop = maxf(40.0, t.pop * (1.0 + sum(growth(r, i)) * 5.0 / 365.0))
+			if t.has("born"): grow(r, i)
+			works(r, i)
+		if not t.work.is_empty():
+			t.work.left -= 1.0 + (0.05 * skill(r, i) if t.gov == "me" else 0.0)
+			if t.work.left <= 0.0: built(r, i)
+		if t.gov == "me":
+			var g := skill(r, i)
+			t.calm = clampf(t.calm + (TAX[t.tax][2] + 0.012 * g) * 0.02, 0.0, 1.0)
+			if r.town_pos(i).distance_to(r.me.p) < 12.0: Staff.learn(r, "polit", 0.05)
+			if t.o != r.me.o and not t.has("born"):
+				t.gov = ""
+				Staff.file(r, "gone%d" % i, "%s is lost" % r.map.towns[i].n, "The enemy has it, and your government ends." + ("" if t.man.is_empty() else " %s got out in time." % t.man.n), [], true)
+				if not t.man.is_empty():
+					r.me.staff.append(t.man)
+					t.man = {}
+			elif t.calm < 0.2 and int(r.day) % 12 == 0: Staff.file(r, "calm%d" % i, "%s is close to revolt" % r.map.towns[i].n, "Taxes, bread or soldiers: something has to change there.", ["town:%d" % i], true)
+			if not t.man.is_empty() and t.work.is_empty() and int(r.day) % 6 == i % 6: choose(r, i)
+		elif t.work.is_empty() and r.small[i] == 0 and randf() < 0.0007 * (0.5 + t.rich) * float(r.map.towns[i].w): # other rulers build as well
+			var spare_ := maxf(0.0, Fair.gold(r, t.o) - Fair.bill(r, t.o) * Fair.F("reserve")) # v0.080: with the money of the state, if it has any to spare (before, for nothing)
+			t.chest = spare_
+			choose(r, i, ["grow", "money", "troops", "strong"][randi() % 4])
+			Fair.pay(r, t.o, spare_ - t.chest, "building")
+			t.chest = 0.0
+
+static func works(r: Realm, i: int) -> void: # what the buildings give, for five days
+	var t: Dictionary = r.towns[i]
+	if t.b.is_empty() or t.siege > 0.5: return
+	var w := float(r.map.towns[i].w)
+	if t.b.has("granary"): Trade.put(r, i, "flour", 0.05 * t.b.granary * w)
+	if t.b.get("arsenal", 0) > 0 and not Trade.arms(r, i): Trade.put(r, i, "muskets", 0.08 * t.b.arsenal * Trade.slack(r, i, "muskets"))
+	if t.b.has("stables"): Trade.put(r, i, "horses", 0.02 * t.b.stables * Trade.slack(r, i, "horses"))
+	if t.b.has("shops"): Trade.put(r, i, "cloth" if t.b.shops < 3 else "uniforms", 0.05 * t.b.shops * w * Trade.slack(r, i, "cloth"))
+	if t.b.has("roads"): t.safe = minf(1.0, t.safe + 0.02 * t.b.roads)
+	if t.b.has("school"): t.calm = minf(1.0, t.calm + 0.006 * t.b.school)
+	if t.b.has("hall"): t.calm = minf(1.0, t.calm + 0.004 * t.b.hall)
+	if t.b.has("market"): t.rich = minf(1.0, t.rich + 0.003 * t.b.market)
+
+static func choose(r: Realm, i: int, wish := "") -> void: # the governor builds what his orders say, the lowest level first
+	var t: Dictionary = r.towns[i]
+	var l: Array = WISH[wish if wish != "" else t.wish][1].duplicate()
+	l.sort_custom(func(a, b): return lv(r, i, a) < lv(r, i, b))
+	for what in l:
+		if why_not(r, i, what) == "":
+			build(r, i, what)
+			return
+
+static func monthly(r: Realm) -> void:
+	for i in mine(r):
+		var t: Dictionary = r.towns[i]
+		var n := sum(income(r, i)) * (0.85 + 0.03 * skill(r, i))
+		var share := n * (0.2 if not t.has("born") else 0.5) if n > 0 else 0.0
+		t.last = n
+		t.chest = maxf(0.0, t.chest + n - share)
+		r.me.gold += share
+		if n < 0.0 and t.chest <= 0.0: Staff.file(r, "poor%d" % i, "%s costs more than it brings" % r.map.towns[i].n, "The chest is empty.", ["town:%d" % i])
+		if not t.man.is_empty(): t.man.sk.polit = minf(100.0, t.man.sk.polit + 0.6)
+
+# ---------- founding a place ----------
+
+const START_ := {"camp": ["Settlement", 900, "Tools, seed, timber and a surveyor. Who lives there is up to you: it begins with the people you send."]}
+
+static func can_found(r: Realm, p: Vector2) -> String:
+	var i := r.nearest_town(p)
+	if r.me.get("sail", false) or not r.dry(p): return "there is no dry land"
+	if r.town_pos(i).distance_to(p) < 14.0: return "%s is too close" % r.map.towns[i].n
+	if r.relief.get_pixel(int(p.x), int(p.y)).b < 0.55: return "the ground is too wet"
+	if r.foe_me(r.towns[i].o): return "this is enemy land"
+	if r.towns.filter(func(t): return t.has("born")).size() >= 12: return "twelve new places are enough for one life"
+	return ""
+
+static func leave(r: Realm, p: Vector2) -> int: # what the ruler's leave costs
+	return int((400 if r.towns[r.nearest_town(p)].o == r.me.o else 900) * (1.1 - 0.06 * Staff.level(r, "polit")))
+
+static func found(r: Realm, p: Vector2, name_: String, what: String, who: Dictionary, legal: bool) -> int: # who: the settlers, see Kin.settlers()
+	if can_found(r, p) != "": return -1
+	var souls := 0
+	var fare := 0
+	for q in Kin.settlers(r):
+		souls += mini(int(who.get(q[0], 0)), q[2])
+		fare += mini(int(who.get(q[0], 0)), q[2]) * q[3]
+	if souls < 20: return -1
+	var price: int = START_[what][1] + (leave(r, p) if legal else 0) + fare
+	if r.me.gold < price: return -1
+	r.me.gold -= price - fare
+	var host := r.nearest_town(p)
+	var home := r.near_town(p)
+	var g: String = "grain"
+	var land_ := r.kind[r.cell(p)]
+	if land_ == 2: g = "tools" if randf() < 0.5 else "wool"
+	elif land_ == 3: g = "iron"
+	elif randf() < 0.3: g = ["wine", "wool", "horses"][randi() % 3]
+	var q := {"n": name_, "x": p.x, "y": p.y, "o": r.towns[host].o, "w": 1, "f": "v", "g": g, "r": r.map.towns[host].r, "l": r.isle[host], "new": true, "road": []}
+	var i := r.add_place(q)
+	var t: Dictionary = r.towns[i]
+	t.merge({"pop": 80.0, "tax": 0, "chest": 100.0, "gov": "me", "man": {}, "wish": "grow", "work": {}, "b": {}, "born": r.day, "what": what, "kin": [[Kin.ruling(r.me.o), 100]], "legal": legal, "stage": 0}, true)
+	Kin.settle(r, i, who)
+	Trade.open_up(r)
+	t.stock = {"grain": 2.0, "tools": 1.0}
+	t.calm = 0.7
+	if not legal and randf() < 0.7: Staff.file(r, "leave%d" % i, "They ask about %s" % name_, "Officials want to know who allowed you to settle people at %s. It will cost you friends." % name_)
+	if not legal: Court.favour(r, -8.0)
+	r.say("%s has been founded, %d km from %s." % [name_, roundi(r.town_pos(host).distance_to(p)), r.map.towns[host].n], true)
+	if home >= 0: pass
+	return i
+
+const STAGE := [[0, "Settlement"], [300, "Village"], [1800, "Market town"], [6000, "Town"], [16000, "City"]]
+
+static func stage(r: Realm, i: int) -> String:
+	var t: Dictionary = r.towns[i]
+	if not t.has("born"): return ""
+	return STAGE[t.stage][1]
+
+static func grow(r: Realm, i: int) -> void: # a new place changes as it grows
+	var t: Dictionary = r.towns[i]
+	var s := 0
+	for q in STAGE.size(): if t.pop >= STAGE[q][0]: s = q
+	if s <= t.stage: return
+	t.stage = s
+	var m: Dictionary = r.map.towns[i]
+	if s == 1: r.road_to(i)
+	if s >= 2:
+		m.w = s - 1
+		if r.small[i] == 1: r.rise(i)
+	if s >= 3: r.road_to(i, 2)
+	r.changed.append(i)
+	Staff.file(r, "grow%d" % i, "%s is now a %s" % [m.n, STAGE[s][1].to_lower()], "%s people live there." % people(t.pop) + (" A road leads to it now." if s == 1 else " It has a market of its own, and villages bring their goods there." if s == 2 else ""))
+	r.say("%s has grown into a %s." % [m.n, STAGE[s][1].to_lower()], true)

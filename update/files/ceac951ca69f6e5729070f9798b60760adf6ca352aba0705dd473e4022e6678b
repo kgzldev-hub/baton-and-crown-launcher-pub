@@ -1,0 +1,233 @@
+class_name Season
+extends RefCounted
+# v0.077: winter and the seasons on the campaign map. Only static. Numbers in Data.SEASON (all ours).
+# Winter is a choice: quarters (rest, the sick and wounded come back, recruits are drilled; a bold enemy may surprise
+# a scattered army) or campaigning on (slow, short of forage, sick men). Each region has its own winter.
+
+static func S(k: String): return Data.SEASON[k]
+
+static func month(r: Realm) -> int: return int(r.date().month)
+
+static func clime(r: Realm, at: Vector2) -> int: # 0 mild (Italy, Spain, the Balkans), 1 hard (France, Germany, Austria, Poland), 2 deadly (Russia)
+	if at.y > S("south"): return 0
+	if at.x > S("east") and at.y < S("east_to"): return 2
+	return 1
+
+static func name_of(k: int) -> String: return ["mild", "hard", "deadly"][k]
+
+static func cold(r: Realm, at: Vector2) -> bool: # is it winter there? In Russia it begins in November and lasts through March
+	var m := month(r)
+	return m in [12, 1, 2] or clime(r, at) == 2 and m in [11, 3]
+
+static func roof(r: Realm, p: Dictionary) -> bool: # in a friendly town, or in quarters
+	if p.has("quarters"):
+		if p.kind == "me": return true
+		return r.town_pos(p.quarters).distance_to(p.p) < S("roof_km") # an army still marching to its quarters is in the open
+	var i := r.near_town(p.p)
+	return r.town_pos(i).distance_to(p.p) < S("roof_km") and not r.hostile(r.towns[i].o, p.o)
+
+static func drags(r: Realm, p: Dictionary, l: Array, guns: int) -> void: # what the season does to the march
+	if not p.has("p"):
+		if r.winter(): l.append(["Winter", 0.8])
+		return
+	var k := clime(r, p.p)
+	var m := month(r)
+	if cold(r, p.p):
+		var x: float = S("pace")[k]
+		if p.kind == "me" and Staff.has(r, "frost"): x = 1.0 - 0.5 * (1.0 - x)
+		l.append([["A mild winter", "Winter roads", "The Russian winter"][k], x])
+	elif (m == 3 or m == 4 and int(r.date().day) <= 15) and k > 0 and guns > 0: l.append(["Spring mud under the guns", S("mud")])
+	elif m in [7, 8] and k == 0: l.append(["Heat and thirst", S("heat")])
+
+static func kit(r: Realm) -> bool: # coats, extra bread and wagons, bought for this winter
+	var q: Dictionary = r.me.get("kit", {})
+	return not q.is_empty() and r.day >= q.ready and r.day < q.till
+
+static func risk(r: Realm, p: Dictionary) -> float: # the share of the men who fall sick or die in a day outside
+	if not cold(r, p.p) or roof(r, p): return 0.0
+	var k := clime(r, p.p)
+	var x: float = S("weekly")[k] / 7.0
+	if p.get("cold", 0) <= S("grace"): return 0.0 # the first two weeks of cold only slow
+	if r.kind[r.cell(p.p)] == 3: x *= S("hills")
+	if p.kind == "me":
+		if Ration.light(r) == 0: x *= S("hungry")
+		if kit(r): x *= S("kit")
+		if Ration.linked(r): x *= S("wagons")
+		if not r.campaigning(p.o): x *= S("peace")
+	else:
+		if p.get("fed", 1.0) < 0.9: x *= S("hungry")
+		if not r.campaigning(p.o): x *= S("peace")
+	return x
+
+static func daily(r: Realm) -> void: # once a day, for him and for every army
+	for p in [r.me] + r.parties:
+		if not p.kind in ["me", "army"] or p.get("gone", false): continue
+		if not cold(r, p.p):
+			if p.has("cold"): p.erase("cold")
+			if p.has("quarters") and p.kind != "me": p.erase("quarters")
+			continue
+		if not roof(r, p): p.cold = p.get("cold", 0) + 1
+		var x := risk(r, p)
+		if x <= 0.0: continue
+		var n := 0
+		var per := {}
+		for u in p.units:
+			var k := mini(int(u.men * x + randf()), int(u.men) - 1)
+			if k <= 0: continue
+			u.men -= k
+			n += k
+			per[u.n] = k
+		if n == 0: continue
+		if p.kind != "me": continue
+		var m: Dictionary = r.me
+		m.frost = m.get("frost", 0) + n
+		m.frost_week = m.get("frost_week", 0) + n
+		# most are sick, not dead: they come back in spring if there is a town or a hospital to take them
+		var i := r.nearest_town(m.p, func(q): return not r.foe_me(r.towns[q].o))
+		if i >= 0 and r.town_pos(i).distance_to(m.p) < S("ward_km"):
+			if not m.has("ward"): m.ward = []
+			for nm in per: # each regiment gets its own men back
+				var sick := int(per[nm] * S("sick") + randf())
+				if sick <= 0: continue
+				var old: Array = m.ward.filter(func(q): return q.get("sick", false) and q.n == nm)
+				if old.size() > 0: old[0].men += sick
+				else: m.ward.append({"d": spring(r) + randf_range(0.0, 20.0), "i": i, "n": nm, "men": sick, "sick": true})
+	var me: Dictionary = r.me
+	if me.has("winter_to") and not me.has("quarters"):
+		if r.town_pos(me.winter_to).distance_to(me.p) < 9.0 and me.path.is_empty(): quarter(r, me.winter_to)
+		elif me.path.is_empty(): me.erase("winter_to") # he went elsewhere
+	if me.has("quarters"): quartered(r)
+	if int(r.day) % 7 == 0 and me.get("frost_week", 0) > 0:
+		Adc.says(r, "cold", "Sir, %d men did not get up this week. %s" % [me.frost_week, "The surgeons say most will live, if we get them under a roof." if clime(r, me.p) < 2 else "This cold kills. We must find a roof or leave this country."], me.frost_week > r.men(me.units) * 0.01)
+		me.frost_week = 0
+
+static func spring(r: Realm) -> float: # the day the sick come back: the middle of March
+	var d := r.day
+	for i in 200:
+		var t := r.date(d)
+		if int(t.month) == 3 and int(t.day) >= 15 or int(t.month) in [4, 5, 6, 7, 8, 9, 10]: return d
+		d += 1.0
+	return d
+
+# ---------- winter quarters ----------
+
+static func can_quarter(r: Realm, i: int) -> String: # why not, or ""
+	var m: Dictionary = r.me
+	if i < 0 or r.foe_me(r.towns[i].o): return "Only in a friendly town"
+	if r.towns[i].siege > 0.5: return "The town is besieged"
+	if r.is_village(i) and r.men(m.units) > S("village"): return "A village has no room for so many"
+	if not (month(r) in [11, 12, 1, 2] or month(r) == 10 and int(r.date().day) >= 15): return "Quarters are taken from the middle of October"
+	return ""
+
+static func choices(r: Realm) -> Array: # two or three towns his aide would choose: near, friendly, large, away from the enemy
+	var m: Dictionary = r.me
+	var l := []
+	for i in r.towns.size():
+		if r.is_village(i) or r.foe_me(r.towns[i].o) or r.towns[i].siege > 0.5: continue
+		var d: float = r.town_pos(i).distance_to(m.p)
+		if d > S("seek_km") or r.isle[i] != r.isle[r.nearest_town(m.p)]: continue
+		var foe := 999.0
+		for p in r.parties: if p.kind == "army" and r.foe_me(p.o): foe = minf(foe, p.p.distance_to(r.town_pos(i)))
+		var s: float = d - 14.0 * float(r.map.towns[i].w) - 40.0 * r.towns[i].get("rich", 0.5) + (120.0 if foe < 90.0 else 0.0)
+		l.append([s, i, d, foe])
+	l.sort_custom(func(a, b): return a[0] < b[0])
+	return l.slice(0, 3)
+
+static func quarter(r: Realm, i: int) -> String:
+	var why := can_quarter(r, i)
+	if why != "": return why
+	var m: Dictionary = r.me
+	if r.town_pos(i).distance_to(m.p) > 9.0:
+		m.winter_to = i
+		r.order(Vector2.ZERO, i)
+		return "You march to %s to take up winter quarters." % r.map.towns[i].n
+	m.quarters = {"i": i, "since": r.day}
+	m.path = PackedVector2Array()
+	m.erase("winter_to")
+	Staff.off(r, "winter")
+	r.say("The army goes into winter quarters in and around %s. The regiments are spread over the town and its villages." % r.map.towns[i].n, true)
+	return "Winter quarters in %s." % r.map.towns[i].n
+
+static func leave(r: Realm, why := "") -> void:
+	var m: Dictionary = r.me
+	if not m.has("quarters"): return
+	var days: float = r.day - m.quarters.since
+	m.erase("quarters")
+	r.say(why if why != "" else "The regiments gather and the army leaves its winter quarters after %d days." % int(days), true)
+
+static func quartered(r: Realm) -> void: # a day in quarters
+	var m: Dictionary = r.me
+	var q: Dictionary = m.quarters
+	if m.path.size() > 0 or r.town_pos(q.i).distance_to(m.p) > 12.0:
+		leave(r)
+		return
+	if r.foe_me(r.towns[q.i].o):
+		leave(r, "The town is no longer ours. The army leaves its quarters.")
+		return
+	# a bold enemy who finds a scattered army
+	for p in r.parties:
+		if p.kind != "army" or not r.foe_me(p.o) or p.p.distance_to(m.p) > S("surprise_km"): continue
+		var warned: bool = r.me.get("camps", []).size() > 0 or Staff.level(r, "scout") > S("warned")
+		for u in m.units:
+			var k := int(u.men * (S("away_warned") if warned else S("away")))
+			u.men -= k
+			u.lag = int(u.get("lag", 0)) + k
+		m.weary = maxf(m.get("weary", 0.0), 0.15 if warned else 0.45)
+		leave(r, "%s is upon your quarters! %s" % [p.n, "Your outposts gave the alarm in time: most regiments stand to arms." if warned else "The regiments are scattered over the villages: a third of the men are not with the colours yet."])
+		return
+	m.weary = 0.0
+	for w in m.get("ward", []): w.d -= S("heal") # the wounded mend faster under a roof
+	for u in m.units:
+		if r.level(u) < 1: r.gain(u, S("drill")) # recruits are drilled
+	if month(r) >= 3 and month(r) <= 10 and not cold(r, m.p) and not m.get("told_spring", false):
+		m.told_spring = true
+		Adc.says(r, "spring", "Sir, the roads are drying. The army is rested and the sick are coming back. We can take the field when you wish.", true)
+	elif month(r) in [11, 12]: m.told_spring = false
+
+static func prepare_cost(r: Realm) -> int: return int(r.men(r.me.units) * S("kit_cost"))
+
+static func prepare(r: Realm) -> String:
+	var m: Dictionary = r.me
+	var c := prepare_cost(r)
+	if m.gold < c: return "You cannot afford it: %d francs." % c
+	if not Ration.linked(r): return "Nothing reaches us: the road home is cut."
+	m.gold -= c
+	m.kit = {"ready": r.day + S("kit_days"), "till": spring(r) + 30.0}
+	Staff.off(r, "winter")
+	r.say("Greatcoats, shoes, extra bread and wagons are ordered for %d francs. They reach the army in %d days." % [c, int(S("kit_days"))], true)
+	return "Ordered. It reaches us in %d days." % int(S("kit_days"))
+
+# ---------- the computer ----------
+
+static func bold(r: Realm, p: Dictionary) -> bool:
+	if p.n in ["The Grande Armée", "Grande Armée"] or "Napoleon" in p.n: return true
+	var g: Dictionary = People.general(r, p)
+	return "bold" in g.get("life", {}).get("temper", [])
+
+static func sleeps(r: Realm, p: Dictionary) -> bool: # this army spends the winter in quarters: it defends itself but begins nothing
+	if not cold(r, p.p) and not p.has("quarters"): return false
+	if clime(r, p.p) == 0 or bold(r, p): return false
+	var plan: Dictionary = r.plans.get(r.bloc(p.o), {})
+	if plan.get("stage", "") == "guard" and p.id in plan.get("who", []): return false # a capital in danger wakes everybody
+	return true
+
+static func bed(r: Realm, p: Dictionary) -> void: # it goes to the nearest town of its own and stays
+	if p.has("quarters"):
+		if p.path.is_empty() and r.town_pos(p.quarters).distance_to(p.p) > 9.0: r.send(p, r.town_pos(p.quarters))
+		return
+	var i := r.nearest_town(p.p, func(q): return r.small[q] != 1 and not r.hostile(r.towns[q].o, p.o))
+	if i < 0: return
+	p.quarters = i
+	p.goal = -1
+	if r.town_pos(i).distance_to(p.p) > 9.0: r.send(p, r.town_pos(i))
+
+static func words(r: Realm) -> String: # for the pointer on the weather in the top bar
+	var m: Dictionary = r.me
+	var k := clime(r, m.p)
+	if m.has("quarters"): return "In winter quarters at %s since %s. The men rest under a roof, the wounded mend, recruits are drilled. A bold enemy may surprise a scattered army: outposts and scouts give warning." % [r.map.towns[m.quarters.i].n, r.date_text(m.quarters.since)]
+	if not cold(r, m.p): return ""
+	var t := "Winter here is %s: the march is %d%% slower." % [name_of(k), int(100 - 100 * S("pace")[k])]
+	if k == 0: return t + " No men are lost to the cold."
+	if roof(r, m): return t + " Under a roof nobody is lost to the cold."
+	if m.get("cold", 0) <= S("grace"): return t + " The cold only slows for the first two weeks in the open (%d so far)." % m.get("cold", 0)
+	return t + " About %d men a week fall sick in the open%s. Most come back in spring if a friendly town is near." % [int(r.men(m.units) * risk(r, m) * 7.0), ", fewer with the coats you bought" if kit(r) else ""]

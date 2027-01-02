@@ -1,0 +1,274 @@
+class_name Siege
+extends RefCounted
+# Towns under siege. Most open their gates; places with walls hold out as long as they have bread, walls and hope.
+# State in Realm.towns[i].sg: by (party id, 0 the player), since, bread (days), breach (0 to 1), asked (day of the last demand), terms.
+
+static func walls(r: Realm, i: int) -> int:
+	if r.towns[i].get("razed", false): return 0 if r.small[i] == 1 else maxi(City.lv(r, i, "walls"), 0) # v0.090: razed by a treaty; only what has been built since
+	return 0 if r.small[i] == 1 else maxi(City.lv(r, i, "walls"), 0 if not r.has(i, "f") else 4 if r.map.towns[i].n in GREAT else 2 if r.map.towns[i].n in OLD else 1 if r.map.towns[i].n in EARTH else 3)
+
+# 1 a palisade, 2 an old town wall, 3 bastions, 4 a great fortress. Which place is which is general knowledge, not checked one by one
+const GREAT := ["Mantua", "Luxembourg", "Gibraltar", "Strasbourg", "Lille", "Metz", "Mainz", "Magdeburg", "Danzig", "Antwerp", "Alessandria", "Komorn", "Olmütz", "Peterwardein", "Valletta", "Brest", "Toulon", "Elvas", "Corfu", "Besançon"]
+const OLD := ["Smolensk", "Narva", "Londonderry", "Enniskillen", "Athlone", "Carlisle", "Akkerman", "Khotin", "Semendria", "Berat", "Corinth", "Sinope", "Kars", "Erzurum", "Akhaltsikhe", "Ragusa", "Gerona", "Tarragona", "Tavastehus", "Taranto", "Anapa", "Scutari"]
+const EARTH := ["Mozdok", "Vladikavkaz", "Georgievsk", "Stavropol", "Tiraspol"]
+const WORTH := [0.0, 0.7, 1.4, 2.0, 2.7] # what each is worth in a siege
+
+static func worth(r: Realm, i: int) -> float: return WORTH[mini(4, walls(r, i))]
+
+static func port_open(r: Realm, i: int, foe: String) -> bool: # bread, powder and men come by ship, unless warships lie before the harbour
+	return r.harbour.has(i) and not Navy.closed(r, i)
+
+static func store(r: Realm, i: int) -> float: # days of bread for garrison and people
+	return clampf(Trade.bread_days(r, i), 3.0, 35.0) + 18.0 * City.lv(r, i, "granary") + 12.0 * worth(r, i)
+
+static func guns(units: Array) -> float: # batteries fit to batter a wall
+	var n := 0.0
+	for u in units: if Data.T[u.k].k == "art": n += float(u.men) / Data.T[u.k].men * Data.T[u.k].guns / 5.0 * (0.5 if Data.T[u.k].has("lob") else 1.3 if Data.T[u.k].bite > 13.0 else 1.0)
+	return n
+
+static func relief(r: Realm, i: int, far := 130.0) -> Dictionary: # a friendly army that could come
+	var best := {}
+	var bd := far
+	for p in r.parties + [r.me]:
+		if not p.kind in ["army", "me"] or not r.allied(p.o, r.towns[i].o) or p.kind == "me" and r.men(p.units) < 500: continue
+		var d: float = p.p.distance_to(r.pos[i])
+		if d < bd:
+			bd = d
+			best = p
+	return best
+
+static func strength(r: Realm, i: int) -> float: # what the garrison is worth behind its walls
+	var hole: float = r.towns[i].get("sg", {}).get("breach", r.towns[i].get("hole", 0.0))
+	return r.power(r.garrison(i)) * (1.0 + 1.6 * worth(r, i) * (1.0 - 0.8 * hole))
+
+static func hope(r: Realm, i: int, units: Array) -> float: # 0: they would give up at once. 1: never
+	var t: Dictionary = r.towns[i]
+	var s: Dictionary = t.get("sg", {})
+	var x := 0.30 + 0.14 * worth(r, i)
+	x -= 0.45 * s.get("breach", 0.0)
+	var b: float = s.get("bread", store(r, i))
+	if b < 25.0: x -= 0.35 * (1.0 - maxf(0.0, b) / 25.0)
+	if s.has("o") and port_open(r, i, s.o): x += 0.25
+	if not relief(r, i).is_empty(): x += 0.20
+	x -= clampf(0.10 * log(maxf(1.0, r.power(units)) / maxf(1.0, strength(r, i))), -0.15, 0.3)
+	x += 0.10 if t.o == r.born[i] else -0.10
+	if not r.forts.is_empty() and not Forts.near(r, r.pos[i], Forts.F("land"), func(f): return r.hostile(f.o, t.o)).is_empty(): x -= 0.06 # an enemy fort holds the country around
+	return clampf(x, 0.0, 1.0)
+
+static func word(x: float) -> String:
+	return "They are close to giving up" if x < 0.18 else "They waver" if x < 0.34 else "They mean to hold" if x < 0.55 else "They will not hear of surrender"
+
+static func opens(r: Realm, i: int, units: Array) -> bool: # no walls worth the name, or a great city that nobody comes to save
+	if walls(r, i) == 0: return r.power(units) > r.power(r.garrison(i)) * 1.2
+	return int(r.map.towns[i].w) >= 6 and relief(r, i).is_empty() and r.power(units) > r.power(r.garrison(i)) * 1.6
+
+static func lay(r: Realm, i: int, by: int, o: String) -> void:
+	r.towns[i].sg = {"by": by, "o": o, "since": r.day, "bread": store(r, i), "breach": float(r.towns[i].get("hole", 0.0)), "asked": -99.0}
+	if r.towns[i].get("gov", "") == "me": Staff.file(r, "siege%d" % i, "%s is under siege" % r.map.towns[i].n, "Bread for %d days, and walls that %s." % [store(r, i), "will hold for a while" if walls(r, i) > 1 else "will not hold for long"], ["town:%d" % i], true)
+
+static func lift(r: Realm, i: int) -> void:
+	var t: Dictionary = r.towns[i]
+	if t.has("sg"): t.hole = t.sg.breach
+	t.erase("sg")
+	t.siege = 0.0
+	if r.me.get("siege", -1) == i: r.me.siege = -1
+
+static func daily(r: Realm) -> void:
+	var here: int = r.me.get("siege", -1)
+	if here >= 0 and (r.me.p.distance_to(r.pos[here]) > 9.0 or not r.foe_me(r.towns[here].o)): lift(r, here)
+	var hosts := r.parties.filter(func(p): return p.kind == "army")
+	for i in r.towns.size():
+		var t: Dictionary = r.towns[i]
+		if r.small[i] == 1: continue
+		if t.has("hole") and not t.has("sg"):
+			t.hole -= 0.01
+			if t.hole <= 0.0: t.erase("hole")
+		var by := {}
+		var help := false
+		if t.has("sg") and Talks.still(r, t.sg.o, t.o): continue # v0.087: an armistice: the trenches are quiet
+		if here == i: by = r.me
+		for p in hosts:
+			if p.p.distance_to(r.pos[i]) > 9.0: continue
+			if r.hostile(p.o, t.o) and not Talks.still(r, p.o, t.o):
+				if by.is_empty() or by.kind != "me" and p.units.size() > by.units.size(): by = p
+			elif r.allied(p.o, t.o): help = true
+		if r.me.p.distance_to(r.pos[i]) < 9.0 and r.friend_me(t.o) and r.men(r.me.units) > 500: help = true
+		if by.is_empty() or help:
+			if t.has("sg") or t.siege > 0.0: lift(r, i)
+			continue
+		if not t.has("sg") or t.sg.by != by.id and t.sg.o != by.o: lay(r, i, by.id, by.o)
+		t.sg.by = by.id
+		t.siege += 1.0
+		press(r, i, by)
+
+static func press(r: Realm, i: int, by: Dictionary) -> void: # one day of a siege
+	var t: Dictionary = r.towns[i]
+	var s: Dictionary = t.sg
+	var mine: bool = by.kind == "me"
+	var w := worth(r, i)
+	if not mine and t.siege >= 1.0 + float(r.map.towns[i].w) * 0.3 and opens(r, i, by.units): return fall(r, i, by, "opens its gates to")
+	if port_open(r, i, by.o):
+		s.bread = minf(store(r, i), s.bread + 1.0)
+		t.guard = minf(1.0, t.guard + 0.004)
+	else: s.bread -= 1.0
+	if t.siege > 7.0 and w > 0: # the trenches take a week, then the guns speak
+		var g := guns(by.units)
+		var k := (0.004 + 0.011 * g) / w
+		if mine: k *= 1.0 + 0.06 * Staff.level(r, "tact") + (0.25 if r.fit_to_lead(r.me.posts.get("guns", {})) else 0.0)
+		s.breach = minf(1.0, s.breach + k)
+	if w > 0 and Navy.besieger(r, i, by.o): s.breach = minf(1.0, s.breach + 0.00012 * Navy.fleet(r, r.shut[i]).ships.size() * 40.0 / w) # the fleet joins in
+	if t.siege > 20.0: # fever in the camp
+		for u in by.units: u.men = maxi(1, int(u.men) - int(randf() < u.men * 0.0011))
+	if s.bread < 0.0:
+		t.guard = maxf(0.1, t.guard - 0.02)
+		t.calm = maxf(0.0, t.calm - 0.02)
+		t.pop = maxf(100.0, t.pop * 0.999)
+	var x := hope(r, i, by.units)
+	if mine: return watch(r, i, x)
+	if randf() < 0.035 * t.guard and t.siege > 5.0: # v0.080: the garrison comes out at night against their trenches too, as it does against his
+		for u in by.units: if Data.T[u.k].k != "cav": u.men = maxi(1, int(u.men * (1.0 - randf_range(0.0, 0.03))))
+		s.breach = maxf(0.0, s.breach - 0.06)
+		t.guard = maxf(0.1, t.guard - 0.03)
+	if x < 0.30 and randf() < (0.30 - x) * 0.45: return fall(r, i, by, "surrenders to")
+	if s.breach > 0.45 and r.power(by.units) > strength(r, i) * 1.35 and randf() < 0.12:
+		var got := r.power(by.units) * randf_range(0.75, 1.2) > strength(r, i)
+		r.cut(by, randf_range(0.08, 0.16) if got else randf_range(0.10, 0.2))
+		t.guard = maxf(0.1, t.guard * (0.2 if got else 0.7))
+		if got:
+			t.calm = 0.15
+			t.rich *= 0.7
+			fall(r, i, by, "is stormed by")
+		else: r.say("%s throws back an assault by %s." % [r.map.towns[i].n, by.n], int(r.map.towns[i].w) >= 3)
+	elif t.siege > 80.0 and s.breach < 0.3 and s.bread > 20.0: # it leads nowhere
+		by.skip = by.get("skip", []) + [i]
+		by.goal = -1
+		by.rest = r.day + 1.0
+
+static func fall(r: Realm, i: int, by: Dictionary, how: String) -> void:
+	var calm: float = r.towns[i].calm
+	if how == "opens its gates to": r.cut(by, 0.005)
+	var hole: float = r.towns[i].get("sg", {}).get("breach", 0.0)
+	r.take(i, by.o, by.n, how)
+	r.towns[i].erase("sg")
+	r.towns[i].hole = hole
+	if how == "is stormed by": r.towns[i].calm = minf(calm, 0.15)
+	by.goal = -1
+
+# ---------- his own sieges ----------
+
+static func watch(r: Realm, i: int, x: float) -> void: # what his people tell him from the trenches
+	var s: Dictionary = r.towns[i].sg
+	var n: String = r.map.towns[i].n
+	Staff.learn(r, "supply", 0.06)
+	Staff.learn(r, "tact", 0.05)
+	if randf() < 0.035 * r.towns[i].guard and r.towns[i].siege > 5.0: # a sortie at night
+		var lost := 0
+		for u in r.me.units:
+			if Data.T[u.k].k == "cav": continue
+			var k := int(u.men * randf_range(0.0, 0.03))
+			u.men -= k
+			lost += k
+		s.breach = maxf(0.0, s.breach - 0.06)
+		r.towns[i].guard = maxf(0.1, r.towns[i].guard - 0.03)
+		Staff.file(r, "sortie", "They came out at night", "The garrison of %s attacked the trenches. We lost %d men and some of our work." % [n, lost], [], true)
+	if s.breach >= 0.5 and not s.get("told", false):
+		s.told = true
+		Staff.file(r, "breach", "There is a breach", "The guns have opened the wall of %s. The men could go in now. Every day of fire makes it wider." % n, ["town:%d" % i], true)
+	if s.bread < 6.0 and not s.get("thin", false):
+		s.thin = true
+		Staff.file(r, "thin", "They are eating horses", "Deserters say that %s has bread for a few days only." % n, ["town:%d" % i], true)
+	var p := relief(r, i, 60.0)
+	if not p.is_empty() and p.kind == "army" and r.day > s.get("warn", 0.0):
+		s.warn = r.day + 12.0
+		Staff.file(r, "relief", "%s is coming" % p.n, "They are %d km away and want to save %s." % [p.p.distance_to(r.pos[i]), n], [], true)
+	if x < 0.10 and randf() < 0.3:
+		s.offer = true
+		Staff.file(r, "white", "A white flag over %s" % n, "Their commander asks for terms.", ["town:%d" % i], true)
+
+static func begin(r: Realm, i: int) -> void:
+	if Talks.still(r, r.towns[i].o, r.me.o):
+		r.say("There is an armistice: no siege is begun while the envoys talk.", true)
+		return
+	r.me.siege = i
+	r.me.path = PackedVector2Array()
+	if not r.towns[i].has("sg"): lay(r, i, 0, r.me.o)
+	r.towns[i].sg.by = 0
+	r.say("You lay siege to %s." % r.map.towns[i].n, true)
+
+static func demand(r: Realm, i: int, free: bool) -> Array: # free: they may march home with drums beating. Returns [yes, words]
+	var s: Dictionary = r.towns[i].get("sg", {})
+	if not s.is_empty(): s.asked = r.day
+	var x := hope(r, i, r.me.units) - (0.12 if free else 0.0) - 0.008 * Staff.level(r, "polit") - (0.04 if Staff.has(r, "tongue") else 0.0)
+	if opens(r, i, r.me.units): x -= 0.25
+	if x > 0.24: return [false, ["\"I have walls, powder and my orders.\"", "\"Come and get it.\"", "\"Ask me again when I am hungry.\""][randi() % 3]]
+	var g := r.garrison(i)
+	var n := r.men(g)
+	var o: String = r.towns[i].o
+	r.me.renown += (1.0 + 1.5 * worth(r, i)) * (0.7 if free else 1.0)
+	Crown.cheer(r.me, 0.05)
+	if free: People.act(r, "kind", 1.0)
+	else: Crown.catch_(r, o, n)
+	mine_now(r, i)
+	return [true, "The keys lie on a cushion. %d men %s" % [n, "march out with drums beating, and go home." if free else "lay down their arms."]]
+
+static func mine_now(r: Realm, i: int) -> void:
+	var hole: float = r.towns[i].get("sg", {}).get("breach", 0.0)
+	r.take(i, r.me.o, r.me.n)
+	lift(r, i)
+	r.towns[i].hole = hole
+	r.towns[i].won = true # who took it may ask for it
+
+static func odds(r: Realm, i: int) -> float:
+	return r.power(r.me.units) / maxf(1.0, strength(r, i))
+
+static func defenders(r: Realm, i: int) -> Dictionary:
+	return {"units": r.garrison(i), "o": r.towns[i].o, "n": "The garrison of " + r.map.towns[i].n, "kind": "garrison", "gold": 150.0 * float(r.map.towns[i].w)}
+
+static func storm(r: Realm, i: int) -> Dictionary: # his officers lead the men in. The same report as after a battle
+	var g := r.garrison(i)
+	var foe := {"units": g, "o": r.towns[i].o, "n": "The garrison of " + r.map.towns[i].n, "kind": "garrison", "gold": 150.0 * float(r.map.towns[i].w)}
+	var a := r.power(r.me.units) * randf_range(0.8, 1.2)
+	var b := strength(r, i) * randf_range(0.85, 1.15)
+	var won := a >= b
+	var hard := clampf(b / maxf(1.0, a), 0.1, 1.6)
+	var out := []
+	for u in r.me.units:
+		var foot: bool = Data.T[u.k].k == "inf"
+		var lost := int(u.men * clampf((0.05 + 0.26 * hard) * randf_range(0.5, 1.5) * (1.0 if foot else 0.1), 0.0, 0.8))
+		out.append({"lost": lost, "kills": int(r.men(g) * 0.5 * float(u.men) / maxf(1.0, r.men(r.me.units))) if foot else 0, "out": not foot})
+	return finish(r, i, foe, {"won": won, "mine": out, "theirs": 0.8 if won else 0.25})
+
+static func finish(r: Realm, i: int, foe: Dictionary, rep: Dictionary) -> Dictionary: # after a storm, by his officers or fought by himself
+	var hole: float = r.towns[i].get("sg", {}).get("breach", 0.0)
+	var note := r.after(foe, rep, i)
+	if note.won:
+		note.renown += 2 + 3 * walls(r, i)
+		r.me.renown += 2 + 3 * walls(r, i)
+		lift(r, i)
+		r.towns[i].hole = hole
+		r.towns[i].won = true
+		note.sack = i
+	elif r.towns[i].has("sg") and r.me.p.distance_to(r.pos[i]) > 9.0: lift(r, i)
+	return note
+
+static func sack(r: Realm, i: int, let: bool) -> String: # the hours after a storm
+	var t: Dictionary = r.towns[i]
+	if let:
+		var n := int(60.0 * pow(t.pop, 0.35) * (0.5 + t.rich))
+		r.me.gold += n
+		t.rich *= 0.55
+		t.calm = 0.05
+		t.grudge = 1.0
+		t.pop *= 0.97
+		Unrest.wrong(r, i, 1.5, r.me.o, true)
+		Crown.cheer(r.me, 0.08)
+		People.act(r, "hard", 3.0)
+		return "For two days nobody can stop them. %d francs find their way to you. The town will not forget it." % n
+	if randf() < 0.35 + 0.06 * Staff.level(r, "lead"):
+		t.calm = 0.4
+		People.act(r, "kind", 2.0)
+		return "You ride through the streets with drawn sword. By evening it is quiet."
+	t.calm = 0.18
+	t.rich *= 0.8
+	Crown.cheer(r.me, -0.05)
+	return "You try. In the back streets it goes on till morning."

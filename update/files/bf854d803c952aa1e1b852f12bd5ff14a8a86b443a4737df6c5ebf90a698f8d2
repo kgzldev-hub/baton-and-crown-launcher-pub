@@ -1,0 +1,407 @@
+class_name Conf
+# v0.090: the peace conference. After the armistice the victors sit down with a score each, earned in the war
+# (battles won, towns taken, men lost, the enemy's capital held), and spend it in turns on demands: a region for
+# themselves or for an ally, fortresses razed, money, a limit on the loser's army. A loser who is not broken makes everything dearer.
+# A general who fought brings his own share of his country's score and spends it after his ruler.
+# The same score, prices and turns for every state; numbers in Data.CONF, all ours.
+# State: r.pact.deeds = {o: {won, towns, lost}}, r.pact.mine = the same for the player himself,
+# r.pact.talks.conf = {best, losers, seats: [{o, score, left, me, gen, out}], turn, list: [demands], taken: {region: state},
+# razed: {region: true}, months, cap: {state: true}, dear (what prices are multiplied by), give (worth of all the losers' land), used (worth taken), aims: {state: [regions]}, wait, watch, terms}
+
+static func C(k: String): return Data.CONF[k]
+
+# ---------- what is done in a war ----------
+
+static func deeds(r: Realm, o: String) -> Dictionary:
+	if not r.pact.has("deeds"): r.pact.deeds = {}
+	if not r.pact.deeds.has(o): r.pact.deeds[o] = {"won": 0.0, "towns": 0.0, "lost": 0.0}
+	return r.pact.deeds[o]
+
+static func his(r: Realm) -> Dictionary:
+	if not r.pact.has("mine"): r.pact.mine = {"won": 0.0, "towns": 0.0, "lost": 0.0}
+	return r.pact.mine
+
+static func deed(r: Realm, o: String, k: String, n: float, mine := false) -> void: # written down while the war lasts
+	if not r.war or n <= 0.0 or not r.bloc(o) in ["fr", "at"] or o == "GB" or o == "ES": return
+	deeds(r, o)[k] += n
+	if mine: his(r)[k] += n
+
+static func fought(r: Realm, win: Dictionary, lose: Dictionary, lost_w: float, lost_l: float) -> void: # two armies, neither of them his
+	if not r.war or win.get("kind", "") != "army" or lose.get("kind", "") != "army" or not r.hostile(win.o, lose.o): return
+	deed(r, win.o, "won", 1.0)
+	deed(r, win.o, "lost", lost_w)
+	deed(r, lose.o, "lost", lost_l)
+
+static func points(d: Dictionary) -> float:
+	return roundf(d.get("won", 0.0) * C("won") + d.get("towns", 0.0) * C("took") + d.get("lost", 0.0) / C("per_lost"))
+
+static func forget(r: Realm) -> void: # the war is over
+	r.pact.erase("deeds")
+	r.pact.erase("mine")
+
+# ---------- the map of the conference ----------
+
+static var lands_of := {} # region -> its towns, without villages
+static var lands_for := -1
+
+static func regions(r: Realm) -> Dictionary:
+	if lands_for != r.towns.size():
+		lands_of = {}
+		lands_for = r.towns.size()
+		for i in r.towns.size():
+			if r.small[i] == 1: continue
+			var g := int(r.map.towns[i].get("r", -1))
+			if g < 0: continue
+			if not lands_of.has(g): lands_of[g] = []
+			lands_of[g].append(i)
+	return lands_of
+
+static func region_of(r: Realm, i: int) -> int:
+	if r.small[i] == 1 and r.boss[i] >= 0: i = r.boss[i]
+	return int(r.map.towns[i].get("r", -1))
+
+static func owner(r: Realm, cf: Dictionary, g: int) -> String: # whose it is by right, or whose this conference has made it
+	if cf.taken.has(g): return cf.taken[g]
+	var l: Array = regions(r).get(g, [])
+	return r.map.towns[l[0]].o if not l.is_empty() else ""
+
+static func heart(r: Realm, g: int) -> bool: # the region of a capital is never given away: a beaten empire stays an empire
+	for i in regions(r).get(g, []): if r.map.towns[i].n == War.CAPITAL.get(r.map.towns[i].o, ""): return true
+	return false
+
+static func open_to(r: Realm, cf: Dictionary, g: int) -> bool: # can anything be demanded of this region
+	var l: Array = regions(r).get(g, [])
+	return not l.is_empty() and r.map.towns[l[0]].o in cf.losers
+
+static func held(r: Realm, cf: Dictionary, g: int, o := "") -> bool: # do the victors (or this one) stand in it
+	for i in regions(r).get(g, []):
+		var h: String = r.towns[i].o
+		if (h == o if o != "" else r.bloc(h) == cf.best) and h != r.map.towns[i].o: return true
+	return false
+
+static func beside(r: Realm, cf: Dictionary, g: int, o: String) -> bool: # does it touch what this state owns, or has just been given
+	var mine := []
+	for k in regions(r):
+		if k != g and owner(r, cf, k) == o: mine.append_array(regions(r)[k])
+	for i in regions(r)[g]:
+		for q in mine: if r.town_pos(q).distance_to(r.town_pos(i)) < C("near"): return true
+	return false
+
+static func worth(r: Realm, g: int) -> float:
+	var x := 0.0
+	for i in regions(r).get(g, []): x += float(r.map.towns[i].w) * C("town")
+	for i in r.towns.size(): if r.small[i] == 1 and r.boss[i] >= 0 and int(r.map.towns[r.boss[i]].get("r", -1)) == g: x += C("village")
+	return x
+
+static func forts(r: Realm, g: int) -> int:
+	var x := 0
+	for i in regions(r).get(g, []): if not r.towns[i].get("razed", false): x += Siege.walls(r, i)
+	return x
+
+static func people(r: Realm, g: int) -> int:
+	var x := 0
+	for i in r.towns.size(): if region_of(r, i) == g: x += int(r.towns[i].get("pop", 0))
+	return x
+
+# ---------- the table ----------
+
+static func of(r: Realm) -> Dictionary: return Talks.now(r).get("conf", {})
+
+static func begin(r: Realm) -> Dictionary:
+	var t := Talks.now(r)
+	if t.is_empty(): return {}
+	if t.has("conf"): return t.conf
+	var best: String = t.best
+	var loser := "at" if best == "fr" else "fr"
+	var s := Talks.sides(r)
+	var cf := {"best": best, "losers": Talks.payers(r, loser), "seats": [], "turn": 0, "list": [], "taken": {}, "razed": {}, "months": 0, "cap": {}, "give": 0.0, "used": 0.0, "aims": {}, "day": r.day, "at": t.at}
+	cf.dear = snappedf(clampf(C("ease") / maxf(0.1, Talks.bears(r, best)), C("dear")[0], C("dear")[1]), 0.05) # a loser who is not broken yields little: everything costs more
+	var all_ := 0.0
+	for g in regions(r): if r.map.towns[regions(r)[g][0]].o in cf.losers: all_ += worth(r, g)
+	cf.give = all_
+	for o in s[best]:
+		var x := points(deeds(r, o))
+		for l in cf.losers:
+			var cap := r.town_id(War.CAPITAL.get(l, ""))
+			if cap >= 0 and r.towns[cap].o == o: x += C("capital")
+		if o in Talks.payers(r, best): x = maxf(x, C("least"))
+		if x >= C("seat_state"): cf.seats.append({"o": o, "score": x, "left": x})
+	cf.seats.sort_custom(func(a, b): return a.score > b.score)
+	for q in cf.seats: cf.aims[q.o] = wishes(r, cf, q.o)
+	var m: Dictionary = r.me
+	if not m.is_empty() and m.has("court") and Talks.side_of(r) == best and not Talks.rebel(r):
+		var k := -1
+		for i in cf.seats.size(): if cf.seats[i].o == m.o: k = i
+		if k >= 0 and m.court.get("ruler", false): cf.seats[k].me = true
+		elif k >= 0:
+			var share: float = minf(points(his(r)), roundf(cf.seats[k].score * C("share_most")))
+			if share >= C("seat"):
+				cf.seats[k].left -= share
+				cf.seats.insert(k + 1, {"o": m.o, "score": share, "left": share, "me": true, "gen": true})
+			else: cf.watch = true
+	t.conf = cf
+	r.say("The peace conference opens at %s: %s." % [r.map.towns[t.at].n, ", ".join(cf.seats.filter(func(q): return not q.get("gen", false)).map(func(q): return "%s with %s" % [Realm.LAND[q.o][0], Lore.num(q.score)]))])
+	return cf
+
+static func mine(cf: Dictionary) -> int: # his seat, or -1
+	for i in cf.get("seats", []).size(): if cf.seats[i].get("me", false): return i
+	return -1
+
+static func wishes(r: Realm, cf: Dictionary, o: String) -> Array: # the regions a state is after, the best first
+	var l := []
+	for g in regions(r):
+		if not open_to(r, cf, g) or heart(r, g): continue
+		var v := liking(r, cf, g, o)
+		if v > 0.0: l.append([v, g])
+	l.sort_custom(func(a, b): return a[0] > b[0])
+	return l.slice(0, C("aims")).map(func(q): return q[1])
+
+static func liking(r: Realm, cf: Dictionary, g: int, o: String) -> float: # what a region is worth to a state: nothing, if it neither stands in it nor touches it
+	var here := held(r, cf, g, o)
+	var near := beside(r, cf, g, o)
+	if not here and not near: return 0.0
+	return worth(r, g) * (C("like_held") if here else 1.0) * (C("like_near") if near else 1.0)
+
+# a demand: {k: "take", g, to} a region for a state, {k: "raze", g} its fortresses, {k: "pay"} a month more of the loser's taxes,
+# {k: "cap", o} his army limited for some years
+
+static func cost(r: Realm, cf: Dictionary, by: String, d: Dictionary) -> float:
+	match d.k:
+		"take":
+			var x := worth(r, d.g)
+			if not held(r, cf, d.g): x *= C("far")
+			if not beside(r, cf, d.g, d.to): x *= C("apart")
+			for o in cf.aims: if o != d.to and o != by and d.g in cf.aims[o]: x *= C("rival"); break
+			if d.to != by: x *= C("gift")
+			x *= 1.0 + C("more") * float(cf.taken.values().count(d.to))
+			return maxf(5.0, roundf(x * cf.dear / 5.0) * 5.0)
+		"raze": return roundf(C("raze") * forts(r, d.g) * cf.dear)
+		"pay": return roundf(C("pay") * cf.dear / 5.0) * 5.0
+		"cap": return roundf(C("cap") * cf.dear / 5.0) * 5.0
+	return 0.0
+
+static func why(r: Realm, cf: Dictionary, by: String, d: Dictionary) -> String: # where the price of a region comes from
+	if d.k != "take": return ""
+	var l := ["%d for its towns and villages" % int(worth(r, d.g) * cf.dear)]
+	if not held(r, cf, d.g): l.append("more because no victor's soldier stands in it")
+	if not beside(r, cf, d.g, d.to): l.append("more because it does not touch %s" % Realm.LAND[d.to][0])
+	for o in cf.aims: if o != d.to and o != by and d.g in cf.aims[o]: l.append("more because %s wants it too" % Realm.LAND[o][0]); break
+	if d.to != by: l.append("less as a gift to an ally")
+	if cf.taken.values().count(d.to) > 0: l.append("more because %s already takes %d" % [Realm.LAND[d.to][0], cf.taken.values().count(d.to)])
+	return ", ".join(l) + "."
+
+static func may(r: Realm, cf: Dictionary, k: int, d: Dictionary) -> String: # "" or why not
+	var q: Dictionary = cf.seats[k]
+	match d.k:
+		"take":
+			if not open_to(r, cf, d.g): return "It is not theirs to give."
+			if cf.taken.has(d.g): return "%s has it already." % Realm.LAND[cf.taken[d.g]][0]
+			if heart(r, d.g): return "The region of their capital is not given away."
+			if not cf.seats.any(func(x): return x.o == d.to): return "Only a state at this table can be given land."
+		"raze":
+			if not open_to(r, cf, d.g) or cf.razed.has(d.g): return "Already agreed."
+			if forts(r, d.g) == 0: return "There are no walls to raze."
+		"pay": if cf.months >= C("pay_most"): return "They cannot pay more than that."
+		"cap": if cf.cap.has(d.o) or not d.o in cf.losers: return "Already agreed."
+	var c := cost(r, cf, q.o, d)
+	if c > q.left: return "That costs %s, and %s left." % [Lore.num(c), ("you have %s" if q.get("me", false) else "there is %s") % Lore.num(q.left)]
+	return ""
+
+static func add(r: Realm, cf: Dictionary, k: int, d: Dictionary) -> String: # a demand goes into the treaty
+	var no := may(r, cf, k, d)
+	if no != "": return no
+	var q: Dictionary = cf.seats[k]
+	var c := cost(r, cf, q.o, d)
+	var e: Dictionary = d.duplicate()
+	e.by = q.o
+	e.cost = c
+	if q.get("gen", false): e.gen = true
+	match d.k:
+		"take": cf.taken[d.g] = d.to
+		"raze": cf.razed[d.g] = true
+		"pay": cf.months += 1
+		"cap": cf.cap[d.o] = true
+	q.left -= c
+	if d.k == "take": cf.used += worth(r, d.g)
+	cf.list.append(e)
+	if q.get("gen", false) and not r.me.is_empty() and r.me.has("court"): # his ruler watches what he does with his share
+		var f: float = 0.0
+		if d.k == "take": f = C("fav_aim") if d.to == q.o and d.g in cf.aims.get(q.o, []) else C("fav_gift") if d.to != q.o else C("fav_other")
+		r.me.court.favour = clampf(r.me.court.favour + f, -100.0, 100.0)
+		e.fav = f
+	return ""
+
+static func line(r: Realm, e: Dictionary) -> String: # a demand in words
+	match e.k:
+		"take": return "%s to %s" % [r.map.regions[e.g].n, Realm.LAND[e.to][0]]
+		"raze": return "The fortresses of %s razed" % r.map.regions[e.g].n
+		"pay": return "A month of their taxes more"
+		"cap": return "%s's army limited for %d years" % [Realm.LAND[e.o][0], int(C("cap_years"))]
+	return ""
+
+# ---------- the turns ----------
+
+static func pick(r: Realm, cf: Dictionary, k: int) -> Dictionary: # what a state's envoys ask next, or {} when they are done
+	var q: Dictionary = cf.seats[k]
+	var top := {}
+	var most := 0.0
+	for g in regions(r):
+		if not open_to(r, cf, g) or cf.taken.has(g) or heart(r, g): continue
+		var v := liking(r, cf, g, q.o)
+		if v <= most: continue
+		var d := {"k": "take", "g": g, "to": q.o}
+		if may(r, cf, k, d) == "":
+			most = v
+			top = d
+	if not top.is_empty(): return top
+	if q.o in Talks.payers(r, cf.best) and may(r, cf, k, {"k": "pay"}) == "": return {"k": "pay"}
+	for o in cf.losers: if q.o in Talks.payers(r, cf.best) and may(r, cf, k, {"k": "cap", "o": o}) == "": return {"k": "cap", "o": o}
+	return {}
+
+static func step(r: Realm, cf: Dictionary) -> bool: # the seat whose turn it is asks one thing or is done. false: it is his turn, or nobody has anything left
+	var n: int = cf.seats.size()
+	for tries in n:
+		var k: int = cf.turn % n
+		var q: Dictionary = cf.seats[k]
+		if q.get("out", false):
+			cf.turn += 1
+			continue
+		if q.get("me", false): return false
+		var d := pick(r, cf, k)
+		if d.is_empty(): q.out = true
+		else: add(r, cf, k, d)
+		cf.turn += 1
+		return true
+	return false
+
+static func run(r: Realm, cf: Dictionary) -> void: # everybody up to him; a general's ruler is done before he begins
+	var k := mine(cf)
+	if k >= 0 and cf.seats[k].get("gen", false):
+		var lord := k - 1
+		while not cf.seats[lord].get("out", false):
+			var d := pick(r, cf, lord)
+			if d.is_empty(): cf.seats[lord].out = true
+			else: add(r, cf, lord, d)
+	var guard := 0
+	while step(r, cf) and guard < 400: guard += 1
+
+static func over(cf: Dictionary) -> bool:
+	return cf.seats.all(func(q): return q.get("out", false))
+
+static func his_turn(cf: Dictionary) -> bool:
+	var k := mine(cf)
+	return k >= 0 and not cf.seats[k].get("out", false) and cf.turn % cf.seats.size() == k
+
+static func pass_turn(r: Realm, cf: Dictionary) -> void: # he asks nothing this round
+	cf.turn += 1
+	run(r, cf)
+
+static func done(r: Realm, cf: Dictionary, leave := false) -> void: # he has nothing more to ask. A general may leave what is left to his ruler
+	var k := mine(cf)
+	if k < 0: return
+	var q: Dictionary = cf.seats[k]
+	if q.get("out", false): return
+	q.out = true
+	if q.get("gen", false) and q.left > 0.0 and leave:
+		var lord: Dictionary = cf.seats[k - 1]
+		lord.left += q.left
+		lord.out = false
+		r.me.court.favour = clampf(r.me.court.favour + minf(C("fav_leave_most"), q.left / C("fav_leave")), -100.0, 100.0)
+		q.left = 0.0
+	if his_turn_index(cf) == k: cf.turn += 1
+	run(r, cf)
+
+static func his_turn_index(cf: Dictionary) -> int: return cf.turn % cf.seats.size()
+
+static func all(r: Realm, cf: Dictionary) -> void: # to the end without him
+	var k := mine(cf)
+	if k >= 0:
+		cf.seats[k].out = true
+		if cf.seats[k].get("gen", false):
+			cf.seats[k - 1].left += cf.seats[k].left
+			cf.seats[k - 1].out = false
+			cf.seats[k].left = 0.0
+	var guard := 0
+	while not over(cf) and guard < 400:
+		guard += 1
+		if not step(r, cf): break
+
+static func deal(r: Realm, cf: Dictionary) -> Dictionary: # the treaty as Realm.peace() wants it
+	var loser := "at" if cf.best == "fr" else "fr"
+	var d := {"keep": [], "give": {}, "months": float(cf.months), "raze": [], "cap": cf.cap.keys(), "names": []}
+	for g in cf.taken:
+		for i in regions(r)[g]: d.give[i] = cf.taken[g]
+		d.names.append("%s (%s)" % [r.map.regions[g].n, Realm.LAND[cf.taken[g]][0]])
+	for g in cf.razed: d.raze.append_array(regions(r)[g])
+	var by := {}
+	for g in cf.taken:
+		if not by.has(cf.taken[g]): by[cf.taken[g]] = []
+		by[cf.taken[g]].append(r.map.regions[g].n)
+	d.said = "; ".join(by.keys().map(func(o): return "%s %s to %s" % [Talks.names(by[o]), "goes" if by[o].size() == 1 else "go", Realm.LAND[o][0]]))
+	d.pay = roundf(d.months * Talks.taxes(r, loser) / 100.0) * 100.0
+	var part: float = cf.used / maxf(1.0, cf.give)
+	d.hard = 2 if part > C("hard") or cf.taken.size() >= int(C("hard_lands")) else 0 if cf.taken.is_empty() and cf.months <= int(C("mild_months")) and cf.cap.is_empty() else 1 # no land and little money is generous
+	return d
+
+static func seal(r: Realm) -> void: # the conference is over: the treaty is carried out
+	var t := Talks.now(r)
+	if t.is_empty() or not t.has("conf"): return
+	var cf: Dictionary = t.conf
+	if not over(cf): all(r, cf)
+	var d := deal(r, cf)
+	var best: String = cf.best
+	Staff.off(r, "conf")
+	Staff.off(r, "pterms")
+	Staff.off(r, "table")
+	r.pact.last = {"d": r.day, "list": cf.list.map(func(e): return [line(r, e), e.by, e.cost]), "seats": cf.seats.map(func(q): return [q.o, q.score])}
+	r.pact.erase("talks")
+	r.peace(best, d)
+
+static func carry(r: Realm, d: Dictionary) -> void: # called from Realm.peace(): what only a conference settles
+	for i in d.get("give", {}):
+		var o: String = d.give[i]
+		r.map.towns[int(i)].o = o
+		r.towns[int(i)].o = o
+		r.towns[int(i)].calm = 0.4
+	for i in d.get("raze", []):
+		r.towns[int(i)].razed = true
+		if r.towns[int(i)].has("b"): r.towns[int(i)].b.erase("walls") # what was built there goes too
+	for o in d.get("cap", []): if r.lands.has(o): r.lands[o].cap_till = r.day + C("cap_years") * 365.0
+
+static func capped(r: Realm, o: String) -> float: # what a treaty leaves of a beaten state's army
+	return C("cap_share") if r.lands.has(o) and r.day < r.lands[o].get("cap_till", 0.0) else 1.0
+
+# ---------- when it is held ----------
+
+static func convene(r: Realm) -> void: # the armistice has run its days (called from Talks.daily)
+	var t := Talks.now(r)
+	var cf := begin(r)
+	if cf.is_empty(): return
+	if cf.has("wait"):
+		if r.day >= cf.wait: seal(r)
+		return
+	var m: Dictionary = r.me
+	var where: String = r.map.towns[t.at].n
+	if mine(cf) >= 0: # he has a seat
+		cf.wait = r.day + C("wait")
+		var q: Dictionary = cf.seats[mine(cf)]
+		if q.get("gen", false): Staff.file(r, "conf", "You are called to the peace conference", "The conference opens at %s, and you fought this war: of %s's score of %s, %s is yours by your own battles, towns and losses.\n\n%s chooses first, and you will see what he is after. Then you spend your share on the same map. What you demand goes to %s, not to you. Going with his wishes is remembered kindly, going against them is not, and what you leave to him he will use.\n\nThe envoys wait %d days for you." % [where, Realm.LAND[m.o][0], Lore.num(cf.seats[mine(cf) - 1].score), Lore.num(q.score), Talks.lord(r), Realm.LAND[m.o][0], int(C("wait"))], ["pconf"], true)
+		else: Staff.file(r, "conf", "The peace conference opens", "The envoys are at %s. You have %s to spend on demands, in turns with your allies. They wait %d days for you." % [where, Lore.num(q.score), int(C("wait"))], ["pconf"], true)
+		return
+	all(r, cf)
+	if not m.is_empty() and m.has("court") and m.court.get("ruler", false) and m.o in cf.losers: # he rules the beaten: the terms are laid before him
+		cf.wait = r.day + C("wait")
+		cf.terms = true
+		Staff.file(r, "pterms", "Their terms", "The victors have agreed among themselves. They demand: %s.%s\n\nSign, and there is peace. Refuse, and the armistice ends and the war goes on." % [terms(r, cf), " And %s francs, paid over a year." % Lore.num(deal(r, cf).pay) if cf.months > 0 else ""], ["psign", "pbreak", "pconf"], true)
+		return
+	seal(r)
+	if cf.get("watch", false) and not m.is_empty(): Staff.file(r, "conf", "The peace conference", "The conference sat at %s without you: your part in this war was too small for a voice at the table (%s of the %s it takes). The treaty follows." % [where, Lore.num(points(his(r))), Lore.num(C("seat"))])
+
+static func terms(r: Realm, cf: Dictionary) -> String:
+	var l: Array = cf.list.filter(func(e): return e.k != "pay").map(func(e): return line(r, e))
+	return "; ".join(l) if not l.is_empty() else "no land"
+
+static func refuse(r: Realm) -> String: # the beaten ruler will not sign
+	Staff.off(r, "pterms")
+	Talks.fail(r, "%s will not sign such terms." % Realm.LAND[r.me.o][0])
+	return "You send their envoys home. The war goes on."

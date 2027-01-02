@@ -1,0 +1,365 @@
+class_name Work
+# Something to do, and enough to live on (v0.068). Only static functions. State: me.jobs (what is asked of him nearby) and me.work (the state's money).
+# The state pays for the regiments a man of his rank may lead. At the bottom of the purse his superior sends an advance and wants something for it.
+# There are always a few jobs within about two days' march. All numbers are ours: see Data.WORK.
+
+static func W(k: String): return Data.WORK[k]
+
+static func set_up(r: Realm) -> void:
+	if not r.me.has("jobs"): r.me.jobs = []
+	if not r.me.has("work"): r.me.work = {"next": 0.0, "order": r.day + randf_range(4.0, 9.0), "adv": -99.0, "debt": 0, "no": 1, "done": 0}
+
+static func calm(r: Realm) -> bool: return not r.campaigning(r.me.o) and not Talks.rebel(r) # no campaign on land at present
+
+# ---------- money ----------
+
+static func bread(r: Realm) -> float: return r.men(r.me.units) * W("bread") # what the men eat in a month, in francs
+
+static func allowance(r: Realm) -> int: # what the state adds to his pay for the regiments a man of his rank may lead
+	var all: Array = (r.me.units + Van.away(r)).slice(0, r.room())
+	var cost := 0.0
+	var men_ := 0
+	for u in all:
+		cost += Realm.COST[u.k][1] * (0.4 + 0.6 * float(u.men) / Data.T[u.k].men)
+		men_ += u.men
+	for o in r.officers(): cost += Realm.officer_pay(o)
+	var pay: int = Realm.RANK[r.rank()][2]
+	return int(maxf(0.0, cost + men_ * W("bread") + pay * W("spare") - pay) * (1.0 if calm(r) else W("war")))
+
+static func pay_day(r: Realm) -> void: # an advance is paid back while the chest is full
+	set_up(r)
+	var w: Dictionary = r.me.work
+	if w.debt <= 0: return
+	var back: int = mini(w.debt, int(maxf(0.0, r.me.gold - r.upkeep() * 1.5) * 0.25))
+	if back < 20: return
+	w.debt -= back
+	r.me.gold -= back
+	r.say("%d francs of the advance are paid back. You still owe %d." % [back, w.debt] if w.debt > 0 else "The advance is paid back.")
+
+static func need(r: Realm) -> float: return maxf(40.0, r.upkeep() * W("low"))
+
+static func purse(r: Realm) -> void: # the bottom of the purse
+	var m: Dictionary = r.me
+	var w: Dictionary = m.work
+	if m.food < 1.5 and m.gold < r.bread_price() and calm(r) and home(r, r.nearest_town(m.p)): # the magazines of the state
+		m.food = maxf(m.food, 4.0)
+		if r.day > w.get("fed", -99.0) + 20.0:
+			w.fed = r.day
+			r.say("The magazine at %s feeds your men until you can pay again." % r.map.towns[r.nearest_town(m.p)].n, true)
+	if m.gold >= need(r) or r.day < w.adv + (W("again") if calm(r) else W("again_war")) or w.debt > r.upkeep() * 2.0 or m.units.is_empty(): return
+	if not calm(r) and Court.fav(r) < -20.0: return
+	var sum := int((r.upkeep() * 0.5 + bread(r) * 0.5) / 50.0) * 50 + 100
+	if w.debt > 0: sum = int(sum / 100.0) * 50 # he has not paid back the last one
+	w.adv = r.day
+	w.debt += sum
+	m.gold += sum
+	m.unpaid = 0
+	var j := make(r, true)
+	if not j.is_empty(): j.debt = true
+	var who := Court.big(Court.who(r).replace(" The ", " the "))
+	Staff.file(r, "advance", "%s sends money" % who, "\"I hear that your chest is empty. An army of %s does not starve in its own country. My paymaster brings you %d francs in advance.%s\"" % [Realm.LAND[m.o][0], sum,
+		(" In return: %s. Do it before %s, and half of what you owe is forgotten." % [j.text.left(1).to_lower() + j.text.substr(1), r.date_text(j.till)]) if not j.is_empty() else ""], ["job:%d" % j.no] if not j.is_empty() else [], true)
+
+# ---------- what is asked of him ----------
+
+const WHO := {"FR": ["Draft dodgers", "Deserters", "Highwaymen"], "AT": ["Deserters", "Runaway recruits", "Robbers"], "GB": ["Footpads", "Deserters", "Smugglers"], "RU": ["Runaway recruits", "Deserters", "Robbers"],
+	"PR": ["Deserters", "Robbers", "Smugglers"], "ES": ["Bandoleros", "Smugglers", "Deserters"], "TR": ["Kirdzhali", "Deserters", "Robbers"]} # general knowledge: conscripts in hiding were common in France in 1805
+
+static func home(r: Realm, i: int) -> bool: return r.friend_me(r.towns[i].o) and r.towns[i].siege < 0.5
+
+static var wide := 1.0                 # where places are few he has to look further
+
+static func near(r: Realm, lo: float, hi: float, but := []) -> int: # a friendly place he can march to
+	hi *= wide
+	if wide > 1.0: lo = minf(lo, 0.0 if but.is_empty() else 9.0)
+	var l := []
+	var here := r.nearest_town(r.me.p)
+	for i in r.towns.size():
+		var d := r.pos[i].distance_to(r.me.p)
+		if d < lo or d > hi or i in but or r.isle[i] != r.isle[here] or not home(r, i): continue
+		if way(r, r.me.p, r.gate(i)) < hi * 1.5: l.append(i)
+	return l.pick_random() if not l.is_empty() else -1
+
+static func way(r: Realm, a: Vector2, b: Vector2) -> float:
+	var s := 0.0
+	var l := r.path(a, b)
+	if l.is_empty(): return 1e9
+	for q in l:
+		s += a.distance_to(q)
+		a = q
+	return s
+
+static func fee(r: Realm, k: float) -> int: return int((W("fee") + r.upkeep() * W("share")) * k * W("pays") / 10.0) * 10
+
+static func hide(r: Realm, from: Vector2, lo: float, hi: float) -> Vector2: # where nobody lives
+	for k in 60:
+		var p := from + Vector2.from_angle(randf() * TAU) * randf_range(lo, hi * wide)
+		if not r.dry(p) or r.town_pos(r.nearest_town(p)).distance_to(p) < 6.0 or not home(r, r.nearest_town(p)): continue
+		if way(r, r.me.p, p) < 75.0 * wide: return p
+	return Vector2.INF
+
+static func gang(r: Realm, no: int, at: Vector2, n: String, many: int) -> Dictionary: # they keep to their hiding place and everybody knows where it is
+	var p := r.spawn({"kind": "band", "sort": "rob", "job": no, "o": "XX", "n": n, "p": at, "units": [], "lair": at, "gold": 20.0 + many * 0.5, "pace": 0.75})
+	while many > 0:
+		var x := mini(many, 90)
+		p.units.append({"k": "xx_des" if n in ["Deserters", "Draft dodgers", "Runaway recruits"] else "xx_band", "men": maxi(8, x), "xp": randf() * 15.0, "n": n, "kills": 0, "fights": 0})
+		many -= x
+	return p
+
+static func make(r: Realm, order := false) -> Dictionary: # one more thing to do
+	var m: Dictionary = r.me
+	var w: Dictionary = m.work
+	var have: Array = m.jobs.map(func(j): return j.what)
+	var kinds := ["guard", "train", "patrol", "chest", "spy"].filter(func(k): return not k in have)
+	kinds.shuffle()
+	if randf() < (0.6 if not "band" in have else 0.12): kinds.push_front("band") # somebody to chase
+	for k in kinds:
+		var j := {"no": w.no, "what": k, "order": order, "till": r.day + 18.0, "since": r.day, "id": 0}
+		match k:
+			"band":
+				var at := hide(r, m.p, 14.0, 42.0)
+				if at == Vector2.INF: continue
+				var share := randf_range(0.18, 0.30) if randf() < 0.3 else randf_range(0.05, 0.12)
+				var many := clampi(int(r.men(m.units) * share), 12, 420)
+				var p := gang(r, w.no, at, (WHO.get(m.o, WHO.FR) as Array).pick_random(), many)
+				j.id = p.id
+				j.at = at
+				j.town = r.nearest_town(at)
+				j.gold = fee(r, 1.0) + mini(many, 200)
+				j.text = "Clear out the %s near %s" % [p.n.to_lower(), r.map.towns[j.town].n]
+				j.why = "Villagers have seen about %d of them in the woods. They take bread and money from everybody who passes." % (maxi(1, roundi(many / 10.0)) * 10)
+			"guard":
+				var i := near(r, 12.0, 50.0)
+				if i < 0: continue
+				j.town = i
+				j.at = r.town_pos(i)
+				j.days = 4.0
+				j.left = 4.0
+				j.gold = fee(r, 0.9)
+				j.text = "Guard the roads at %s for four days" % r.map.towns[i].n
+				j.why = "Wagons have been robbed there. Your men have only to be seen. Stay within %d km." % W("near")
+			"train":
+				var i := near(r, 12.0, 55.0)
+				if i < 0: continue
+				j.town = i
+				j.at = r.town_pos(i)
+				j.days = 5.0
+				j.left = 5.0
+				j.gold = fee(r, 0.9)
+				j.text = "Drill the recruits at %s for five days" % r.map.towns[i].n
+				j.why = "The depot has young men who have never held a musket. Your sergeants show them how, and your own raw regiments learn with them."
+			"patrol":
+				var l := []
+				for q in 3:
+					var i := near(r, 5.0, 65.0, l)
+					if i >= 0: l.append(i)
+				if l.size() < 2: continue
+				l.sort_custom(func(a, b): return r.pos[a].distance_to(m.p) < r.pos[b].distance_to(m.p))
+				j.list = l
+				j.town = l[0]
+				j.at = r.town_pos(l[0])
+				j.gold = fee(r, 1.2)
+				j.text = "Show the flag at %s" % " and ".join([", ".join(l.slice(0, -1).map(func(i): return r.map.towns[i].n)), r.map.towns[l[-1]].n])
+				j.why = "The prefects want to see soldiers on the roads. Ride through each of these places, in any order."
+			"chest":
+				var a := near(r, 0.0, 45.0)
+				if a < 0: continue
+				var b := -1
+				for q in 40:
+					var i := randi() % r.towns.size()
+					if i != a and home(r, i) and r.isle[i] == r.isle[a] and r.pos[i].distance_to(r.pos[a]) > 22.0 and r.pos[i].distance_to(m.p) < 80.0 and way(r, r.gate(a), r.gate(i)) < 95.0:
+						b = i
+						break
+				if b < 0: b = near(r, 15.0, 60.0, [a])
+				if b < 0: continue
+				j.town = a
+				j.to = b
+				j.stage = 0
+				j.at = r.town_pos(a)
+				j.till = r.day + 20.0
+				j.gold = fee(r, 1.5)
+				j.text = "Bring the pay chest from %s to %s" % [r.map.towns[a].n, r.map.towns[b].n]
+				j.why = "Fetch it at the first place and hand it over at the second. Such a chest is no secret, so keep your eyes open."
+			"spy":
+				var a := near(r, 14.0, 55.0)
+				var b := near(r, 14.0, 95.0, [a])
+				if a < 0 or b < 0: continue
+				var p := gang(r, w.no, r.gate(a), "A suspicious traveller", 8)
+				p.ways = [a, b]
+				p.pace = 0.6
+				j.id = p.id
+				j.town = a
+				j.at = p.p
+				j.till = r.day + 14.0
+				j.gold = fee(r, 1.3)
+				j.text = "Catch the suspicious traveller near %s" % r.map.towns[a].n
+				j.why = "He counts guns, asks too many questions, and travels with armed servants between %s and %s." % [r.map.towns[a].n, r.map.towns[b].n]
+		j.from = ("Orders from " + Court.who(r)) if order else {"spy": "The police of %s", "train": "The depot at %s"}.get(k, "The mayor of %s") % r.map.towns[j.town].n
+		j.renown = 3 if order else 1
+		w.no += 1
+		m.jobs.append(j)
+		wide = 1.0
+		return j
+	if wide < 1.5: # nothing close by
+		wide = 1.9
+		return make(r, order)
+	wide = 1.0
+	return {}
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	var m: Dictionary = r.me
+	var w: Dictionary = m.work
+	if Fate.gone(r) or m.units.is_empty() or Talks.rebel(r): return
+	for j in m.jobs.duplicate():
+		if j.id > 0 and r.party(j.id).is_empty():
+			drop(r, j)
+			r.say("%s: others were quicker." % j.text)
+		elif r.day > j.till or not home(r, j.town) or j.at.distance_to(m.p) > 190.0:
+			drop(r, j)
+			if j.order and r.day > j.till:
+				Court.favour(r, -3.0)
+				Staff.file(r, "order", "%s is not pleased" % Court.big(Court.who(r)), "\"%s.\" The time is up, and it was not done." % j.text)
+	purse(r)
+	if m.get("sail", false): return
+	if calm(r) and r.day > w.order and not m.jobs.any(func(j): return j.order):
+		w.order = r.day + randf_range(18.0, 30.0)
+		var j := make(r, true)
+		if not j.is_empty(): tell(r, j, true)
+	var close_: Array = m.jobs.filter(func(j): return j.at.distance_to(m.p) < 60.0)
+	if close_.is_empty() or close_.size() < W("open") and r.day >= w.next:
+		w.next = r.day + randf_range(1.5, 4.0)
+		var j := make(r)
+		if not j.is_empty(): tell(r, j, w.no == 2)
+
+static func tell(r: Realm, j: Dictionary, loud := false) -> void:
+	Staff.file(r, "job%d" % j.no, j.text, "%s. %s %d francs before %s." % [j.from, j.why, j.gold, r.date_text(j.till)], ["job:%d" % j.no, "march:%d" % j.no], loud)
+
+static func drop(r: Realm, j: Dictionary) -> void:
+	r.me.jobs.erase(j)
+	Staff.off(r, "job%d" % j.no)
+	var p := r.party(j.id) if j.id > 0 else {}
+	if not p.is_empty(): p.gone = true
+	for q in r.parties: if q.get("job", 0) == j.no: q.gone = true
+
+static func tick(r: Realm, dt: float) -> void: # is he where he is wanted?
+	var m: Dictionary = r.me
+	for j in m.get("jobs", []).duplicate():
+		var here: float = m.p.distance_to(j.at)
+		match j.what:
+			"guard", "train":
+				if here < W("near"):
+					j.left -= dt
+					if j.left <= 0.0:
+						if j.what == "train": for u in m.units: if u.xp < 25.0: r.gain(u, 5.0)
+						done(r, j)
+			"patrol":
+				for i in j.list.duplicate(): if m.p.distance_to(r.town_pos(i)) < 9.0: j.list.erase(i)
+				if j.list.is_empty(): done(r, j)
+				elif not j.town in j.list:
+					j.town = j.list[0]
+					j.at = r.town_pos(j.town)
+			"chest":
+				if here < 9.0:
+					if j.stage == 1: done(r, j)
+					else:
+						j.stage = 1
+						j.town = j.to
+						j.at = r.town_pos(j.to)
+						r.say("The pay chest is on your wagon. Bring it to %s." % r.map.towns[j.to].n, true)
+						var l := r.path(m.p, r.gate(j.to))
+						if randf() < 0.5 and l.size() > 2: # somebody has heard of it
+							var at: Vector2 = l[l.size() / 2]
+							if r.dry(at) and at.distance_to(m.p) > 9.0: gang(r, j.no, at, "Robbers", clampi(int(r.men(m.units) * 0.15), 15, 250))
+			"band", "spy":
+				var p := r.party(j.id)
+				if not p.is_empty(): j.at = p.p
+
+static func done(r: Realm, j: Dictionary) -> void:
+	var m: Dictionary = r.me
+	m.jobs.erase(j)
+	for q in r.parties: if q.get("job", 0) == j.no and q.id != j.id: q.gone = true
+	Staff.off(r, "job%d" % j.no)
+	m.gold += j.gold
+	m.renown += j.renown
+	m.work.done += 1
+	m.work.next = maxf(m.work.next, r.day + randf_range(0.5, 2.0))
+	var t := "%s. Done. You receive %d francs." % [j.text, j.gold]
+	if j.order:
+		Court.favour(r, 4.0)
+		var b := Court.boss(r)
+		if not b.is_empty(): People.warm(r, b, 4.0)
+	if j.get("debt", false):
+		m.work.debt = int(m.work.debt * 0.5)
+		t += " Half of the advance is forgotten."
+		Staff.off(r, "advance")
+	Staff.learn(r, "lead", 1.0)
+	Staff.file(r, "jobdone", "%s: well done" % j.from.trim_prefix("Orders from ").left(1).to_upper() + j.from.trim_prefix("Orders from ").substr(1) if j.order else "%s thanks you" % j.from, t)
+	r.say(t, true)
+	Rooms.promoted(r)
+
+static func beaten(r: Realm, id: int) -> void:
+	for j in r.me.get("jobs", []).duplicate(): if j.id == id: done(r, j)
+
+static func wander(r: Realm, p: Dictionary) -> void: # who is looked for keeps to his place, or travels between two
+	if not p.path.is_empty(): return
+	if p.has("ways"):
+		p.ways.reverse()
+		r.send(p, r.gate(p.ways[0]))
+	elif randf() < 0.1:
+		var to: Vector2 = p.lair + Vector2.from_angle(randf() * TAU) * randf_range(1.0, 5.0)
+		if r.dry(to): r.send(p, to)
+
+static func find(r: Realm, no: int) -> Dictionary:
+	for j in r.me.get("jobs", []): if j.no == no: return j
+	return {}
+
+static func march(r: Realm, j: Dictionary) -> void:
+	if j.id > 0 and not r.party(j.id).is_empty(): r.order(r.party(j.id).p, -1, j.id)
+	else: r.order(j.at, j.town)
+
+static func note(r: Realm, j: Dictionary) -> String: # one line for the list
+	if j.has("left") and r.me.p.distance_to(j.at) < W("near"): return "%d days to stay" % ceili(j.left)
+	return "%d km, %d days left" % [roundi(j.at.distance_to(r.me.p)), maxi(0, ceili(j.till - r.day))]
+
+# ---------- what he sees ----------
+
+static func window(c: Campaign, no: int) -> void:
+	var r := c.realm
+	var j := find(r, no)
+	if j.is_empty(): return
+	var v: VBoxContainer = c.open("job", [560])[0]
+	v.add_child(Paper.title(j.text, 28))
+	v.add_child(Paper.text(j.from, 16, Paper.FADED, false))
+	v.add_child(Paper.text(j.why, 18, Paper.INK, false))
+	v.add_child(Paper.text("Reward: %s francs and %d renown. Until %s. %d km from here." % [c.wrote(j.gold), j.renown, r.date_text(j.till), roundi(j.at.distance_to(r.me.p))], 17, Paper.GREEN, false))
+	if j.has("left"): v.add_child(Paper.text("%d days still to stay. March there, then let time pass with Space." % ceili(j.left), 16, Paper.FADED, false))
+	v.add_child(HSeparator.new())
+	v.add_child(Paper.item("March there", "", func(): march(r, j); c.close(); c.follow = true; c.go_on(c.speed), true))
+	v.add_child(Paper.item("Show me the place", "", func(): c.close(); Rooms.look(c, j.at)))
+	v.add_child(Paper.item("Leave it for now", "", c.close))
+
+static var spots := []                 # where the marks are on the screen: [rect, number]
+
+static func marks(c: Campaign, f: Font) -> void:
+	spots.clear()
+	if c.panel != null or c.dist > 1150.0: return
+	for j in c.realm.me.get("jobs", []):
+		var v := c.on(j.at, 3.0)
+		if c.cam.is_position_behind(v): continue
+		var px := c.cam.unproject_position(v) + Vector2(0, -44)
+		var sz := c.over.size
+		var edge := px.clamp(Vector2(340, 130), sz - Vector2(60, 150)) # those out of sight wait at the edge
+		if edge.distance_to(px) > 900.0: continue
+		var gold := Paper.TITLE if not j.order else Color(0.95, 0.45, 0.32)
+		if edge == px: c.over.draw_line(px + Vector2(0, 14), px + Vector2(0, 40), Color(0, 0, 0, 0.7), 4.0, true)
+		if edge == px: c.over.draw_line(px + Vector2(0, 14), px + Vector2(0, 40), gold, 2.0, true)
+		c.over.draw_circle(edge, 16.0, Color(0, 0, 0, 0.75))
+		c.over.draw_circle(edge, 13.5, Color(0.10, 0.15, 0.30))
+		c.over.draw_arc(edge, 14.0, 0, TAU, 32, gold, 2.5, true)
+		c.over.draw_string(f, edge + Vector2(-13, 7), "!", HORIZONTAL_ALIGNMENT_CENTER, 26, 21, gold)
+		spots.append([Rect2(edge - Vector2(18, 18), Vector2(36, 36)), j.no])
+
+static func hit(px: Vector2) -> int:
+	for q in spots: if q[0].has_point(px): return q[1]
+	return 0

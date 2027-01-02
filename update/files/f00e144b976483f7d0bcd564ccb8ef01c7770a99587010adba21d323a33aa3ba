@@ -1,0 +1,508 @@
+class_name Navy
+extends RefCounted
+# Fleets on the campaign map: blockades, chases, sea fights, storms, convoys. State in Realm.fleets, Realm.shut (which ports are closed today, by whom).
+# One ship on the map stands for about three. Fleets, admirals and stations follow the summer of 1805 (general knowledge; Trafalgar: 27 British against 33 French and Spanish, 22 of them lost). Chances and speeds are ours.
+# A fleet: id, o, n, adm, ships [{k, n, nat, hull, men}], p, path, face, base, post (the port it watches), do, away (day it comes back), rest, think
+
+const START := [ # owner, name, admiral, home port, port it watches, ships, away until
+	["GB", "The Channel Fleet", "Cornwallis", "Plymouth", "Brest", ["s100:Ville de Paris", "s98:Prince of Wales", "s80:Caesar", "s74:Montagu", "s74:Goliath", "s74:Dragon", "f38:Indefatigable"], 0],
+	["GB", "The squadron off Ferrol", "Calder", "Plymouth", "Ferrol", ["s98:Glory", "s74:Hero", "s74:Triumph", "s64:Raisonnable", "f38:Égyptienne"], 0],
+	["GB", "The squadron off Cádiz", "Collingwood", "Gibraltar", "Cádiz", ["s100:Royal Sovereign", "s80:Tonnant", "s74:Colossus", "s74:Mars", "f38:Sirius"], 0],
+	["GB", "The Mediterranean Fleet", "Nelson", "Portsmouth", "Cádiz", ["s100:Victory", "s98:Temeraire", "s98:Neptune", "s74:Bellerophon", "s74:Belleisle", "f38:Euryalus"], 166],
+	["GB", "The Downs squadron", "Keith", "Chatham", "Boulogne", ["s64:Trusty", "f38:Immortalité", "f32:Leda", "brig:Harpy", "sloop:Bloodhound"], 0],
+	["GB", "The North Sea squadron", "Russell", "Chatham", "Amsterdam", ["s74:Monarch", "s64:Ruby", "s64:Ardent", "f38:Thalia"], 0],
+	["FR", "The Brest fleet", "Ganteaume", "Brest", "", ["s120:Vengeur", "s120:Impérial", "s80:Foudroyant", "s80:Alexandre", "s74:Vétéran", "s74:Jupiter", "f38:Volontaire"], 0],
+	["FR", "The Toulon fleet", "Villeneuve", "Cádiz", "", ["s80:Bucentaure", "s80:Indomptable", "s74:Redoutable", "s74:Fougueux", "s74:Pluton", "s74:Algésiras", "f38:Cornélie"], 141],
+	["ES", "The Cádiz squadron", "Gravina", "Cádiz", "", ["s120:Príncipe de Asturias", "s140:Santísima Trinidad", "s120:Santa Ana", "s74:San Juan Nepomuceno", "s74:Monarca", "f38:Flora"], 0],
+	["ES", "The Ferrol squadron", "Grandallana", "Ferrol", "", ["s80:Neptuno", "s74:San Francisco de Asís", "s74:Montañés"], 0],
+	["ES", "The Cartagena squadron", "Salcedo", "Cartagena", "", ["s120:Reina Luisa", "s74:San Pablo", "s74:Guerrero"], 0],
+	["BA", "The Texel squadron", "De Winter", "Amsterdam", "", ["s74:Brutus", "s64:Kortenaer", "s64:Doggersbank", "f32:Aurora"], 0],
+	["RU", "The Baltic Fleet", "Tet", "Kronstadt", "", ["s100:Gavriil", "s74:Yaroslav", "s74:Selafail", "s74:Uriil", "f38:Venus"], 0],
+	["RU", "The Black Sea Fleet", "De Traversay", "Sevastopol", "Constantinople", ["s100:Ratnyi", "s74:Isidor", "s74:Pravyi", "f38:Nazaret"], 0],
+	["TR", "The Sultan's fleet", "The Kapudan Pasha", "Constantinople", "", ["s120:Mesudiye", "s80:Sedd-ül Bahr", "s74:Anka", "s74:Tavus", "f38:Besaret"], 0],
+	["DK", "The Danish fleet", "Bille", "Copenhagen", "", ["s80:Christian VII", "s74:Norge", "s74:Danmark", "s74:Skjold", "f38:Perlen"], 0],
+	["SE", "The Swedish fleet", "Puke", "Karlskrona", "", ["s74:Gustav IV Adolf", "s74:Manligheten", "s64:Dristigheten", "f38:Bellona"], 0],
+	["PT", "The Portuguese fleet", "Campos", "Lisbon", "", ["s80:Príncipe Real", "s74:Rainha de Portugal", "s74:Medusa", "f38:Minerva"], 0],
+	["NA", "The Neapolitan fleet", "Forteguerri", "Naples", "", ["s74:Archimede", "f38:Minerva"], 0]]
+const KNOTS := 125.0                 # km a day
+const NEAR := 42.0                   # a fleet closes a port from this far
+
+static func set_up(r: Realm) -> void:
+	if r.fleets.is_empty(): for a in START:
+		var ships := []
+		for q in a[5]:
+			var w: PackedStringArray = q.split(":")
+			ships.append({"k": w[0], "n": w[1], "nat": r.nation(a[0]), "hull": 1.0, "men": Ship.KIND[w[0]].men})
+		var home := r.town_id(a[3])
+		var post := r.town_id(a[4]) if a[4] != "" else -1
+		if post >= 0 and not r.hostile(a[0], r.towns[post].o): post = -1
+		var f := {"id": r.next_id, "kind": "fleet", "o": a[0], "n": a[1], "adm": a[2], "ships": ships, "base": home, "post": post, "do": "watch" if post >= 0 else "port", "away": float(a[6]), "p": haven(r, home), "path": PackedVector2Array(), "face": randf() * TAU, "rest": 0.0, "think": randf(), "full": ships.size()}
+		r.next_id += 1
+		if post >= 0 and f.away <= 0.0: f.p = station(r, post)
+		r.fleets.append(f)
+	shut_now(r)
+
+static func haven(r: Realm, i: int) -> Vector2: return Vector2(r.harbour[i]) * 10.0 + Vector2(5, 5) if r.harbour.has(i) else r.pos[i]
+
+static func station(r: Realm, i: int) -> Vector2: # some way out to sea before a port
+	var c: Vector2i = r.harbour[i]
+	var best := c
+	var bs := -1e9
+	for y in range(-3, 4): for x in range(-3, 4):
+		var q := c + Vector2i(x, y)
+		if not r.grid.region.has_point(q) or r.sea.is_point_solid(q): continue
+		var s := -absf(Vector2(x, y).length() - 2.4)
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]: if r.grid.region.has_point(q + d) and not r.sea.is_point_solid(q + d): s += 0.4
+		if s > bs:
+			bs = s
+			best = q
+	return Vector2(best) * 10.0 + Vector2(5, 5)
+
+static func wet(r: Realm, p: Vector2) -> Vector2i: # the nearest square of sea
+	var c := Vector2i(p / 10.0)
+	if r.grid.region.has_point(c) and not r.sea.is_point_solid(c): return c
+	for ring in range(1, 6): for y in range(-ring, ring + 1): for x in range(-ring, ring + 1):
+		var q := c + Vector2i(x, y)
+		if r.grid.region.has_point(q) and not r.sea.is_point_solid(q): return q
+	return c
+
+static func sail(r: Realm, f: Dictionary, to: Vector2) -> bool:
+	if f.p.distance_to(to) < 6.0:
+		f.path = PackedVector2Array()
+		return true
+	var o := PackedVector2Array()
+	for q in r.sea.get_id_path(wet(r, f.p), wet(r, to)): o.append(Vector2(q) * 10.0 + Vector2(5, 5))
+	if o.size() < 1: return false
+	for w in 2: for i in range(1, o.size() - 1): o[i] = (o[i - 1] + o[i] * 2.0 + o[i + 1]) * 0.25
+	f.path = o
+	return true
+
+static func here(r: Realm, f: Dictionary) -> bool: return f.away <= r.day
+static func in_port(r: Realm, f: Dictionary) -> bool: return here(r, f) and f.path.is_empty() and f.p.distance_to(haven(r, f.base)) < 9.0 and f.do in ["port", "repair"]
+static func fit(f: Dictionary) -> float: return f.ships.reduce(func(a, s): return a + s.hull, 0.0) / maxf(1.0, f.ships.size())
+
+static func worth(s: Dictionary) -> float:
+	var q: Array = Sea.NATURE.get(s.nat, Sea.NATURE.fr)
+	return Ship.KIND[s.k].hull * (0.25 + 0.75 * s.hull) * (0.3 + 0.7 * float(s.men) / Ship.KIND[s.k].men) * 58.0 / q[0] * q[1] * q[2]
+
+static func might(f: Dictionary) -> float: return f.ships.reduce(func(a, s): return a + worth(s), 0.0)
+
+static func fleet(r: Realm, id: int) -> Dictionary:
+	for f in r.fleets: if f.id == id: return f
+	return {}
+
+static func with_him(r: Realm, f: Dictionary, km := 45.0) -> Array: # friends close enough to come into the same fight
+	return r.fleets.filter(func(q): return q != f and here(r, q) and r.allied(q.o, f.o) and not q.ships.is_empty() and q.p.distance_to(f.p) < km and q.do != "repair")
+
+static func force(r: Realm, f: Dictionary) -> float: return with_him(r, f).reduce(func(a, q): return a + might(q), might(f))
+
+static func liners(l: Array) -> int: return l.filter(func(s): return s.k[0] == "s" and s.k != "sloop").size()
+
+static func words(l: Array) -> String:
+	var n := liners(l)
+	var small := l.size() - n
+	return ("%d ship%s of the line" % [n, "" if n == 1 else "s"] if n > 0 else "") + (" and " if n > 0 and small > 0 else "") + ("%d smaller" % small if small > 0 else "")
+
+# ---------- closed ports ----------
+
+static func shut_now(r: Realm) -> void:
+	r.shut = {}
+	for f in r.fleets:
+		if f.do != "watch" or f.post < 0 or not here(r, f) or f.rest > r.day or not r.hostile(f.o, r.towns[f.post].o): continue
+		if f.p.distance_to(station(r, f.post)) < NEAR: r.shut[f.post] = f.id
+
+static func watchers(r: Realm, i: int) -> Array: return r.fleets.filter(func(f): return f.do == "watch" and f.post == i and here(r, f) and f.rest <= r.day and f.p.distance_to(station(r, i)) < NEAR)
+
+static func closed(r: Realm, i: int) -> bool: return r.shut.has(i)
+
+static func besieger(r: Realm, i: int, o: String) -> bool: # do warships help whoever lies before the town
+	return r.shut.has(i) and r.allied(fleet(r, r.shut[i]).get("o", ""), o)
+
+# ---------- every day ----------
+
+static func tick(r: Realm, dt: float) -> void:
+	for f in r.fleets:
+		if not here(r, f): continue
+		f.think -= dt
+		if f.think <= 0.0:
+			f.think = randf_range(0.4, 0.7)
+			think(r, f)
+		var left := KNOTS * dt * (0.75 + 0.25 * fit(f))
+		while left > 0.0 and not f.path.is_empty():
+			var to: Vector2 = f.path[0]
+			var d: float = f.p.distance_to(to)
+			if d > 0.01: f.face = lerp_angle(f.face, atan2(to.x - f.p.x, to.y - f.p.y), minf(1.0, dt * 9.0))
+			f.p = f.p.move_toward(to, left)
+			left -= d
+			if f.p.distance_to(to) < 0.01: f.path.remove_at(0)
+	if r.me.get("aboard", 0) > 0:
+		var f := fleet(r, r.me.aboard)
+		if f.is_empty(): r.me.erase("aboard")
+		else:
+			r.me.p = f.p + Vector2(0.1, 0)
+			r.me.face = f.face
+			r.me.path = PackedVector2Array()
+			if f.do == "land" and f.path.is_empty(): ashore(r, f.land)
+	if not r.ask.is_empty(): return
+	for f in r.fleets: # who meets whom
+		if not here(r, f) or f.ships.is_empty() or in_port(r, f) or f.rest > r.day: continue
+		if r.me.get("sail", false) and not r.me.has("aboard") and r.foe_me(f.o) and f.p.distance_to(r.me.p) < 24.0 and r.me.get("ran", 0) != f.id:
+			r.ask = {"what": "chased", "id": f.id}
+			return
+		for g in r.fleets:
+			if g.id <= f.id or not here(r, g) or g.ships.is_empty() or in_port(r, g) or g.rest > r.day or not r.hostile(f.o, g.o) or f.p.distance_to(g.p) > 24.0: continue
+			if his(r, f) or his(r, g):
+				if r.me.get("admiral", true) or r.me.has("aboard"):
+					r.ask = {"what": "seafight", "a": f.id if his(r, f) else g.id, "b": g.id if his(r, f) else f.id}
+					return
+			fight(r, f, g)
+			return
+
+static func his(r: Realm, f: Dictionary) -> bool: return f.o == r.me.o or r.me.get("aboard", 0) == f.id
+
+static func think(r: Realm, f: Dictionary) -> void:
+	if f.rest > r.day and f.do != "repair" and f.do != "land": return
+	if f.do == "land": return
+	if f.do == "repair":
+		if f.p.distance_to(haven(r, f.base)) > 9.0 and f.path.is_empty(): sail(r, f, haven(r, f.base))
+		return
+	if f.has("task") and f.task.till > r.day and task(r, f): return
+	f.erase("task")
+	if fit(f) < 0.68:
+		f.do = "repair"
+		sail(r, f, haven(r, f.base))
+		return
+	var bold: bool = f.o in ["GB", "RU"]
+	# an enemy at sea
+	for g in r.fleets:
+		if not r.hostile(f.o, g.o) or not here(r, g) or in_port(r, g) or g.rest > r.day or g.ships.is_empty(): continue
+		var d: float = f.p.distance_to(g.p)
+		if f.post >= 0 and f.do != "raid" and g.base != f.post and d > 60.0 and bold: continue # he keeps his station
+		if d < (110.0 if bold else 40.0) and force(r, f) > force(r, g) * (0.8 if bold else 1.1) and f.do != "port":
+			sail(r, f, g.p)
+			f.do = "hunt"
+			return
+	if f.do == "hunt": f.do = "watch" if f.post >= 0 else "port"
+	if bold and r.fleets.any(func(g): return r.hostile(f.o, g.o)): watch(r, f)
+	else: idle(r, f)
+
+static func watch(r: Realm, f: Dictionary) -> void: # which port to close
+	if f.post < 0 or not r.hostile(f.o, r.towns[f.post].o) or r.day - f.get("chosen", 0.0) > 25.0 and randf() < 0.2 and (r.day > 230.0 or f.post != r.town_id("Cádiz")):
+		f.chosen = r.day
+		var best := -1
+		var bs := 0.6
+		for i in r.harbour:
+			if r.small[i] == 1 or not r.hostile(f.o, r.towns[i].o): continue
+			var s := float(r.map.towns[i].w) * 0.12
+			for g in r.fleets: if g.base == i and here(r, g) and r.hostile(f.o, g.o): s += might(g) / 180.0
+			if i == r.town_id("Boulogne") and not r.broke_camp: s += 1.6
+			if r.towns[i].has("sg") and r.allied(r.towns[i].sg.get("o", ""), f.o): s += 2.5
+			for g in r.fleets: if g != f and g.post == i and r.allied(g.o, f.o): s -= might(g) / 170.0
+			s /= 1.0 + haven(r, f.base).distance_to(r.pos[i]) / 1500.0
+			if i == f.post: s *= 1.3
+			if s > bs:
+				bs = s
+				best = i
+		if best != f.post: f.post = best
+	if f.post < 0:
+		f.do = "port"
+		return idle(r, f)
+	f.do = "watch"
+	var at := station(r, f.post)
+	if f.p.distance_to(at) > 15.0 and f.path.is_empty(): sail(r, f, at)
+
+static func idle(r: Realm, f: Dictionary) -> void: # fleets that lie in port and wait for a chance
+	var home := haven(r, f.base)
+	if r.hostile(r.towns[f.base].o, f.o): # the port has fallen
+		for i in r.harbour:
+			if r.small[i] == 0 and r.allied(r.towns[i].o, f.o) and not r.hostile(r.towns[i].o, f.o) and (r.hostile(r.towns[f.base].o, f.o) or haven(r, i).distance_to(f.p) < haven(r, f.base).distance_to(f.p)): f.base = i
+		sail(r, f, haven(r, f.base))
+		return
+	if f.do == "raid":
+		if f.path.is_empty():
+			f.do = "port"
+			sail(r, f, home)
+		return
+	f.do = "port"
+	if f.p.distance_to(home) > 9.0:
+		if f.path.is_empty(): sail(r, f, home)
+		return
+	if not r.fleets.any(func(g): return g.o != f.o and r.hostile(f.o, g.o)): return
+	var guards := watchers(r, f.base)
+	var them: float = guards.reduce(func(a, q): return a + might(q), 0.0)
+	if f.o in ["FR", "ES"] and r.day > 201.0 and r.day < 204.0 and f.base == r.town_id("Cádiz") and not f.has("tra"): # the Emperor wants them in the Mediterranean
+		f.tra = true
+		f.do = "raid"
+		sail(r, f, haven(r, r.town_id("Naples")))
+		r.say("%s's ships leave Cádiz. The Emperor wants them at Naples." % f.adm, true)
+		return
+	if r.day < 201.0 and f.base == r.town_id("Cádiz"): return
+	if guards.is_empty():
+		if randf() < (0.004 if r.day > 195.0 else 0.001): # nobody is watching: out to prey on trade
+			var l := r.harbour.keys().filter(func(i): return r.small[i] == 0 and not r.hostile(r.towns[i].o, f.o) and haven(r, i).distance_to(f.p) > 300.0 and haven(r, i).distance_to(f.p) < 1500.0)
+			if not l.is_empty():
+				f.do = "raid"
+				sail(r, f, haven(r, l.pick_random()))
+	elif r.day > 205.0 and force(r, f) > them * 1.7 and randf() < 0.006: f.do = "raid" if sail(r, f, guards[0].p) else "port"
+
+static func daily(r: Realm) -> void:
+	shut_now(r)
+	for i in r.shut: # trade dies behind a closed harbour
+		var t: Dictionary = r.towns[i]
+		t.rich = maxf(0.15, t.rich * 0.9985)
+		t.calm = maxf(0.1, t.calm - 0.0006)
+		for v in r.villages(i): r.towns[v].rich = maxf(0.15, r.towns[v].rich * 0.9993)
+		if not t.has("shut"):
+			t.shut = r.day
+			if t.get("gov", "") == "me": Staff.file(r, "shut%d" % i, "%s is blockaded" % r.map.towns[i].n, "%s lies before the harbour. No ship comes in, the dues are lost, and the villages cannot sell their goods." % fleet(r, r.shut[i]).n, ["town:%d" % i], true)
+	for i in r.harbour: if r.towns[i].has("shut") and not r.shut.has(i): r.towns[i].erase("shut")
+	for f in r.fleets:
+		if not here(r, f): continue
+		if f.away > 0.0:
+			f.away = 0.0
+			r.say("%s is back in European waters with %s." % [f.n, words(f.ships)], true)
+		var home: bool = f.p.distance_to(haven(r, f.base)) < 9.0
+		for s in f.ships:
+			s.hull = clampf(s.hull + (0.012 if home else -0.0006), 0.05, 1.0)
+			if home: s.men = mini(Ship.KIND[s.k].men, s.men + 6)
+		if f.do == "repair" and home and fit(f) > 0.93: f.do = "port"
+		if not home and f.rest <= r.day and randf() < (0.045 if r.winter() else 0.010): # a storm drives them off
+			f.rest = r.day + randf_range(3.0, 7.0)
+			for s in f.ships: s.hull = maxf(0.1, s.hull - randf_range(0.0, 0.10))
+			var off: Vector2 = f.p + Vector2.from_angle(randf() * TAU) * 90.0
+			if r.kind[r.cell(off)] == 0: sail(r, f, off)
+			if his(r, f) or r.shut.has(f.post) and r.towns[f.post].get("gov", "") == "me": r.say("A storm scatters %s%s." % [f.n, " and opens %s for some days" % r.map.towns[f.post].n if f.post >= 0 and f.do == "watch" else ""])
+		for p in r.parties: # prizes
+			if p.kind == "trader" and p.get("sail", false) and r.hostile(p.o, f.o) and p.p.distance_to(f.p) < 35.0 and randf() < 0.5:
+				for g in p.get("load", {}): if r.towns[p.to].due.has(g): r.towns[p.to].due[g] = maxf(0.0, r.towns[p.to].due[g] - p.load[g])
+				p.gone = true
+				if his(r, f): r.say("%s takes a merchantman with %s." % [f.n, Trade.words(p.load)])
+		# ships and shore batteries
+		if f.do == "watch" and r.towns[f.post].has("sg") and besieger(r, f.post, r.towns[f.post].sg.o): for s in f.ships: s.hull = maxf(0.1, s.hull - 0.0016 * Siege.worth(r, f.post))
+	r.fleets = r.fleets.filter(func(f): return not f.ships.is_empty())
+
+static func monthly(r: Realm) -> void: # the yards
+	var short: Array = r.fleets.filter(func(f): return f.o == "GB" and here(r, f) and f.ships.size() < f.full) # Britain sends out what is missing
+	if not short.is_empty() and randf() < 0.6:
+		var f: Dictionary = short.pick_random()
+		var free := Array(Sea.NAMES.gb).filter(func(n): return not r.fleets.any(func(q): return q.ships.any(func(s): return s.n == n)))
+		if not free.is_empty() and Fair.can_pay(r, "GB", Fair.F("ship")):
+			Fair.pay(r, "GB", Fair.F("ship"), "ships") # v0.080: ships cost their state money
+			f.ships.append({"k": "s74", "n": free.pick_random(), "nat": "gb", "hull": 1.0, "men": Ship.KIND.s74.men})
+	for f in r.fleets: if in_port(r, f) and f.ships.size() < f.full + 1 and randf() < 0.10:
+		var nat := r.nation(f.o)
+		var l: Array = Sea.NAMES.get(nat, Sea.NAMES.fr)
+		var free := l.filter(func(n): return not r.fleets.any(func(q): return q.ships.any(func(s): return s.n == n)))
+		if free.is_empty() or not Fair.can_pay(r, f.o, Fair.F("ship")): continue
+		Fair.pay(r, f.o, Fair.F("ship"), "ships")
+		var s := {"k": "s74", "n": free.pick_random(), "nat": nat, "hull": 1.0, "men": Ship.KIND.s74.men}
+		f.ships.append(s)
+		r.say("The yard at %s launches the %s." % [r.map.towns[f.base].n, s.n])
+
+# ---------- a fight ----------
+
+static func fight(r: Realm, f: Dictionary, g: Dictionary) -> Dictionary: # the admirals settle it
+	var a := [f] + with_him(r, f)
+	var b := [g] + with_him(r, g)
+	b = b.filter(func(q): return not q in a)
+	var pa: float = a.reduce(func(x, q): return x + might(q), 0.0) * randf_range(0.86, 1.16)
+	var pb: float = b.reduce(func(x, q): return x + might(q), 0.0) * randf_range(0.86, 1.16)
+	var won := pa > pb
+	var k := clampf(minf(pa, pb) / maxf(1.0, maxf(pa, pb)), 0.05, 1.0)
+	var fates := [{}, {}]
+	for side in 2:
+		var good := (side == 0) == won
+		for q in [a, b][side]: for s in q.ships:
+			s.hull = maxf(0.08, s.hull - (randf_range(0.05, 0.42) * k if good else randf_range(0.2, 0.6)))
+			var fell := int(s.men * (randf_range(0.02, 0.13) * k if good else randf_range(0.08, 0.28)))
+			s.men -= fell
+			fates[side][s.n] = "afloat" if good or randf() > 0.36 + 0.30 * k else "taken" if randf() < 0.75 else "lost"
+	return end(r, a, b, won, fates)
+
+static func end(r: Realm, a: Array, b: Array, won: bool, fates: Array) -> Dictionary: # who keeps what. fates: for each side, name of the ship -> afloat, taken, lost
+	var spot := Vector2(a[0].p)
+	var at := "off %s" % r.map.towns[r.nearest_town(spot, func(i): return r.harbour.has(i) and r.small[i] == 0)].n
+	var note := {"at": at, "won": won, "sides": [[], []], "lost": [0, 0], "taken": [0, 0], "names": [a.map(func(q): return q.adm), b.map(func(q): return q.adm)]}
+	var prizes := [[], []]
+	for side in 2:
+		for q in [a, b][side]:
+			for s in q.ships.duplicate():
+				var fate: String = fates[side].get(s.n, "afloat")
+				note.sides[side].append([s.n, s.k, s.nat, fate, roundi(s.hull * 100.0), s.men])
+				if fate == "afloat": continue
+				q.ships.erase(s)
+				note.lost[side] += 1
+				if fate == "taken":
+					note.taken[side] += 1
+					s.men = int(Ship.KIND[s.k].men * 0.5)
+					prizes[1 - side].append(s)
+			q.rest = r.day + 1.5
+			q.path = PackedVector2Array()
+			if fit(q) < 0.75 or (side == 0) != won:
+				q.do = "repair"
+				q.erase("task")
+	for side in 2: for s in prizes[side]:
+		var home: Array = [a, b][side].filter(func(q): return not q.ships.is_empty() or q == [a, b][side][0])
+		if not home.is_empty(): home[0].ships.append(s)
+	var w: Array = a if won else b
+	var l: Array = b if won else a
+	var gone: int = note.lost[1 if won else 0]
+	r.say("Sea battle %s. %s beats %s: %d ship%s taken or sunk%s." % [at, w[0].adm, l[0].adm, gone, "" if gone == 1 else "s", ", %d of the victor's own" % note.lost[0 if won else 1] if note.lost[0 if won else 1] > 0 else ""], true)
+	Crown.land(r, l[0].o).will = maxf(0.0, Crown.land(r, l[0].o).will - 0.012 * gone)
+	var ab := fleet(r, r.me.get("aboard", 0))
+	if r.me.has("aboard") and (ab.is_empty() or ab.ships.is_empty()): wrecked(r, l[0] if ab in w else w[0])
+	r.fleets = r.fleets.filter(func(f): return not f.ships.is_empty())
+	shut_now(r)
+	return note
+
+# ---------- the player and the sea ----------
+
+static func sides(r: Realm, a: int, b: int) -> Array: # both lists for sea.gd: [kind, name, nation, state]
+	var f := fleet(r, a)
+	var g := fleet(r, b)
+	var o := []
+	for l in [[f] + with_him(r, f), [g] + with_him(r, g)]:
+		var s := []
+		for q in l: for x in q.ships: s.append([x.k, x.n, x.nat, {"hull": x.hull, "men": x.men}])
+		s.sort_custom(func(x, y): return Ship.KIND[x[0]].g > Ship.KIND[y[0]].g)
+		o.append(s)
+	return o
+
+static func fought(r: Realm, a: int, b: int, sea: Sea) -> Dictionary: # he led it himself
+	var f := fleet(r, a)
+	var g := fleet(r, b)
+	var l := [[f] + with_him(r, f), [g] + with_him(r, g)]
+	var won := sea.over == 0
+	var fates := [{}, {}]
+	for s in sea.ships:
+		for q in l[s.side]: for x in q.ships: if x.n == s.n:
+			x.hull = clampf(s.hull / s.hull0, 0.05, 1.0)
+			x.men = maxi(20, s.men)
+		fates[s.side][s.n] = "lost" if s.state in ["sinks"] or s.state == "gone" and not s.get("fled", false) else "taken" if s.state == "struck" and (s.side == 0) != won else "afloat"
+	if won:
+		r.me.renown += 6.0 + 4.0 * sea.ships.filter(func(s): return s.side == 1 and s.state != "fights" and not s.get("fled", false)).size()
+		Court.favour(r, 6.0)
+		Staff.learn(r, "tact", 3.0)
+	return end(r, l[0], l[1], won, fates)
+
+static func convoy(r: Realm) -> Array: # his own transports, and whoever sails with them
+	var n := clampi(1 + r.men(r.me.units) / 900, 1, 4)
+	var o := []
+	var nat := r.nation(r.me.o)
+	if not Sea.NAMES.has(nat): nat = "fr"
+	if r.me.get("escort", 0) > 0: o.append(["f38", "Frigate escort", nat, {}])
+	if r.me.get("escort", 0) > 1: o.append(["s74", "Ship of the escort", nat, {}])
+	for i in n: o.append(["trader", "Transport %d" % (i + 1), nat, {}])
+	return o
+
+static func run_chance(r: Realm, f: Dictionary) -> float: # do they get away
+	return clampf((0.62 if f.ships.any(func(s): return s.k[0] == "f") else 0.8) - 0.03 * f.ships.size() + 0.03 * Staff.level(r, "march") + 0.08 * r.me.get("escort", 0), 0.15, 0.9)
+
+static func run_(r: Realm, f: Dictionary) -> bool:
+	r.me.ran = f.id
+	if randf() < run_chance(r, f): return true
+	return false
+
+static func convoy_after(r: Realm, f: Dictionary, sea: Sea) -> String:
+	r.me.ran = f.id
+	var gone := sea.ships.filter(func(s): return s.side == 0 and s.kind == "trader" and s.state in ["struck", "sinks", "gone"] and not s.get("fled", false)).size()
+	var all := sea.ships.filter(func(s): return s.side == 0 and s.kind == "trader").size()
+	for s in sea.ships: if s.side == 1: for x in f.ships.duplicate(): if x.n == s.n:
+		x.hull = clampf(s.hull / s.hull0, 0.05, 1.0)
+		if s.state in ["struck", "sinks"]: f.ships.erase(x)
+	f.rest = r.day + 4.0
+	if gone >= all or sea.over == 1 and gone > 0:
+		wrecked(r, f)
+		return ""
+	if gone > 0: r.cut(r.me, float(gone) / all)
+	return "Your convoy gets through%s." % (" with %d transport%s fewer" % [gone, "" if gone == 1 else "s"] if gone > 0 else "")
+
+static func wrecked(r: Realm, f: Dictionary) -> void: # taken at sea
+	r.cut(r.me, 0.55)
+	var i := r.nearest_town(r.me.p, func(q): return r.harbour.has(q) and r.small[q] == 0 and not r.foe_me(r.towns[q].o))
+	r.me.erase("aboard")
+	r.me.erase("sail")
+	r.me.path = PackedVector2Array()
+	r.me.p = r.gate(i)
+	r.me.to = -1
+	r.say("Your ships are taken. Fewer than half of your men reach %s in the boats." % r.map.towns[i].n, true)
+	Court.captured(r, {"o": f.o, "n": f.get("adm", "their admiral")})
+
+static func lying(r: Realm, i: int) -> Array: # friendly fleets in this harbour
+	return r.fleets.filter(func(f): return here(r, f) and r.friend_me(f.o) and f.path.is_empty() and f.p.distance_to(haven(r, i)) < 32.0)
+
+static func aboard(r: Realm, f: Dictionary) -> void:
+	r.me.aboard = f.id
+	r.me.sail = true
+	r.me.path = PackedVector2Array()
+	r.me.to = -1
+
+static func ports(r: Realm, near: Vector2, bad: bool, many := 8) -> Array:
+	var l := r.harbour.keys().filter(func(i): return r.small[i] == 0 and (r.foe_me(r.towns[i].o) if bad else not r.foe_me(r.towns[i].o)))
+	l.sort_custom(func(a, b): return r.pos[a].distance_to(near) < r.pos[b].distance_to(near))
+	return l.slice(0, many)
+
+static func land(r: Realm, i: int) -> void: # the admiral puts him ashore
+	var f := fleet(r, r.me.get("aboard", 0))
+	if f.is_empty(): return
+	f.do = "land"
+	f.land = i
+	sail(r, f, haven(r, i))
+
+static func ashore(r: Realm, i: int) -> void:
+	var f := fleet(r, r.me.get("aboard", 0))
+	if not f.is_empty(): f.do = "watch" if f.post >= 0 else "port"
+	r.me.erase("aboard")
+	r.me.erase("sail")
+	r.me.p = r.gate(i)
+	r.ask = {"what": "town", "i": i}
+
+static func will(r: Realm, f: Dictionary) -> float: # would the admiral do what he asks?
+	if r.me.court.ruler and f.o == r.me.o: return 1.0
+	if f.o != r.me.o: return 0.0 if not r.friend_me(f.o) else clampf(-0.25 + 0.12 * r.rank() + Court.fav(r) / 400.0, 0.0, 0.5)
+	return clampf(-0.05 + 0.17 * r.rank() + Court.fav(r) / 220.0 + 0.02 * Staff.level(r, "polit"), 0.0, 0.95)
+
+static func ask(r: Realm, f: Dictionary, what: String, i := -1) -> String:
+	f.asked = r.day
+	if f.do == "repair": return "%s answers that his ships are not fit for sea." % f.adm
+	if randf() > will(r, f):
+		return "%s regrets. He takes his orders from the ministry, and not from a %s." % [f.adm, r.RANKS[r.me.o][r.rank()].to_lower()]
+	f.task = {"what": what, "i": i, "till": r.day + 60.0}
+	think(r, f)
+	return "%s will do it. %s" % [f.adm, {"watch": "No ship will leave or enter %s." % (r.map.towns[i].n if i >= 0 else ""), "home": "He sails for %s." % (r.map.towns[i].n if i >= 0 else ""), "seek": "He sails to find the enemy and fight."}[what]]
+
+static func task(r: Realm, f: Dictionary) -> bool: # false when it is over
+	var q: Dictionary = f.task
+	match q.what:
+		"watch":
+			if not r.hostile(r.towns[q.i].o, f.o): return false
+			f.post = q.i
+			f.do = "watch"
+			f.chosen = r.day
+			if f.p.distance_to(station(r, q.i)) > 15.0 and f.path.is_empty(): sail(r, f, station(r, q.i))
+		"home":
+			f.base = q.i
+			f.post = -1
+			f.do = "port"
+			if f.p.distance_to(haven(r, q.i)) > 9.0 and f.path.is_empty(): sail(r, f, haven(r, q.i))
+		"seek":
+			var g := fleet(r, q.i)
+			if g.is_empty() or not r.hostile(f.o, g.o): return false
+			f.do = "hunt"
+			if in_port(r, g):
+				f.post = g.base
+				f.do = "watch"
+				sail(r, f, station(r, g.base))
+			else: sail(r, f, g.p)
+	return true
+
+static func doing(r: Realm, f: Dictionary) -> String:
+	if not here(r, f): return "far out in the Atlantic, nobody knows where"
+	if f.rest > r.day: return "scattered by a storm" if fit(f) > 0.7 else "licking its wounds"
+	match f.do:
+		"watch": return ("closes the port of %s" if r.shut.get(f.post, 0) == f.id or watchers(r, f.post).has(f) else "on its way to %s") % r.map.towns[f.post].n
+		"repair": return "under repair at %s" % r.map.towns[f.base].n if f.path.is_empty() else "limps home to %s" % r.map.towns[f.base].n
+		"hunt": return "chases an enemy"
+		"raid": return "at sea"
+		"land": return "brings you to %s" % r.map.towns[f.land].n
+	return "lies at %s" % r.map.towns[f.base].n if f.path.is_empty() else "sails to %s" % r.map.towns[f.base].n

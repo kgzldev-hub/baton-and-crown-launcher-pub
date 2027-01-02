@@ -1,0 +1,187 @@
+class_name Lookout
+# What the player knows of the map: land he sees now, land he has reports from, and land nobody told him about.
+# Also his outposts (small camps that only look out) and the riders who bring word from far away. Rules only; the shade itself is drawn by campaign.gd with dusk.gdshader
+const C := 14.0          # kilometres a square
+const FORGET := 14.0     # days until a report about the land is worth nothing
+const CAMP := 50.0       # how far an outpost sees
+const TOWN := 24.0       # and the people of a friendly town
+const ARMY := 38.0       # and a friendly army
+const CLOSE := 60.0      # from so near he hears at once, from further away a rider has to come
+const COST := 350        # to pitch an outpost
+const KEEP := 30         # francs a month
+const MEN := 40
+const MOST := 8
+
+static func set_up(r: Realm) -> void:
+	var m: Dictionary = r.me
+	if m.is_empty() or m.has("land"): return
+	if not m.has("camps"): m.camps = []
+	m.land_w = ceili(r.W / C)
+	var l := PackedInt32Array()
+	l.resize(m.land_w * ceili(r.H / C))
+	l.fill(-999)
+	m.land = l
+	hear_land(r)
+
+static func eyes(r: Realm) -> Array: # [where, how far]: what he sees at this moment
+	var o := [[r.me.p, r.sight()]]
+	for q in Van.his(r): o.append([q.p, 35.0])
+	for q in Staff.out(r): if q.p.distance_to(r.me.p) < CLOSE: o.append([q.p, 25.0])
+	for q in r.me.get("camps", []): if q.p.distance_to(r.me.p) < CLOSE: o.append([q.p, CAMP])
+	for f in Forts.mine(r): if f.p.distance_to(r.me.p) < CLOSE: o.append([f.p, 35.0])
+	for i in City.mine(r): if r.town_pos(i).distance_to(r.me.p) < CLOSE: o.append([r.town_pos(i), TOWN])
+	return o
+
+static func mark(r: Realm, at: Vector2, far: float, day: int) -> void: # this land has been looked over
+	var l: PackedInt32Array = r.me.land
+	var w: int = r.me.land_w
+	var tall := l.size() / w
+	for y in range(maxi(0, int((at.y - far) / C)), mini(tall - 1, int((at.y + far) / C)) + 1):
+		for x in range(maxi(0, int((at.x - far) / C)), mini(w - 1, int((at.x + far) / C)) + 1):
+			if Vector2((x + 0.5) * C, (y + 0.5) * C).distance_to(at) < far and l[y * w + x] < day: l[y * w + x] = day
+	r.me.land = l
+
+static var lands_ := PackedInt32Array() # whose land each square is: the number of the town it belongs to, -1 the sea and lands outside the game
+static var lands_of := 0
+
+static func share_out(r: Realm) -> void:
+	if lands_.size() == r.me.land.size() and lands_of == r.towns.size(): return
+	lands_of = r.towns.size()
+	lands_.resize(r.me.land.size())
+	var w: int = r.me.land_w
+	for i in lands_.size():
+		var p := Vector2i(int((i % w + 0.5) * C * 0.5), int((i / w + 0.5) * C * 0.5))
+		var c := r.zones.get_pixel(mini(p.x, r.zones.get_width() - 1), mini(p.y, r.zones.get_height() - 1))
+		var t := roundi(c.r * 255.0) + roundi(c.g * 255.0) * 256 - 1
+		lands_[i] = t if t < lands_of else -1
+
+static func hear_land(r: Realm) -> void: # his country's towns, friendly armies and outposts write regularly
+	var today := int(r.day)
+	for q in eyes(r): mark(r, q[0], q[1], today)
+	share_out(r)
+	var ours := PackedByteArray() # the whole land of friendly towns, so that a country is one piece
+	for t in r.towns: ours.append(int(r.friend_me(t.o)))
+	var l: PackedInt32Array = r.me.land
+	for i in l.size(): if lands_[i] >= 0 and ours[lands_[i]] == 1: l[i] = today
+	r.me.land = l
+	for i in r.towns.size(): if ours[i] == 1: mark(r, r.town_pos(i), TOWN, today) # a little of the sea and the country next door
+	for p in r.parties: if p.kind == "army" and r.friend_me(p.o) and not p.get("gone", false): mark(r, p.p, ARMY, today)
+	for q in r.me.camps: mark(r, q.p, CAMP, today)
+	for f in Forts.mine(r): mark(r, f.p, 35.0, today)
+
+static func known(r: Realm, at: Vector2) -> float: # 1: word of today, 0: nothing known
+	var w: int = r.me.land_w
+	var i := int(at.y / C) * w + int(at.x / C)
+	if i < 0 or i >= r.me.land.size(): return 0.0
+	return clampf(1.0 - (r.day - r.me.land[i]) / FORGET, 0.0, 1.0)
+
+static func picture(r: Realm) -> Image: # for the shade on the map
+	var l: PackedInt32Array = r.me.land
+	var b := PackedByteArray()
+	b.resize(l.size())
+	for i in l.size(): b[i] = int(clampf(1.0 - (r.day - l[i]) / FORGET, 0.0, 1.0) * 255.0)
+	return Image.create_from_data(r.me.land_w, l.size() / int(r.me.land_w), false, Image.FORMAT_R8, b)
+
+# ---------- outposts ----------
+
+static func can_pitch(r: Realm, p: Vector2) -> String:
+	if r.me.get("sail", false) or not r.dry(p): return "there is no dry land"
+	var i := r.nearest_town(p)
+	if r.town_pos(i).distance_to(p) < 6.0: return "%s is too close" % r.map.towns[i].n
+	if r.me.camps.any(func(q): return q.p.distance_to(p) < 25.0): return "you have an outpost near here already"
+	if r.me.camps.size() >= MOST: return "%d outposts are as many as you can feed" % MOST
+	if r.men(r.me.units.filter(func(u): return Data.T[u.k].k == "inf")) < MEN + 60: return "you cannot spare forty men"
+	return ""
+
+static func pitch(r: Realm, name_: String) -> bool:
+	if can_pitch(r, r.me.p) != "" or r.me.gold < COST: return false
+	r.me.gold -= COST
+	var left := MEN
+	var l: Array = r.me.units.filter(func(u): return Data.T[u.k].k == "inf")
+	l.sort_custom(func(a, b): return a.men > b.men)
+	for u in l:
+		var x := mini(left, maxi(0, int(u.men) - 30))
+		u.men -= x
+		left -= x
+	r.next_id += 1
+	r.me.camps.append({"id": r.next_id - 1, "n": name_, "p": r.me.p, "since": r.day, "men": MEN - left})
+	mark(r, r.me.p, CAMP, int(r.day))
+	r.say("%d men stay behind and pitch the outpost %s." % [MEN - left, name_])
+	return true
+
+static func strike(r: Realm, q: Dictionary) -> void: # they pack up and march with him again
+	r.me.camps.erase(q)
+	var left: int = q.men
+	for u in r.me.units:
+		if Data.T[u.k].k != "inf": continue
+		var x := mini(left, Data.T[u.k].men - int(u.men))
+		u.men += x
+		left -= x
+	r.say("The men of %s join you again." % q.n)
+
+# ---------- word from afar ----------
+
+static func rider(r: Realm, from: Vector2, who: String, saw: Dictionary, words := {}) -> void:
+	var nat := r.nation(r.me.o)
+	var k: String = nat + "_hus" if Data.T.has(nat + "_hus") else "fr_hus"
+	var p := r.spawn({"kind": "scout", "rider": true, "o": r.me.o, "n": "A rider from %s" % who, "who": who, "p": from, "units": [{"k": k, "n": "Rider", "men": 1, "xp": 30.0}], "boss": 0, "to": r.me.p, "home": -1, "back": true, "full": 1, "saw": saw, "words": words, "since": r.day, "pace": 1.7})
+	if not r.send(p, r.me.p): # over the sea: a boat, some days later
+		p.gone = true
+		if r.me.get("post_bag", null) == null: r.me.post_bag = []
+		r.me.post_bag.append({"till": r.day + from.distance_to(r.me.p) / 90.0 + 2.0, "who": who, "saw": saw, "words": words})
+
+static func told(r: Realm, id: int) -> bool: # he knows it already, or a rider is on his way with it
+	if r.day - r.me.news.get(id, {"day": -99.0}).day < 3.0: return true
+	for p in r.parties: if p.get("rider", false) and not p.get("gone", false) and p.saw.has(id): return true
+	return r.me.get("post_bag", []).any(func(q): return q.saw.has(id))
+
+static func daily(r: Realm) -> void:
+	set_up(r)
+	if r.me.is_empty(): return
+	hear_land(r)
+	for q in r.me.get("post_bag", []).duplicate(): if r.day >= q.till:
+		r.me.post_bag.erase(q)
+		Staff.hear(r, q.saw, q.who)
+	var riders := r.parties.filter(func(p): return p.get("rider", false) and not p.get("gone", false)).size()
+	var foes := r.parties.filter(func(p): return p.kind in ["army", "van"] and not p.get("gone", false) and r.foe_me(p.o) and p.p.distance_to(r.me.p) < 340.0)
+	foes.sort_custom(func(a, b): return a.p.distance_to(r.me.p) < b.p.distance_to(r.me.p))
+	for q in r.me.camps.duplicate(): # does anybody come for the outposts?
+		for p in r.parties:
+			if p.get("gone", false) or not p.kind in ["army", "van", "band"] or not r.foe_me(p.o) or p.p.distance_to(q.p) > 11.0: continue
+			if r.men(p.units) < 60 or randf() > (0.65 if p.kind != "band" else 0.25): continue
+			r.me.camps.erase(q)
+			var saw := {}
+			Staff.note(r, saw, p)
+			var words := {"head": "The outpost %s is lost" % q.n, "t": "%s came upon the camp. A few men got away." % p.n}
+			if q.p.distance_to(r.me.p) < CLOSE:
+				Staff.hear(r, saw, "Outpost " + q.n)
+				Staff.file(r, "camp%d" % q.id, words.head, words.t, [], true)
+			else: rider(r, q.p, q.n, saw, words)
+			break
+	for f in foes: # whoever has seen them sends word
+		if r.seen(f):
+			if r.day - r.me.news.get(f.id, {"day": -99.0}).day > 1.0: Staff.note(r, r.me.news, f) # with his own eyes
+			continue
+		if told(r, f.id): continue
+		var from := Vector2.INF
+		var who := ""
+		for q in r.me.camps: if q.p.distance_to(f.p) < CAMP:
+			from = q.p
+			who = "the outpost " + q.n
+		if who == "" and f.p.distance_to(r.me.p) < 220.0: # friendly towns and generals only write about what may concern him
+			for p in r.parties: if p.kind == "army" and not p.get("gone", false) and r.friend_me(p.o) and p.p.distance_to(f.p) < ARMY:
+				from = p.p
+				who = p.n
+				break
+			if who == "":
+				var i := r.nearest_town(f.p, func(t): return r.friend_me(r.towns[t].o))
+				if i >= 0 and r.town_pos(i).distance_to(f.p) < TOWN:
+					from = r.town_pos(i)
+					who = r.map.towns[i].n
+		if who == "": continue
+		var saw := {}
+		Staff.note(r, saw, f)
+		if from.distance_to(r.me.p) < CLOSE: Staff.hear(r, saw, who)
+		elif riders < 5:
+			riders += 1
+			rider(r, from, who, saw)
