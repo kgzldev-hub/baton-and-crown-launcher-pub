@@ -773,7 +773,7 @@
 			20
 		],
 		"main.gd": [
-			"6ef2078a2bd6a688ff0e7ad82aeb117b8b5289d7feef26be754ecae301d6d5a4",
+			"122a9f6a8f44174a9dece1372c1a205756c950339e6b44d5dd0b299b1d872c70",
 			180484
 		],
 		"main.gd.uid": [
@@ -1381,8 +1381,8 @@
 			476
 		],
 		"sound_box.gd": [
-			"c9db553f8f7d407e97870f904bc8cac99b3e36b767f9285db0d90845471f8a68",
-			24464
+			"2f5530f3b09921423efd5411bfe31c865bbefb9c06d7cd2794c2400bf8d4d6d5",
+			28606
 		],
 		"sound_box.gd.uid": [
 			"c59cc0fa2fd983c56bc0d9da8f92c96e8a7339a75a1991c95fa34a6fd16704d8",
@@ -1481,15 +1481,15 @@
 			9479
 		],
 		"tools/ntw/music.gd": [
-			"e00b7ba5fdb9d0b3f12573d6481f2affa0fddfeb711d7d59d344ff835a8105e9",
-			5728
+			"85174954b86d37ce07de1899ee0e533ea7e59ca28dec5fb61087661f39e4eb99",
+			8135
 		],
 		"tools/ntw/ships.gd": [
 			"82bafaee66a4878e6198253c1bf650069f22cad75b0539c9010772bba6fc06bd",
 			16698
 		],
 		"tools/ntw/steps.json": [
-			"25ba0ebd1dde49172edd4b01d283cfb6c42e69bde8e01dbb99d262dfdbf4fbab",
+			"61c9128430cc2c99826dbbaf90507ab15e289127a9b56265776cdea1cf1ad6df",
 			3781
 		],
 		"tools/ntw/voices.gd": [
@@ -1622,6 +1622,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "# The encyclopedia\nPress F1 on the campaign map, or the new round button \"Book\". It has pages for how things work, every nation, its head of state and generals, your officers, towns and regions, every kind of regiment and every battery. Type in the box at the top to search all of it, and pick a nation to narrow a list.\n\n# Names are links\nEvery gold name in a page opens its own page, and the arrows at the top go back and forward. Right-click a town or an army on the map and choose \"In the book\"; a regiment's card on the Army screen has the same, and so have the nations on the Diplomacy page.\n\n# Only what you know\nOf an enemy army the book says what was last reported to you and how old the report is, or that there is no report. Foreign towns are described in words, your own in figures.\n\n# A guide that fits the game as it is now\nThe old help text is rewritten: \"Your first days\" tells you what to do at the start and what to read next, and there are pages for supply and being cut off, winter quarters, prisoners, the peoples of a town, roads, rivers and bridges, and the rules the computer shares with you. Nothing is forced on you and the start is as it was.",
-	"version": "0.086"
+	"notes": "Version 0.087\n\nThe drums of the mod.\n\n- After you order the bayonet, the drummers beat the advance while the regiment walks at the enemy: the mod's recordings of a whole corps of drums, which the game had missed until now. The fife is silent then, and the drums stop for the final run and the shout.\n- No bagpipes any more. Highlanders march to The British Grenadiers like other British foot, and that march is Britain's alone.\n- Two marches of poor quality are out. Spain marches to two others for now.\n- The short roll at a change of formation comes from the mod's drums too.\n- Bands are louder, four can be heard at once (two before), a march goes on where it would be by now instead of starting at its first bar each time, and after a pause a regiment begins the next march of its nation.\n- The launcher builds the new drums from your own Napoleon: Total War with the mod the first time you press Play. Without the mod's battle packs everything sounds as before.",
+	"version": "0.087"
 }
