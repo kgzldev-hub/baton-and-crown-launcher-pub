@@ -2,1662 +2,1662 @@
 	"files": {
 		".godot/global_script_class_cache.cfg": [
 			"3a0ddb5c0614192ecff7e98ba5d4aa790ef0185a81363c066b43e0ba640e1134",
-			14901.0
+			14901
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.md5": [
 			"cabcfe07b52949cae62d8e890c803c39046c63c4caf09c548366022ca1d993ff",
-			91.0
+			91
 		],
 		".godot/imported/birds.wav-3f1b9fd214519959eb716d5f1dfb06a8.sample": [
 			"ab700e1a88b0df3267efa89eb9e9deddcb9bcf732605f07ce4bc81fc7239a8b1",
-			375163.0
+			375163
 		],
 		".godot/imported/bugle.wav-02530f15f63e2a38f3612cc36613ecb1.md5": [
 			"e41f3a3402f5b721b228d557c0c8010b1a2abbf0a69fc06f2402ac746774bf9a",
-			91.0
+			91
 		],
 		".godot/imported/bugle.wav-02530f15f63e2a38f3612cc36613ecb1.sample": [
 			"4b5c0f3682ce6e05dc5b3ad7415f3ae4411f6b240b35ed5592631c9fe87145c7",
-			41435.0
+			41435
 		],
 		".godot/imported/cannon0.wav-5232ae45531778ba08afb355c3220716.md5": [
 			"a886fc0a817ab196915a17c3856517cc10dab1691603dc34fff2bd251aeb073d",
-			91.0
+			91
 		],
 		".godot/imported/cannon0.wav-5232ae45531778ba08afb355c3220716.sample": [
 			"4c4e11abfc4ddb73647e826923c7132766b2fcc7d04aae0100b9317f55124403",
-			64651.0
+			64651
 		],
 		".godot/imported/cannon1.wav-5d76c373a29549ff805053c9733ce562.md5": [
 			"70e505d3a44895c41354ece6684ebe008761e9b7233bca67624e742ca312eab0",
-			91.0
+			91
 		],
 		".godot/imported/cannon1.wav-5d76c373a29549ff805053c9733ce562.sample": [
 			"cfb29acdff8591c1ee8d11f8770ee0cea79035c2b327dbd3e7f8fbe9f287d347",
-			64651.0
+			64651
 		],
 		".godot/imported/cannon2.wav-001bee44d15a11bee230c4ebba6c2518.md5": [
 			"c0a046464d196e1128fc2dfa51bcdbc0fd417559e72c229c5ea2da7cd10af829",
-			91.0
+			91
 		],
 		".godot/imported/cannon2.wav-001bee44d15a11bee230c4ebba6c2518.sample": [
 			"42275a021dd7c223ccc8dab623dad6ab7d977420e219f5eb2eaffc8ebe953931",
-			64651.0
+			64651
 		],
 		".godot/imported/cannon3.wav-5001001453657c8300ba56277d2137f1.md5": [
 			"599e5923cac99ea05276ef10cc74bfc74870ee8af931e6b50770fc933b1782aa",
-			91.0
+			91
 		],
 		".godot/imported/cannon3.wav-5001001453657c8300ba56277d2137f1.sample": [
 			"3b38e54d08c2436c198e4307d41b83df0ff0f26c12c9579d4faf95bd4c872e0f",
-			64651.0
+			64651
 		],
 		".godot/imported/cheer0.wav-2381270b28e68a5c183e88059ef484f6.md5": [
 			"27738df4c956bd2f5ca8711dd8adcf48fe635ceec69cb99ba96bbe64690561a7",
-			91.0
+			91
 		],
 		".godot/imported/cheer0.wav-2381270b28e68a5c183e88059ef484f6.sample": [
 			"54dd8e10c5a08fd7448147902bf6e5905ab42420cad32226de319fd0d4039b81",
-			64651.0
+			64651
 		],
 		".godot/imported/cheer1.wav-1a0021c981ba598bac73ab2f56d68437.md5": [
 			"dca4357a39e8ede3e707a6c330c1afb408055ca0c8f70255bdbcef6cc0963616",
-			91.0
+			91
 		],
 		".godot/imported/cheer1.wav-1a0021c981ba598bac73ab2f56d68437.sample": [
 			"6da55736589aea119036c125c1d8b3dd1e2bb5694040fc912076a362b6161a22",
-			64651.0
+			64651
 		],
 		".godot/imported/distant.wav-808abc335820675b30320b4bef29933c.md5": [
 			"d716d7fe8e4ccfc07db232712154490b2068c5a2bad51df38e8d5ae7ffd7bb9e",
-			91.0
+			91
 		],
 		".godot/imported/distant.wav-808abc335820675b30320b4bef29933c.sample": [
 			"dc2eaec645d821d5addbb6e8f6a75c2415835c5f4084e8fc40aa1cd522cad2ba",
-			357331.0
+			357331
 		],
 		".godot/imported/drums.wav-7c0c963439fefcb78c3f33f278d1950b.md5": [
 			"ed13988d5a6060a3634b915522e1c2d26a56cc563f86007348452fcaaae46e6d",
-			91.0
+			91
 		],
 		".godot/imported/drums.wav-7c0c963439fefcb78c3f33f278d1950b.sample": [
 			"0140ab460fee1395d49f0999f1a27e0f59c36db8b3a7132234dd38ce08510b8a",
-			164587.0
+			164587
 		],
 		".godot/imported/hooves.wav-9887cc925dd3ea3e828a777d991e9fdd.md5": [
 			"1f5659aacfc71e8f5dd422876e51d24aaa32bfba5b4022953f9a6ce9b395729a",
-			91.0
+			91
 		],
 		".godot/imported/hooves.wav-9887cc925dd3ea3e828a777d991e9fdd.sample": [
 			"5a09e81b5b3566c6becc6cabf7cb68a6be64a7ff628a3633127806bdc856ea8b",
-			73571.0
+			73571
 		],
 		".godot/imported/march.wav-138181b80b61bff81395d690102e1cbc.md5": [
 			"5f6ecfbc71ed5843456c4f2819512e363893598056c7ca644a395295bccdbaac",
-			91.0
+			91
 		],
 		".godot/imported/march.wav-138181b80b61bff81395d690102e1cbc.sample": [
 			"fe5988da7a717e5a556f9280c605d2019394c78fb6011228fa838877f5e3f305",
-			82483.0
+			82483
 		],
 		".godot/imported/melee.wav-e5c2ec8c35c7910469f3719b315e1496.md5": [
 			"c1123bd6c43fff4684e51af91499d74ebe5802cc688381a66b504c3935bf3e34",
-			91.0
+			91
 		],
 		".godot/imported/melee.wav-e5c2ec8c35c7910469f3719b315e1496.sample": [
 			"dad9e8aa32c8d869b0f1427f03316427920616243e5a921ad81f37e37f808d8c",
-			100339.0
+			100339
 		],
 		".godot/imported/musket0.wav-8b585c6376a356643d389f888830728a.md5": [
 			"91b2fe10accc2f841a24fd5de3859ebaf15420bd665ade55fbb137cf367dc715",
-			91.0
+			91
 		],
 		".godot/imported/musket0.wav-8b585c6376a356643d389f888830728a.sample": [
 			"2f04bbf373a642eb970f2b30e9faaa3e5ca280085cce614b010d8fa6fea5241b",
-			29851.0
+			29851
 		],
 		".godot/imported/musket1.wav-6b3cd7474de3d1ef14037d7de52da20a.md5": [
 			"8710ed831ac5a1d14dcc5cdc8c450a806bc9a8dbcb3d9353d4959c882dcddff1",
-			91.0
+			91
 		],
 		".godot/imported/musket1.wav-6b3cd7474de3d1ef14037d7de52da20a.sample": [
 			"d75564780095ce564babecd2528ac43ca942deac3b541d1e0f76eb9c9383786e",
-			29851.0
+			29851
 		],
 		".godot/imported/musket2.wav-6f95fd215ea5213d2067c780be19718d.md5": [
 			"2fc8af9d6e2ffd77f10302778408dad399b2d024f22a12191ec703d9410c5f41",
-			91.0
+			91
 		],
 		".godot/imported/musket2.wav-6f95fd215ea5213d2067c780be19718d.sample": [
 			"0b5550486eb1e196f064ec89f03647883cdde1a49a09ff56513f0e2d796888a0",
-			29851.0
+			29851
 		],
 		".godot/imported/musket3.wav-fbe5521d558bb5dc950bdd40ba1d41ca.md5": [
 			"480df2fb138fc24d75fe56924677e3d6e8aeb778991639ab659460706c71e2cb",
-			91.0
+			91
 		],
 		".godot/imported/musket3.wav-fbe5521d558bb5dc950bdd40ba1d41ca.sample": [
 			"4ffa9ff63909af32cf05b89b7faa28959e42a0b2f3afecae95c6248379789048",
-			29851.0
+			29851
 		],
 		".godot/imported/musket4.wav-0f5e71690e9261b5a2c6105d32240659.md5": [
 			"27fea9037ab286297ce43e8038c04fa46c88a053e019f49dc3f828fc6da7bef6",
-			91.0
+			91
 		],
 		".godot/imported/musket4.wav-0f5e71690e9261b5a2c6105d32240659.sample": [
 			"027ef9c9a843fc3517f42e278b5d366fdb61b8379f4866ec17b80dcae1d8d75d",
-			29851.0
+			29851
 		],
 		".godot/imported/musket5.wav-3a36d9680640247ac4ef1b104936bbd1.md5": [
 			"ef8baef09094930377c50b3ca9062de5d0acaf6134deadfe541d383ae6c2a5e4",
-			91.0
+			91
 		],
 		".godot/imported/musket5.wav-3a36d9680640247ac4ef1b104936bbd1.sample": [
 			"d533fe22b5751bd7712743305626fa4831a6e190b72efb45e4a63829e5e3f05e",
-			29851.0
+			29851
 		],
 		".godot/imported/relief.png-aced4f87e0e07fca88eea992adb5ffb7.ctex": [
 			"0d525435335d14dd81095d2a29769104610ee53f5050ae6e3490f8501faea5eb",
-			3416444.0
+			3416444
 		],
 		".godot/imported/relief.png-aced4f87e0e07fca88eea992adb5ffb7.md5": [
 			"b75bcf0c8b14c2b205f6c79007f70794a41646640050549f50ccf31ab330c3f1",
-			91.0
+			91
 		],
 		".godot/imported/thud0.wav-530fbc46ce05519f1d6d9d5aad32686c.md5": [
 			"07e59efe897f32b667105ddb92e59f5852a660a8cd3851ccd35c5e2ce6ce429f",
-			91.0
+			91
 		],
 		".godot/imported/thud0.wav-530fbc46ce05519f1d6d9d5aad32686c.sample": [
 			"b7b6be5e1a984e1b418bf38229d37b9167140eff437d2cdf33dd977aec52ce26",
-			16451.0
+			16451
 		],
 		".godot/imported/thud1.wav-660fc70c881a4f11a7b9dbc222c4dd3e.md5": [
 			"c448fffbf9bebc4ee278ba01d8895e7b7e417208d21cef9f2bde948444a7734a",
-			91.0
+			91
 		],
 		".godot/imported/thud1.wav-660fc70c881a4f11a7b9dbc222c4dd3e.sample": [
 			"24f192f790e9b458cc5b40aaed372f2d47b16aa48aaabbf6dc4fdca66473e5e5",
-			16451.0
+			16451
 		],
 		".godot/imported/thud2.wav-f259a84ab212289cf1d72ccc9bc06c66.md5": [
 			"3c6395cf363a06757154bcc1e3885bfe236d7f2c20b4d0cd2db92358a992ab0e",
-			91.0
+			91
 		],
 		".godot/imported/thud2.wav-f259a84ab212289cf1d72ccc9bc06c66.sample": [
 			"0434ed06feed64cabf8211ff24b530f21aba33c7536f370ec8df5339da96c600",
-			16451.0
+			16451
 		],
 		".godot/imported/volley0.wav-68fb984d4d19f063ba59edbb40935aa5.md5": [
 			"2a130b2e8c1be08ceec6a292bcebc41bea582008a9b977decc924da7e36d4e4b",
-			91.0
+			91
 		],
 		".godot/imported/volley0.wav-68fb984d4d19f063ba59edbb40935aa5.sample": [
 			"fe1be4e10475fed25d53316f7e8aaaaa5d88881a9763da9b7927b6460fda1ea1",
-			57499.0
+			57499
 		],
 		".godot/imported/volley1.wav-c94c13682b0d60d63e5559fbb7c4a962.md5": [
 			"c49641f8a125012d1c02920ec1543068176342c8148249c69d1aeafc928bf473",
-			91.0
+			91
 		],
 		".godot/imported/volley1.wav-c94c13682b0d60d63e5559fbb7c4a962.sample": [
 			"4f421a88045049982c88d41ef08529eac96d38dc1880fad7a83a3bfed9177eb3",
-			57499.0
+			57499
 		],
 		".godot/imported/volley2.wav-8d643d9d234e60cf745f12146e4ac0bb.md5": [
 			"3b03040f70c4e43248aaa6f1cc145dac1332bc67f46390b68e7bb46725baf645",
-			91.0
+			91
 		],
 		".godot/imported/volley2.wav-8d643d9d234e60cf745f12146e4ac0bb.sample": [
 			"f9c195209a206a0f5c6c5ed65a793efa27b31a87cc24bc004281f1ca1d1f98b0",
-			57499.0
+			57499
 		],
 		".godot/imported/volley3.wav-9bc488b1615cf9aec9ead8fcdb39a0d6.md5": [
 			"9af0f0a4037fef16c958d22a6a069e0ef2583d02638cef025d94e81cb84653a6",
-			91.0
+			91
 		],
 		".godot/imported/volley3.wav-9bc488b1615cf9aec9ead8fcdb39a0d6.sample": [
 			"74a76b3172616ae4b08a92c2994f19ca5c564c87b09a9dd97e6cb91e5b3d8a3d",
-			57499.0
+			57499
 		],
 		".godot/imported/whizz.wav-ccbf866b3bf2a227776d820de56b659f.md5": [
 			"f9b25458a96d43d37721f53ab2400d13807e6e9558bea9280b7e15d983695e93",
-			91.0
+			91
 		],
 		".godot/imported/whizz.wav-ccbf866b3bf2a227776d820de56b659f.sample": [
 			"f4de956035c6390c9e60dd4f2e3cd991b275bbe6a4ac857ea7b7df481bdfc50e",
-			18235.0
+			18235
 		],
 		".godot/imported/wind.wav-7144a825068a3afa1dda27909edb30f9.md5": [
 			"b0078faa0d93d69d012989e83602cd6c8507f72df27b4140297a6cffbcf21b60",
-			91.0
+			91
 		],
 		".godot/imported/wind.wav-7144a825068a3afa1dda27909edb30f9.sample": [
 			"236e2858ceca4f9bcb5cd65d1202706250a1c20bfe449d90d5c46d6d2f7d21f6",
-			428707.0
+			428707
 		],
 		".godot/imported/zones.png-871239ab4f7c23ae3b0f1d3dcba74514.ctex": [
 			"c2b8147f1f734a2b102af7d7e496990782238033845bc5d88cfb67a7a38626f1",
-			53312.0
+			53312
 		],
 		".godot/imported/zones.png-871239ab4f7c23ae3b0f1d3dcba74514.md5": [
 			"79dc077fb0775f85a6030ec5a0bad2d5d44c760dec8054a8935f7895bb395de6",
-			91.0
+			91
 		],
 		".godot/uid_cache.bin": [
 			"fe32837a6b57fcb0f3ef76867a4d4bfd7a7d9acd5a625a156651f6a5c7e08da9",
-			4856.0
+			4856
 		],
 		"abreast.gd": [
 			"ba787cff0fa2159f7441107614af5392e543e65398e5d6bdf83f12ea8b289775",
-			20046.0
+			20046
 		],
 		"abreast.gd.uid": [
 			"570e0c63324f301a52dd765c0ec140a6ed7420327cfd6a0ede5b8112092aa5f6",
-			20.0
+			20
 		],
 		"adc.gd": [
 			"9e075a022440cf0f32a522942cbe6532c21cbf6f894dd328ade6f012f5621564",
-			5915.0
+			5915
 		],
 		"adc.gd.uid": [
 			"072d35b7538ead3cd01ab3d4b1c74c01663ad9dbb8c1a8c2a0ba68d16d1a5884",
-			20.0
+			20
 		],
 		"aid.gd": [
 			"41b6da6ad14050371ff0cdf824f08df25b2f55d90d2aeebb56e3f4015c7ab8c0",
-			14018.0
+			14018
 		],
 		"aid.gd.uid": [
 			"00bb13f05b41f2ea05b4172f45d47c6a1d7f25dcea274346936145e2ca2e3470",
-			19.0
+			19
 		],
 		"aide.gd": [
 			"e3fa75ba433f926d982e4b8049978a606b12616777fded14fa443390e501e88e",
-			6567.0
+			6567
 		],
 		"aide.gd.uid": [
 			"8441b0353407caf0dce4ce924fb83e02a262666e9025b7c1db383886288ce128",
-			19.0
+			19
 		],
 		"annals.gd": [
 			"99fe4dd16ed49dbf7909a24ca9f12ddb672f0f603d4a6072706550a9a9129d58",
-			6832.0
+			6832
 		],
 		"annals.gd.uid": [
 			"791db734f7c82600da619ddf2f97ea8c6ee2d968a8fe36828ae5e645fddd1205",
-			20.0
+			20
 		],
 		"arms.gd": [
 			"02303c7aaae16d9d2dbf02b1cafe89fc3b71f17a5390a6f772a6b066a70c4406",
-			12850.0
+			12850
 		],
 		"arms.gd.uid": [
 			"c5bd6d38e45b7c6feebe207dae7dd7cd8ded0cc5197189b16a7f8724fe698812",
-			20.0
+			20
 		],
 		"battalion.gd": [
-			"c3dd0eae53cf5ee5ec6cb4b46989817ebe611cdaf98d110d1c39829f4a067cf2",
-			171459.0
+			"1681ba154e817111c54e5035b837d1fce1d8b2b4d4d3b4f413ab581c2a2779bb",
+			171793
 		],
 		"battalion.gd.uid": [
 			"ae70a858dd4ba88783e1ed98424f41df52e90a952859a27a5f1e6f3fb17b096a",
-			20.0
+			20
 		],
 		"battle.gd": [
-			"ac39cbdf44d582ce3724ffaaeb2b4ed7b6763fe3ba28000ab320224728e1a939",
-			123187.0
+			"a27482f57c220f0a0bafcb29c319a13058479ac5b220b312d323707ed3d4a47f",
+			126162
 		],
 		"battle.gd.uid": [
 			"e30477a0057833f08a6f0d061d5dc669cd8d1b6f676bf0953884b3aa8260bc34",
-			20.0
+			20
 		],
 		"body.gdshader": [
 			"d081eb363447cbf85609f7cfc1e8620ff0ebb3c927b53122deec343be3a077c6",
-			10140.0
+			10140
 		],
 		"body.gdshader.uid": [
 			"fb2ead07410e51cb41500b946b6bdeb349b0b0a595c5432f6329e93522a4b521",
-			20.0
+			20
 		],
 		"camp.gd": [
 			"d9fee1a617f623f3f984ad6e20f344c1bce4a7ba6cf4c52ff19173caff25fec7",
-			27407.0
+			27407
 		],
 		"camp.gd.uid": [
 			"9f77a41f1fe6a9884851ab975a797434f117430faa88e410117389de56c1272a",
-			20.0
+			20
 		],
 		"campaign.gd": [
 			"2a52dbd464b846c4fb85a70a50443fc087da8625abcab5da873503831547e69f",
-			245841.0
+			245841
 		],
 		"campaign.gd.uid": [
 			"396aeb86e76ba8d6571bd8527db99881f0dc908461be4ff6236a24196031a208",
-			20.0
+			20
 		],
 		"cannon.gdshader": [
 			"3108c69116ed6efa71a0f613a7ede8f3b4525fe2e83ae78d6167d4591c43a41d",
-			1622.0
+			1622
 		],
 		"cannon.gdshader.uid": [
 			"dc344b8ad830f263ee759e7e85789277cd6af6869ee307214b1c158beaa5a37e",
-			20.0
+			20
 		],
 		"captive.gd": [
 			"f005db9430f0e7699b662147c149405800fec63f6d3d853be7a8fda227eee748",
-			1440.0
+			1440
 		],
 		"captive.gd.uid": [
 			"eaf2650707aa6ed6360c82bdb853f06d08c9c4a20515eae2ddeb56a6fca2bc7b",
-			19.0
+			19
 		],
 		"census.gd": [
 			"9746220168fae2fb1a4878cf958e8128baccf18356fdf5852305eaee6e20d1c6",
-			21125.0
+			21125
 		],
 		"census.gd.uid": [
 			"dd6016f7b91957efa702b35c9bc7fd59d2a045e0055989ac5cb9752fcee47b97",
-			20.0
+			20
 		],
 		"chimney.gdshader": [
 			"ed88bc6a6700842e3ff664b2bdda95f5c91e60a4854f1a57fdab4362121d3e02",
-			992.0
+			992
 		],
 		"chimney.gdshader.uid": [
 			"e91ced722c4da8966c10c6062689f63337f71be01553c1681764447ff0e44014",
-			20.0
+			20
 		],
 		"city.gd": [
 			"4e79de22450f8c1c345ed060f60682d4b54169bc6e511e374954b1a3a69512c0",
-			25766.0
+			25766
 		],
 		"city.gd.uid": [
 			"d4a77e5d9c0e55a7073b3bf635dad4a98b3c2b9e0e3f2c86b5269ebe52ecd348",
-			20.0
+			20
 		],
 		"conf.gd": [
 			"bf854d803c952aa1e1b852f12bd5ff14a8a86b443a4737df6c5ebf90a698f8d2",
-			19604.0
+			19604
 		],
 		"conf.gd.uid": [
 			"cc5e93268ac2b9a42f96fa9146ab34678e3740949af311a666f941509a23f36b",
-			20.0
+			20
 		],
 		"congress.gd": [
 			"991aa1a18fdf74c250497688654d739ba847c798c7bf0976e92b3ca49b7fceb5",
-			26941.0
+			26941
 		],
 		"congress.gd.uid": [
 			"f455b2ecbee765578a6654545e611e253e52e5422f0575650f310ab26885fdf5",
-			20.0
+			20
 		],
 		"courier.gd": [
 			"88a38a2be2d03324fc88a7aa47113088e07f90dbd9a5f2f6fa2015e21036fe65",
-			1585.0
+			1585
 		],
 		"courier.gd.uid": [
 			"e494ed5bc6534811542b12e2262583f8af9a6541024c14579459fced2fb0d59c",
-			20.0
+			20
 		],
 		"court.gd": [
 			"08656486eff30e22ea8432bdf3f09cbf5e51d8ce3927fae443b64604c500e069",
-			24884.0
+			24884
 		],
 		"court.gd.uid": [
 			"f138545b8adfd250fa1f011e8bd844a4c0560e69875f9563f6d1e4bcee59d04b",
-			19.0
+			19
 		],
 		"creator.gd": [
 			"701ea336a67077748e9b02b96ed41cfeddfea593332ea62a26136f9451a1a5e2",
-			12674.0
+			12674
 		],
 		"creator.gd.uid": [
 			"658c8f2afe78c67cf1034c189821536275227e92c342c516c207ab4266f66e91",
-			19.0
+			19
 		],
 		"crown.gd": [
 			"568074b99e490c8a6476b36907ef8cb7932615c3828253f59f6174949e66f4d1",
-			9877.0
+			9877
 		],
 		"crown.gd.uid": [
 			"000d9e6042efc23b56a5cfffef5d173de6a88cdad88552a041203a3d1338f3d5",
-			20.0
+			20
 		],
 		"cursors.gd": [
 			"b910cc88e570ea97e0072bfa77ce70314f07d2708b7d846191c92f812dc89bf4",
-			2733.0
+			2733
 		],
 		"cursors.gd.uid": [
 			"1f7fdb29b8a56d81233954e66eb5421718751c95a628109d99461de8ea8174de",
-			20.0
+			20
 		],
 		"data.gd": [
-			"1bff7941d980a5ac851094e77a3ff78fa514b10cd49dba090d002dcf9fd396bc",
-			49303.0
+			"cfbb321025052684ad5de3fce9dac9fd332da234b9e6c29f5b9a766ae2887c0e",
+			49817
 		],
 		"data.gd.uid": [
 			"6ce8d57486cfdbdb4c6e9e615ee1d964bb461c4c7f0de5e9afb5fe29c6b3a66f",
-			20.0
+			20
 		],
 		"diary.gd": [
 			"8eebfb20ae53181bee7a5ff1aa6fd3975192bc77de48ba77f3a497f51a2a214f",
-			8141.0
+			8141
 		],
 		"diary.gd.uid": [
 			"7b534c6283533aa89ecf3ab88c6dc0866db0a5ae1f11a5978ecce0dccd89ed51",
-			19.0
+			19
 		],
 		"digging.gd": [
 			"1202c8646fc127a08a47ce15683e05ac14d93917584fb7255b03735f29b652bb",
-			17464.0
+			17464
 		],
 		"digging.gd.uid": [
 			"1ac2e237b97612a9dc218506720bf5e18e34944a86932360b5fd782f39f50a8b",
-			20.0
+			20
 		],
 		"drafts.gd": [
 			"6011f0f598df84ede479c25ba94dbcb70d9571341e111f64ad5e839908d9f176",
-			9780.0
+			9780
 		],
 		"drafts.gd.uid": [
 			"b589620fe794b36c8b1bb89a1bc4eeed69fd353dd3c4401962cb68970b57c151",
-			19.0
+			19
 		],
 		"dusk.gdshader": [
 			"1245de9e5ec1d03d7230e9433e774b42f39dc8ac4d97ec6a8ecd5e406ff6567f",
-			2009.0
+			2009
 		],
 		"dusk.gdshader.uid": [
 			"cb5aec543c2912d3958991600296f9304ec4230205c023dc0a100dfd2542ea76",
-			20.0
+			20
 		],
 		"envoy.gd": [
 			"2c7e4c7e22f97e986110a1563925ad80a94b14b7cd6dfaead891c4e2c8f7a651",
-			10221.0
+			10221
 		],
 		"envoy.gd.uid": [
 			"45be9ac1036e6f999e06b3b765d09364a6ef570321f2e04f6bcb1099e4d0ca45",
-			20.0
+			20
 		],
 		"fair.gd": [
 			"9f0eb1b88a6a5cf23bc3dc849acaba0f73e636736ae703106967ebad975460dc",
-			20434.0
+			20434
 		],
 		"fair.gd.uid": [
 			"79ffb36802717b616a453fb4ed2742a6779d01e10a0ce03d74830307df8f6e77",
-			19.0
+			19
 		],
 		"falling.gdshader": [
 			"71971f697d234d0aff6a401acc60d6859409bae8237669f8fb6f74f621e870ae",
-			1674.0
+			1674
 		],
 		"falling.gdshader.uid": [
 			"326e589aece2a52d907ad1737bd83ed97f7f2351683a10a9332c2f91a0757a02",
-			20.0
+			20
 		],
 		"far_tree.gdshader": [
 			"d56833b2fb20c9031ebfd9f852f943da7ef3bea4aa8689174d25d39bc3d23bed",
-			1167.0
+			1167
 		],
 		"far_tree.gdshader.uid": [
 			"73022ad257122edc7a9bda6ffe068cf159c3f7620b8d46ab0c65e12e23eaf8ee",
-			19.0
+			19
 		],
 		"fate.gd": [
 			"27d1aa8d823726c7d3432c80c97d9e5ac3e875125020a600ba0ebcb5e706a030",
-			11440.0
+			11440
 		],
 		"fate.gd.uid": [
 			"ee79c6e8cad8558824e1c5f16422bf02b038117c1e12b2b34788489bb585946a",
-			18.0
+			18
 		],
 		"fieldground.gdshader": [
 			"e1b7371372358490483653ff2c1ae47a9c07ec2610054f4a68b7730ed9f9992a",
-			6285.0
+			6285
 		],
 		"fieldground.gdshader.uid": [
 			"58814c910b2f621696718394aa016f3f939e2de558e01dbf06b1834434f229cc",
-			20.0
+			20
 		],
 		"fields.gd": [
 			"b6bca4bd152540e73acb06894bf1a5ca3af76a9b411b9a28ad588e5f2034e258",
-			13203.0
+			13203
 		],
 		"fields.gd.uid": [
 			"b1c10e2e9f96a09a082bd49ad73fa16856368b011c5bb52c38e492bba4e94355",
-			20.0
+			20
 		],
 		"figure.gd": [
 			"2d2c5e398226427c0b7336cdef452411905c12da78e4889df78b98510c5404b5",
-			6230.0
+			6230
 		],
 		"figure.gd.uid": [
 			"4b5a7daf9da25fd916f528a9b9e5609cdbba9b6118ff90be3eb6606d2b23b3db",
-			20.0
+			20
 		],
 		"flag.gdshader": [
 			"2ec02cc559c814bebc4f7d49dab533184ba305a56de20b955d5331d8729d3592",
-			829.0
+			829
 		],
 		"flag.gdshader.uid": [
 			"b646cef1f354cdba617107ff6a780d96d69455e8cabb6815e4120e980fd8694c",
-			20.0
+			20
 		],
 		"fog.gd": [
 			"eb51bd3c8b54206ceb7df6754469f538d1de18777d2f0b740f0acf0069e7538e",
-			16058.0
+			16058
 		],
 		"fog.gd.uid": [
 			"06c93c12f7d3357e6abdfc593f3abd76cfc1a74e927f10917cead063f27f188a",
-			20.0
+			20
 		],
 		"forage.gd": [
 			"7f9d6bc4f2a22e980a79074514bfbedd030e5175cf9b653a54c6f17ee3f93e98",
-			9694.0
+			9694
 		],
 		"forage.gd.uid": [
 			"9ff28a10520e4a434036fc2d86acc20b6ac73402911445b2416eacc884e8939a",
-			20.0
+			20
 		],
 		"forts.gd": [
 			"4666a25854cc818fcbe1871fbd057aaf18380e48747950f8321c73eb13b8e423",
-			13398.0
+			13398
 		],
 		"forts.gd.uid": [
 			"ef8cb58c7b0f70b60836f6d531abb3ab7281d106e02f4324e68d256ea26390f5",
-			20.0
+			20
 		],
 		"fps.gd": [
 			"703ec39173e85cf037e58edcccff6c1a9bba817c58770da0cd988e5f993d0b45",
-			1518.0
+			1518
 		],
 		"fps.gd.uid": [
 			"c13f0bf964e0005917e1d0e7fa442527fcc0d0aea74514bda539cd24dc87fc42",
-			20.0
+			20
 		],
 		"fx.gdshader": [
 			"96c22f98b1b059719c4aa5e338ccd84c17da5374c73d60bae0baac37a07c9436",
-			6932.0
+			6932
 		],
 		"fx.gdshader.uid": [
 			"8d55922b649beaae87fd901ee8f06055dab532b2c4ca89830d195412814db0c1",
-			19.0
+			19
 		],
 		"general.gd": [
 			"fc9ec687c76748ac517b72d8a05d675c9209175d254868bc9b54e1fc445398b5",
-			73087.0
+			73087
 		],
 		"general.gd.uid": [
 			"78eafe854c84af755a868370c047450e8095f233de333c5e13e90f74f8dcebe7",
-			20.0
+			20
 		],
 		"gilt.gd": [
 			"92930a3af3611ded168655c6ad420472a459d29562bdc74a437f16b99bd0daf8",
-			14238.0
+			14238
 		],
 		"gilt.gd.uid": [
 			"49fe23402e42c2c717e6d95c0291832863f2f6528e043ee1f610d83b71670cb0",
-			20.0
+			20
 		],
 		"grass.gdshader": [
 			"c021d5a1d71ca5623b0b08367b6413aebb422c8cc8ffc275a55e26d1feebeb5e",
-			3346.0
+			3346
 		],
 		"grass.gdshader.uid": [
 			"6774b526e29945e12cce731b0b9e8c9a3207b266f32c24aca28be091d97a0c30",
-			20.0
+			20
 		],
 		"ground.gdshader": [
 			"a75c9e5d0d11ecfb27a2702682abb9739e57570376938e97f00be77d62fd7364",
-			1984.0
+			1984
 		],
 		"ground.gdshader.uid": [
 			"9b155b1ee461436b8999a3c72ea219d273e5c925e65d640aaee675f985482361",
-			19.0
+			19
 		],
 		"ground.gdshaderinc": [
 			"131089570dfcd95f3e6d29d2464340fd4d52cfca7b0293d6bc516f4ec7b75601",
-			3437.0
+			3437
 		],
 		"ground.gdshaderinc.uid": [
 			"7f1a3fa632dda92322a9ad271087308100bf375d67a3fa50149a064e429b0e5f",
-			20.0
+			20
 		],
 		"grove.gd": [
 			"fc39438888b1807b5571d5da8c52e393fd786dd0566a3e4aeba94e926283c226",
-			8330.0
+			8330
 		],
 		"grove.gd.uid": [
 			"d35d7360aced4a674c2eb4848ba8fe288222bcdc4324ddc02b75c2c27ee81a5e",
-			20.0
+			20
 		],
 		"gun.gdshader": [
 			"262f7a39b0b1682b72396c15718fe93bcaf33a04f719df255ab084b49a17be87",
-			502.0
+			502
 		],
 		"gun.gdshader.uid": [
 			"577dbee997666b0189048120dd29b05c43611699641929c656ac42e051fcc458",
-			20.0
+			20
 		],
 		"hail.gd": [
 			"f0886e86bca7dd9028641d0c72953149cf1129787c117a99c3d9a61c44a17509",
-			2354.0
+			2354
 		],
 		"hail.gd.uid": [
 			"2ae2fb9f448a00b62ab31cc26527b7545407270f0d6340a5c90f239e33ceec13",
-			19.0
+			19
 		],
 		"handy.gd": [
 			"c00f12e689ac29f01f47c502b113a570f7b3cdc49d2311ac9b16740f95632c2d",
-			23882.0
+			23882
 		],
 		"handy.gd.uid": [
 			"f1f0ff98ded6753bcc9b52b2bc2d69e9820fb3a6907775bfcbb31f0d426fd6f6",
-			20.0
+			20
 		],
 		"hearth.gd": [
 			"f3d8ff43b1bf09e831ce60709c4b51b92afd737c1cc8b661b47c274b4e7e9677",
-			8736.0
+			8736
 		],
 		"hearth.gd.uid": [
 			"4658f832c3f1f822f70a08dc80cdf2bd2c06aae25813fc9f4f61c5a13885a30e",
-			19.0
+			19
 		],
 		"helm.gd": [
 			"647c75b4a1e53013a25a2bb89dd56c9a67f846a4ce310ddbe9a494899c1b3b08",
-			15160.0
+			15160
 		],
 		"helm.gd.uid": [
 			"1e72633770c4db1e17de0f3b587fd6e3d880698aa6217e6f49e7c8b9e120205b",
-			20.0
+			20
 		],
 		"house.gdshader": [
 			"d74585ae67e87eedf681ff712c4f944dfe88021b1e8c9b365ceab5c8f20f8601",
-			1630.0
+			1630
 		],
 		"house.gdshader.uid": [
 			"c79991eea553e32b2cfbceb06c90dcb735ec31410e88a057158d48e3c113ebb7",
-			19.0
+			19
 		],
 		"hud.gd": [
-			"207142c506e21b8f434c4394382ebcfcd88f4ff9a8b90be0cdae78f9d7c2c0fc",
-			78921.0
+			"f6a52ead64c81d1ad9b608d8bdd3a0d3d7bf1bbc066a09ae59a682e28d3939d8",
+			81142
 		],
 		"hud.gd.uid": [
 			"98158fb98f5356f4933d4c3602420cbc90c6a142b77d19bddca8590f080e36f5",
-			20.0
+			20
 		],
 		"hull.gdshader": [
 			"4d5eceebbbe5a66d313b3fb34a203c3a95ba97126fb9d5e897747f2dddb1baa6",
-			2939.0
+			2939
 		],
 		"hull.gdshader.uid": [
 			"550165579e3b0744f6873499a7f3d45feee0aa0055f475dc200bafccd6c7f6f6",
-			20.0
+			20
 		],
 		"intent.gd": [
 			"a28132438c75f3e994608716d4f5ee2b7571baab69987c2ca056a91c9bac6af7",
-			28019.0
+			28019
 		],
 		"intent.gd.uid": [
 			"8a3676fff9403b9e1fb9896dc8cd736256ef05ff8eecc3adc1a0caba5ca0bcc0",
-			20.0
+			20
 		],
 		"keys.gd": [
 			"a321b1e6bc2b2485975d2f8e41f9f39e122f5d712252a894b1e5124bc67f02de",
-			4389.0
+			4389
 		],
 		"keys.gd.uid": [
 			"d4415513ef82004f005f0e331931d113e7c7f0acd6b831c6af1f2daee5eed74c",
-			20.0
+			20
 		],
 		"kin.gd": [
 			"dae3284f6c93572f4d5b455bd54827b519f36b055f44ce9dfe3bac9468673ed7",
-			33899.0
+			33899
 		],
 		"kin.gd.uid": [
 			"443f28e673bfebf35610a3b37870c0a847666221748b503f2127c0f6a0936a1f",
-			20.0
+			20
 		],
 		"land.gd": [
 			"684368e424e15a93ffe4aa412bfbd9d222e60f42bfc4e70c98146e1560b7fe41",
-			1574.0
+			1574
 		],
 		"land.gd.uid": [
 			"0a32b2aacd0104264d8e29ff687501414221aa15ede4a04dec9284bab2e907dd",
-			20.0
+			20
 		],
 		"lane.gdshader": [
 			"e45d82d95dd95ffd2d7a2dc489f696b14924118474781892671d14c4b55f1b21",
-			665.0
+			665
 		],
 		"lane.gdshader.uid": [
 			"749ea7893abefd57ca3758263f3a18f16704740cc9ba521d382708334a7eb191",
-			20.0
+			20
 		],
 		"launcher/boot.gd": [
 			"e818583fbd1da3a74b849ab3d701e30022bb39fc94f32843dd6fdc3194daa44a",
-			1093.0
+			1093
 		],
 		"launcher/boot.tscn": [
 			"cbf18a6df576a432ee3ef131a0a872a3f6663409657b597e8be2a1b40280db86",
-			150.0
+			150
 		],
 		"launcher/crown.svg": [
 			"aa92404f0a2144a9d467a24d6fe7669758b10e367a31c6119d0adf446d1f8251",
-			1010.0
+			1010
 		],
 		"launcher/launcher.gd": [
-			"ded6756a017c4ce459a8f1a8b4cbab51d72b5618ff772e5d7c3243ea9b7e2a6f",
-			39917.0
+			"77491baef8fed5cf898b80aa87c05d11d1845a0221fae9b110884ad2380daa59",
+			40810
 		],
 		"launcher/project.godot": [
 			"4f2617a6b8391b61864a2ae4464a7a72df656cbde53c9d194a1b660b8bb47c54",
-			454.0
+			454
 		],
 		"life.gd": [
 			"30e82ab89ddb44bcdc14b0946323fc7d965a7085a597f5954300a1e15ce62099",
-			15339.0
+			15339
 		],
 		"life.gd.uid": [
 			"d2f37d416a1c7e9283b7cf530efad093df49b74900ec20882a03395a1419f8a5",
-			20.0
+			20
 		],
 		"line_up.gd": [
 			"6bde0cf6eae92d2688bddf834c12a97369da5b5c37f35b8e116d6d4f07962bec",
-			11179.0
+			11179
 		],
 		"line_up.gd.uid": [
 			"ff75b892a4f8cadd25da066e4c625103d9dc629ecd6172f25bd31b816473fe20",
-			20.0
+			20
 		],
 		"lines.gd": [
 			"b4142e1531444be99b7e8e53c3b81191fceb4d312ad499f2772dd09109cd74d7",
-			11831.0
+			11831
 		],
 		"lines.gd.uid": [
 			"416f10d69929160ef237b9eec434d7324623db6c85442cde180cfca2c36ad889",
-			20.0
+			20
 		],
 		"lookout.gd": [
 			"9059b9701c1a7831914062737ba815376770890977bb42aa56028aeeed184a6f",
-			9181.0
+			9181
 		],
 		"lookout.gd.uid": [
 			"a5dd82f228efbfac8a30d9cb59cab52536ceb115a7b07071833d99bf9c1dd4a6",
-			19.0
+			19
 		],
 		"lore.gd": [
-			"50c1ecbcc61cbd5bc0b56b5ed2700be32b719fece8737a1e692ff74e37dcf979",
-			45944.0
+			"55eb117098524462ea2380df5fbcaaeaa6123da7c444f36a1c5635f8f87257a3",
+			46633
 		],
 		"lore.gd.uid": [
 			"eb32510294de06b2de73ec747fa72bf7fd6ec4db4a60533e18f051f500fb08e5",
-			20.0
+			20
 		],
 		"main.gd": [
-			"cf19866a0431d5c994855dda525308cae21932aa75ce66425435098337774efb",
-			180970.0
+			"c12ad9830e1161cdac51fbfe36606fee722e66d75084711b22b54f6392a1f5b4",
+			182030
 		],
 		"main.gd.uid": [
 			"99991157ce10ab1f9f6ad3d93c07d3b3082ee46fb0edcc4e51012f2378a7efd2",
-			20.0
+			20
 		],
 		"main.tscn": [
 			"182b3989c0f1b29435d36fa0ac4bb525b93596d2f092514c2f361bf4a7790299",
-			151.0
+			151
 		],
 		"map/europe.json": [
 			"dde1f4787a1f7b2c08cb1ddabd8749c951472d6f523b84d303ca53895009ccc5",
-			453572.0
+			453572
 		],
 		"map/relief.png": [
 			"7444ad56b0ca0b501f68535df4c9cf5e89d0619fd6df43a6bdccba57c20f445c",
-			5393079.0
+			5393079
 		],
 		"map/relief.png.import": [
 			"5ac7c44381755caa49aa6c11b2f13a57d1380c27c36826af37f9158c082d023f",
-			1031.0
+			1031
 		],
 		"map/rivers.json": [
 			"e4a0281a9b2a596aec44ea5d4f967fe10c7dc9d566e942304a18a93850fd1ef0",
-			46553.0
+			46553
 		],
 		"map/zones.png": [
 			"97216d6a3405afc48710b3b387ea1c4f7ee85ef5f865a157b8c25b4ce44230db",
-			133236.0
+			133236
 		],
 		"map/zones.png.import": [
 			"9b41344697a15ac1ea7fbb054dc4a0b0f821f8f24400fabdc9f642c7f0512dbe",
-			1028.0
+			1028
 		],
 		"marks.gd": [
 			"b8e5ef2bc02b4ef964b2e7f2dcd5577545093fadf26b8f7907a4be68c8a9b647",
-			2679.0
+			2679
 		],
 		"marks.gd.uid": [
 			"2afa77427ce5d69b47218407421d785759aac646e5df96d8c3d9b89e8dd84e34",
-			20.0
+			20
 		],
 		"marks.gdshader": [
 			"9c805f3cee8b9e5a6a00d5b53b446ee37041701198f1092688f6d25fbabf30b7",
-			563.0
+			563
 		],
 		"marks.gdshader.uid": [
 			"d4c6e1ad9e41e0f6639d3ab7becba102cd0a387a4e02ee885040e49d31264158",
-			19.0
+			19
 		],
 		"meshes.gd": [
 			"6b6a9913c325a0b00066b26a90a6603d12fe2f1cccfdce15ac2d45e16349d7d6",
-			55803.0
+			55803
 		],
 		"meshes.gd.uid": [
 			"cd2b3f9b664874e0197fa653e8c23f1032e908d07bce854013b4805d2df533c0",
-			20.0
+			20
 		],
 		"mill.gdshader": [
 			"44395989c623f477f7200763e49cb2b4c21398996b31dee8b432037bc5c463d9",
-			494.0
+			494
 		],
 		"mill.gdshader.uid": [
 			"801928d57a45c911f8afab0a323a54652713df2be757baaa9a757307e6f4e1ca",
-			19.0
+			19
 		],
 		"muster.gd": [
 			"3a39fb80bf26c10409861a6443963f96591ee4b78e0f056027a8a8a2e0b915af",
-			7296.0
+			7296
 		],
 		"muster.gd.uid": [
 			"816e60a60999f866666beece5e078c3893b71702ebbb405a23ac2c0e28e107c0",
-			19.0
+			19
 		],
 		"nations.gd": [
 			"3e55496c8e1b8349c794e4e34d1580347bca666b6f8697dd16a46c1df56f0167",
-			43832.0
+			43832
 		],
 		"nations.gd.uid": [
 			"0d004f76f21fb852c5f4433b2ff2da7d209fc50c6be31a2c405ac96d25d0fdf5",
-			20.0
+			20
 		],
 		"navy.gd": [
 			"f00e144b976483f7d0bcd564ccb8ef01c7770a99587010adba21d323a33aa3ba",
-			27478.0
+			27478
 		],
 		"navy.gd.uid": [
 			"d216f3a6d9d232db96f76b5ca0d9e0a050f54fabbd799ace9332125140df6ccb",
-			20.0
+			20
 		],
 		"ntw.gd": [
 			"4cd79a574a4c36379c3fb2ca03afa43698d62f2b2c5147c94378dd46e37ea914",
-			20176.0
+			20176
 		],
 		"ntw.gd.uid": [
 			"53d3dcd3b9143df06fe1cc4bc41828ef6cbda1ce91e57490200b83e30a8c6335",
-			20.0
+			20
 		],
 		"ntw.gdshader": [
 			"48eff0672996e0458d6930fdde9a5263c8577ae931611389a0a2277ec1aae124",
-			25257.0
+			25257
 		],
 		"ntw.gdshader.uid": [
 			"d479a2da67c765a38e6462bd0312edbface63c581efde15212f2a1e8df30c129",
-			19.0
+			19
 		],
 		"ocean.gdshader": [
 			"2ed185d71e385c0f4719c2178059c637b0fe8f2f7f8ab4088fe0c623281785e1",
-			2332.0
+			2332
 		],
 		"ocean.gdshader.uid": [
 			"190f9ff80b3d640d2b603af7e6e1c55fca4d6b4f5929694ded1656101e9519e5",
-			20.0
+			20
 		],
 		"options.gd": [
 			"e24b32759e74e8b95e6b9f0ec1c4d4be25a0938e232cecdf405d615199d589eb",
-			11985.0
+			11985
 		],
 		"options.gd.uid": [
 			"c111e1c51fc77c0b54ef761eb3b95afaecc6dddc0d07f119032b3090587860d7",
-			20.0
+			20
 		],
 		"paper.gd": [
 			"a75974b40204389b7bde59ff8c326e78774252ebb98df607c80bc0a081016a05",
-			40288.0
+			40288
 		],
 		"paper.gd.uid": [
 			"a5ec54adbd0a942fd10e961529fa548e8964804422fd07890f10f22537b8b458",
-			19.0
+			19
 		],
 		"park.gd": [
 			"def098d0ff5b444be11dd20002a5207e67364384c95a6f5f2515af6880a536c1",
-			27542.0
+			27542
 		],
 		"park.gd.uid": [
 			"809b12b76e053c57c231b162d0f37d4ccdaca66aacdbe0079166d3a4badc7f70",
-			20.0
+			20
 		],
 		"people.gd": [
 			"4b4fe8257906c7c0514e2a2509102e04a76b0348cd6420e77dd4c48321097756",
-			27620.0
+			27620
 		],
 		"people.gd.uid": [
 			"08ac05ca33458062a8570028e3e5ca905bb494193ecb24fe12fd141b50043060",
-			20.0
+			20
 		],
 		"placing.gd": [
 			"cb46410944c3551199cf5ed2b803ab23b6956f7a9f87124caeb3eff52446b82a",
-			10186.0
+			10186
 		],
 		"placing.gd.uid": [
 			"282cf62af3455693a6ec6b05a981e6bbb2a99c883417b791943b12d52ea195a0",
-			20.0
+			20
 		],
 		"planner.gd": [
 			"09f3063f582b92c16c221b27d018c7de1f9b9e6131f988b21457ccdb15c8f22a",
-			48612.0
+			48612
 		],
 		"planner.gd.uid": [
 			"fa62dafad63980504bac96b5d195eff224a1ffb2f3fc43974e4325f4e7fd2a3b",
-			19.0
+			19
 		],
 		"pows.gd": [
 			"712c744e48f9dc5e726117e2ab90ed46de4d99f5c921e6d88cee46ab4fece5d5",
-			22699.0
+			22699
 		],
 		"pows.gd.uid": [
 			"6341061bf76ca04381128b6fde863a9e7ebe0a0f21e4cf4c36b5805db72e803d",
-			20.0
+			20
 		],
 		"presence.gd": [
 			"6b39090713a7ce4b901ad383ac4f4abda17d719c76251314a3bf2872683d2a33",
-			4460.0
+			4460
 		],
 		"presence.gd.uid": [
 			"2e17853cbd8e63d69019db8adc5d4d321eb27e0b846ec19de5447d236951a1d3",
-			20.0
+			20
 		],
 		"project.godot": [
 			"b9fc62da809398ac7d29ffb1aa5920e456ecac325d395c11f0ad5c84bf8aa895",
-			1341.0
+			1341
 		],
 		"proving.gd": [
 			"b29abdad43fbc33bc36f6c0fee9a79ae3f9d6ca46669f99c04c978b4ab2cb1f3",
-			7348.0
+			7348
 		],
 		"proving.gd.uid": [
 			"c9a57e9564e2485aa45b283a6f90e07d4e6ffe0ffac5a88c9a038ba1f28b9c69",
-			20.0
+			20
 		],
 		"quarter.gd": [
 			"081bbfe242c7878d76eb5255d2f62eac7caa943216b6c7ecc5b8680552ed8be9",
-			32707.0
+			32707
 		],
 		"quarter.gd.uid": [
 			"55694538d9f569ec7a0ac7c5dce03c6c04795b8569d6fd0835876befda78644d",
-			20.0
+			20
 		],
 		"ration.gd": [
 			"4597afa00530ead1da96c688d178c8f3424886fd3db45fc02e484c504b99871f",
-			11191.0
+			11191
 		],
 		"ration.gd.uid": [
 			"6e5c4dd40eb04f5bdf12745511dc7ab809367be0015f5ca77b2e9c33b7cb5476",
-			20.0
+			20
 		],
 		"realm.gd": [
 			"4860dee5ec909f7fcf2caf809fd102a8d335d23b915e751206b511bd6be66f16",
-			123196.0
+			123196
 		],
 		"realm.gd.uid": [
 			"f7785f1567a45b68abd76a1fe8dadf26fab323d3f697216323b9d6626b094bd7",
-			20.0
+			20
 		],
 		"relief.gd": [
 			"3aabc7fcc12dc6059cfe42b447731b260863b684d9fb2a343b6ee0e3a889d997",
-			5145.0
+			5145
 		],
 		"relief.gd.uid": [
 			"e3f604ea7253ceb85decb9942146f888a67e4f943c0f62041fa6d6f892e59161",
-			20.0
+			20
 		],
 		"relief.gdshader": [
 			"d4c15841b8023f595db3efa0ffc0eec0095be735e9eb17f66069bbfd94009c3d",
-			12892.0
+			12892
 		],
 		"relief.gdshader.uid": [
 			"0d7d77abb0f4c3018ef4fce07737d521226a91b461bcd76713ba321c8307d5cc",
-			20.0
+			20
 		],
 		"rig.gdshaderinc": [
 			"2221bbea9df5cdb04e012f93f24030f4a2fdb4330651d59db600aa7ddbb3ab4f",
-			1044.0
+			1044
 		],
 		"rig.gdshaderinc.uid": [
 			"ea6395dce9e10e1f4a57439ed4852e814283c4932f59f594267ad2f29dc9f93c",
-			20.0
+			20
 		],
 		"road.gdshader": [
 			"5aca3a2762c9da0a3952a956f868aba134b469b4bc9e2c5442b747c864a7753d",
-			1808.0
+			1808
 		],
 		"road.gdshader.uid": [
 			"bc1332bcc2f3b542d41173b860e9ddd0b6bdb90aeee1ee7e584abc1012077a57",
-			20.0
+			20
 		],
 		"rooms.gd": [
 			"94ac49f683e6e31f39d9b8e2072b42e37c51536137e35112c4993387c57a8da8",
-			30897.0
+			30897
 		],
 		"rooms.gd.uid": [
 			"18d2a4c61a4403ba2540fb98f37624659a35d2bcffd231f18d87317a13335410",
-			20.0
+			20
 		],
 		"rope.gdshader": [
 			"3882c7ca36d8d785298141a63d7b1c22ef6f4f49ce91371e1db761ef8bf7b98b",
-			971.0
+			971
 		],
 		"rope.gdshader.uid": [
 			"c7a7468906a8ce01bf4b0cb3d3498bee07a57972994f263b19aecd89e72e9766",
-			20.0
+			20
 		],
 		"rules.gd": [
 			"b7de12c977434d9ea9139541cc95cca0b5e62763a70685a3b5d1774b10380287",
-			150475.0
+			150475
 		],
 		"rules.gd.uid": [
 			"33fde9bddd30482fc24a1bf88e8e40bbd98f42556ea52a1810a9c62514ac5078",
-			20.0
+			20
 		],
 		"sail.gdshader": [
 			"6826d7ff1e99d8874ecb1f348d5616c9efcec9760e03ae0e9bd8777a263cad0a",
-			3790.0
+			3790
 		],
 		"sail.gdshader.uid": [
 			"c07ecf3fc9360d88ed7d32a1ee93ed7ac2de047ff3702d671e617aed83189336",
-			20.0
+			20
 		],
 		"saves.gd": [
 			"ce4f038a32e94ddd70a79ea351bc112134de998651e1da987a4731c7430aee10",
-			15962.0
+			15962
 		],
 		"saves.gd.uid": [
 			"b9ff651a9cc879eb6c16d510809a2b96436f529b588ac62f512f9c0b911ff7d8",
-			20.0
+			20
 		],
 		"scar.gdshader": [
 			"b8c0d28045be7b2c6a53f60e43cfd07cac1642b8e0bf4dfa181106969f3bcd57",
-			3665.0
+			3665
 		],
 		"scar.gdshader.uid": [
 			"957bd108e0e0cd5997e760d695b19e1531593745695fae2c7a49a6c3f2e81b10",
-			20.0
+			20
 		],
 		"scenery.gd": [
 			"3fd50149768982be240fac11319bbc452267591b4c46bc2d70c70f0e94efb580",
-			14973.0
+			14973
 		],
 		"scenery.gd.uid": [
 			"16b39bd58061e29ef663baf736e9527a063c4191683263868e6430114e96c024",
-			20.0
+			20
 		],
 		"score.gd": [
 			"ebc056b6d8ef8898c1b65148a4372716ce91b573de9425075c21aad17adee845",
-			4311.0
+			4311
 		],
 		"score.gd.uid": [
 			"5618561c29a39282b7dc911cb8b8a7fa1ea55bff8f9986f122d9bb8d02f5c418",
-			20.0
+			20
 		],
 		"sea.gd": [
 			"d65ad0f433d506c2a027a6c828b5f86bbf5013963674330d807354c52c4a3f8e",
-			34716.0
+			34716
 		],
 		"sea.gd.uid": [
 			"778ab2745b01963d73124d5d5a82d4faebbd9537044fc8bfd7aeaa218a58333a",
-			19.0
+			19
 		],
 		"season.gd": [
 			"ceac951ca69f6e5729070f9798b60760adf6ca352aba0705dd473e4022e6678b",
-			11640.0
+			11640
 		],
 		"season.gd.uid": [
 			"bc301929291212acaf700c4373ad5024614735be35c21f0679118d9b976c83be",
-			19.0
+			19
 		],
 		"ship.gd": [
 			"4f832f6cf50cecbd89363e3a9c66d963b8cd6586ca79c9e07196f5f96ec0f094",
-			16370.0
+			16370
 		],
 		"ship.gd.uid": [
 			"3d1e2c18ea060d9032d9adcfe98c43009b1db3efece1712314cd10ab9b63c769",
-			20.0
+			20
 		],
 		"siege.gd": [
 			"3b549d1bf392a747d31d81ee3679018d58ce75c3bece6d0b4b97bebdb777876f",
-			14218.0
+			14218
 		],
 		"siege.gd.uid": [
 			"38477111e8030973376bf98bda965b2d985ca9ff0ca0971444dcad6de57c7f58",
-			20.0
+			20
 		],
 		"sites.gd": [
 			"0e881860f16eed961af129330a32ec7d94238d3adb72273e995d717477ff2ac9",
-			17631.0
+			17631
 		],
 		"sites.gd.uid": [
 			"302116027de6c666a73fb7ca1eecf2f812bab400934a08f947f5295c56ffaa31",
-			19.0
+			19
 		],
 		"sketch.gd": [
 			"2ea892488f82be11a158ce3dfa0bca7177efa6b71a488c6c5496c8c18b03fcce",
-			17831.0
+			17831
 		],
 		"sketch.gd.uid": [
 			"185467b191f47f7740134d2de3afa75bb2f1ed87452e709a98b01bf2827c812f",
-			20.0
+			20
 		],
 		"sky.gdshader": [
 			"09d4c8fb0a433386e74f64079a41070536ecaf179cc220e8b8bb46ee92d7d53c",
-			2189.0
+			2189
 		],
 		"sky.gdshader.uid": [
 			"f65e770c44dbbd4eae5df6a136da1599448bffd857f97bd02dbf3bd9aee7113c",
-			20.0
+			20
 		],
 		"smoke.gdshader": [
 			"1a2e47cc4553684f3db88e3293458fc698250dce26b2a6d612bc1474a39d7e33",
-			1385.0
+			1385
 		],
 		"smoke.gdshader.uid": [
 			"8f7f401f34f54795bbfb070cc25e5d2c934cee23cf112d5e10f9d89847527278",
-			20.0
+			20
 		],
 		"soldier.gdshader": [
 			"eb14b4e65815ec27b30711e37cf5a6010d33185887b01324d4f66363eceae1e2",
-			21307.0
+			21307
 		],
 		"soldier.gdshader.uid": [
 			"19d033e8fd5e8152bb71f8fa1ac162eceb0fee383ad80095cd5f5da191df43e5",
-			19.0
+			19
 		],
 		"sound/birds.wav": [
 			"7547bb7bb8da1d3023a5f79f95b3eae972bcf6baa4216b3f1dd511e68f97954b",
-			1852244.0
+			1852244
 		],
 		"sound/birds.wav.import": [
 			"8509ca5ca7ab0584fca6f4ddb3be4e5660b2346c7a0a94714bd6ba1262bd4572",
-			479.0
+			479
 		],
 		"sound/bugle.wav": [
 			"32d56cfce10b56e2cf61ae061d442f7dda2cf7416290dc9bf0e5c68b54a92e36",
-			202902.0
+			202902
 		],
 		"sound/bugle.wav.import": [
 			"80df1387d36ec79080611f1acb4c15cf97c88e7c663c3d2dc34bcae0f500dd3d",
-			479.0
+			479
 		],
 		"sound/cannon0.wav": [
 			"bdaf1dfdcee741115e2784447f7c0040308a158da7bf00f42453c797c803d043",
-			317564.0
+			317564
 		],
 		"sound/cannon0.wav.import": [
 			"f4989569dc4bf5bd4bf4f7f0434c17b3458311efd98e9a163118347da22a3e80",
-			485.0
+			485
 		],
 		"sound/cannon1.wav": [
 			"fc6d11a5501713aab694f789e3f51b57c11a26f7e89e426194dedee69f8f6ac8",
-			317564.0
+			317564
 		],
 		"sound/cannon1.wav.import": [
 			"a093c1ec7774a9c580490a94d12bb3b81fc8455462265296265511d007a1fc1b",
-			485.0
+			485
 		],
 		"sound/cannon2.wav": [
 			"cfa5116e0c4fdfa2c6378e83e53d3782df4a66ea1c20a78ab8e9d78f11dff336",
-			317564.0
+			317564
 		],
 		"sound/cannon2.wav.import": [
 			"727574761946deceefad62ec43120880833fde60eddf88443665143a2a847f0c",
-			484.0
+			484
 		],
 		"sound/cannon3.wav": [
 			"ca7d11e5890bf5e402a3d59d898a1800a1004c337f3bd99d43cc99b8480fc40e",
-			317564.0
+			317564
 		],
 		"sound/cannon3.wav.import": [
 			"5191fe0301d092216ad792c1306d8e5558c267c693dbfa64d9445ba92644d259",
-			485.0
+			485
 		],
 		"sound/cheer0.wav": [
 			"f4ad7116ebafb54c0410b69a2051a810bd9e3b2c3eacd2827414376b67cc2719",
-			317564.0
+			317564
 		],
 		"sound/cheer0.wav.import": [
 			"f9586421965147224e2f00460e07ca67be1edaed70144830ae20103d989bcc43",
-			482.0
+			482
 		],
 		"sound/cheer1.wav": [
 			"1de69f67ef28fe544334902b25ce4ccba299f58438d2eb5f383d1a80b9774989",
-			317564.0
+			317564
 		],
 		"sound/cheer1.wav.import": [
 			"337aa2f962abdba1944fd1824646c4d568f9e7c9d604d42a49f8e7bf0f564e0f",
-			481.0
+			481
 		],
 		"sound/distant.wav": [
 			"dc36553719e009ac1fb4862cc33a42acd21e3b6bcc203a64f3df5c3556052238",
-			1764044.0
+			1764044
 		],
 		"sound/distant.wav.import": [
 			"e723c6c7a3e27c76baddc98e2bad64253f576466a785a9a9bbbd33efa1b795a1",
-			485.0
+			485
 		],
 		"sound/drums.wav": [
 			"74567ae8505d9bb5ab38787325fc02c5ec96e891539099057ae727b80d1ed8c3",
-			811482.0
+			811482
 		],
 		"sound/drums.wav.import": [
 			"c1b2b96dca145f7e624bf45e616fbe0d6e7773972ec2eaf0818ce08c9ba8ed39",
-			478.0
+			478
 		],
 		"sound/hooves.wav": [
 			"ceaac78f0a1e1c3a2d78ddafed15e721e5d5239f4ea2970c7cea78669f086fa1",
-			361664.0
+			361664
 		],
 		"sound/hooves.wav.import": [
 			"9b5c5d016daccfa01914fd828998133a0e8ca3923f8b4ab5234b9330f0334794",
-			481.0
+			481
 		],
 		"sound/march.wav": [
 			"1665826db0ea448dbb55a667cc4af1f9a68f247293720c129ad707b15754e7db",
-			405762.0
+			405762
 		],
 		"sound/march.wav.import": [
 			"829720cf8d5cec0a25c80021c1b82193324c141c7ffbcff73a4abf33350a5d13",
-			479.0
+			479
 		],
 		"sound/melee.wav": [
 			"608d51c249fc3f3147cda2950015047d378105c0fca2ee7e56e107c35bf21c56",
-			493964.0
+			493964
 		],
 		"sound/melee.wav.import": [
 			"a61bd545858216606f7a74fe10db317051b5c126e10a3359768ec74e7807669d",
-			478.0
+			478
 		],
 		"sound/musket0.wav": [
 			"44396222b63aa77f05f941053d0cc053f2f1e7eccc0160cc6e11875e6e9f8374",
-			145574.0
+			145574
 		],
 		"sound/musket0.wav.import": [
 			"725c5524e07902c7f99b7309c2a511ebcd7ef77a93cedd3fdcb877d6461e746c",
-			484.0
+			484
 		],
 		"sound/musket1.wav": [
 			"7e03acedc7ff4a2a48bf03aa82fcfef18366c92a9e0500dca0e7e2053ed56cf2",
-			145574.0
+			145574
 		],
 		"sound/musket1.wav.import": [
 			"58bcac0059c8c9e0298f67663ef6b60482bd5fc04b71571cc6f757ce40fa2fac",
-			485.0
+			485
 		],
 		"sound/musket2.wav": [
 			"e57060c634109ced04eaa90fdaa9218b54052ca884bd4129e2d5baa0ff90205c",
-			145574.0
+			145574
 		],
 		"sound/musket2.wav.import": [
 			"913d2112d2362fe665346a7b0f8c6be10810a5246aad6bf47a230421d3e19c76",
-			484.0
+			484
 		],
 		"sound/musket3.wav": [
 			"9c9a32e8e6aae90715e6417dcff405d3014d70dfa83aad8407d24970a013de52",
-			145574.0
+			145574
 		],
 		"sound/musket3.wav.import": [
 			"e58bdb196b0a8e49d1748e5332fc1b080bdfe477542bc48dd76f2600920fc662",
-			485.0
+			485
 		],
 		"sound/musket4.wav": [
 			"5952b34fb8747ae114f2730894fbbfa4bf70089e2a98f2b49abdf5c30d347af3",
-			145574.0
+			145574
 		],
 		"sound/musket4.wav.import": [
 			"7146288918137a02eaa91361885604b19a6ea9fa2d3e4278564503a3c2e21ea9",
-			484.0
+			484
 		],
 		"sound/musket5.wav": [
 			"da3e952a6b4e6ee0bb3988c982be13a88564f0597f38b0583088694e8e29d46f",
-			145574.0
+			145574
 		],
 		"sound/musket5.wav.import": [
 			"83f0498e9b923d01900a48519426a593a5a3e01c78a280cdf93c3b4100ccec1f",
-			484.0
+			484
 		],
 		"sound/thud0.wav": [
 			"7a21e7441ea1e274a530a28ea832a83b192beffba9b6d7c359fbb99e6e3e0e55",
-			79424.0
+			79424
 		],
 		"sound/thud0.wav.import": [
 			"ef75ee327a2e0207c270aef537935f65be67f425b7ef53ec83d437c52d6f0ea5",
-			479.0
+			479
 		],
 		"sound/thud1.wav": [
 			"bab8dad99cf907798259f394f45734ad20b323b313df258344bd797521d7d8e4",
-			79424.0
+			79424
 		],
 		"sound/thud1.wav.import": [
 			"43768aad81cc3b66123debcc3bfb0ec9b04ee53cebe334d82f262ce67a44c9a0",
-			479.0
+			479
 		],
 		"sound/thud2.wav": [
 			"9988f58b6f8e22179c38504b601daf1551404be2320029376130e7d211c67ae5",
-			79424.0
+			79424
 		],
 		"sound/thud2.wav.import": [
 			"b11da4782c56063382c4ec55320f82f40558e41002b84dfd9661ac330ad5f3a1",
-			479.0
+			479
 		],
 		"sound/volley0.wav": [
 			"eacfd8f46ff8145df1760024575eb2c77f69980446b5e3b1f9e5cfed9c8c3add",
-			282284.0
+			282284
 		],
 		"sound/volley0.wav.import": [
 			"7e79c153c290e4f8805ced2cdcb1eb620904f527393dd3f941f4201aa1200484",
-			485.0
+			485
 		],
 		"sound/volley1.wav": [
 			"20e12e9c561020f7fcc523953fd08be2f86bf147364bf376e9114fee793d6627",
-			282284.0
+			282284
 		],
 		"sound/volley1.wav.import": [
 			"f71ed3c5d45d063325754cc013d9578e87226168394f3310b1453f014407ce15",
-			485.0
+			485
 		],
 		"sound/volley2.wav": [
 			"54b3b6590763259c4b7edb2ffb247f6da64c38f1eed594e3699406f46f4cdb92",
-			282284.0
+			282284
 		],
 		"sound/volley2.wav.import": [
 			"7ecba860ea2e54bec253bdad01ee10d1b74b07315e335cc64e28b1e9fdac0407",
-			484.0
+			484
 		],
 		"sound/volley3.wav": [
 			"b5ca9ddfeec12c7e5d05c474fc4925c57d4629da2fb9714ede6fa6a858e99a96",
-			282284.0
+			282284
 		],
 		"sound/volley3.wav.import": [
 			"a60f330005e90709550e25f4e37a85cfdb097ef95c252c169769483d1555a29a",
-			485.0
+			485
 		],
 		"sound/whizz.wav": [
 			"7ec4910e45d726fda723d10131578f594925d192e95ad1ab9da1896568701757",
-			88244.0
+			88244
 		],
 		"sound/whizz.wav.import": [
 			"b3be8e7d323e9f72f0d2b59f02147cd809558a8147e83c4d5e8c287c14871272",
-			477.0
+			477
 		],
 		"sound/wind.wav": [
 			"35b9dbd66f70af640f1e5621f620ecbb8a0049e1dc4af217593ee360911b4b57",
-			2116844.0
+			2116844
 		],
 		"sound/wind.wav.import": [
 			"40df257dd0ff8a4cbc0548a7c6a811747cc40e784e0a7c1323144669a0302351",
-			476.0
+			476
 		],
 		"sound_box.gd": [
 			"2f5530f3b09921423efd5411bfe31c865bbefb9c06d7cd2794c2400bf8d4d6d5",
-			28606.0
+			28606
 		],
 		"sound_box.gd.uid": [
 			"c59cc0fa2fd983c56bc0d9da8f92c96e8a7339a75a1991c95fa34a6fd16704d8",
-			19.0
+			19
 		],
 		"speech.gd": [
 			"39e15f5b24f5091c5885834d71b621bbbf980f9b067c1bdff9288f151bc15884",
-			18705.0
+			18705
 		],
 		"speech.gd.uid": [
 			"3b4b74cccf636d595e18befc1424258dc4775b7a1215057f7a9469e4a5c1f8fa",
-			20.0
+			20
 		],
 		"spies.gd": [
 			"19aca116632a4f5dabf1968ef7c0e113c19a56b86edd0556439065e60e0883c3",
-			15527.0
+			15527
 		],
 		"spies.gd.uid": [
 			"ea389c841d618579ce6d89d9cf57b3b89b16ff80023fd133ce439612151ec52a",
-			19.0
+			19
 		],
 		"staff.gd": [
 			"95fddc0efc19bf8d2898d5845553ad9ce3bc6c49a1fbf80c33e5063bb3b8bcc8",
-			19737.0
+			19737
 		],
 		"staff.gd.uid": [
 			"5f46d05adbd815cc71c16e0ae9f6ee9a3558c23f48e8f651ebfcce1dda86eeb3",
-			20.0
+			20
 		],
 		"stone.gdshader": [
 			"719e9ffbbcd36706d9c920a94468a470568971ced51e6e246a23cbac9cfb5ed8",
-			2847.0
+			2847
 		],
 		"stone.gdshader.uid": [
 			"f7397427afb0fb8b4bd51d53e7be6e1184ff90f4b8b928c98ad9f60222acf1d2",
-			19.0
+			19
 		],
 		"stores.gd": [
 			"ddd8b796715b0b1b4694327abf2eadf095ae7d34ca505e35fae5813c5fb2f9d5",
-			43357.0
+			43357
 		],
 		"stores.gd.uid": [
 			"27a4206595c2f34aced51da972b3c5d6c2ac4347ba2c172a8945e0fb31d00200",
-			19.0
+			19
 		],
 		"streak.gdshader": [
 			"47ef24351f2a0d700aa01e23213268b141ba601cb54126a3fbc8b9bf8789ae0a",
-			1277.0
+			1277
 		],
 		"streak.gdshader.uid": [
 			"809a5d0f21a22eae87aa0bec786bb1de64f3560aab8fec6b04356696de2ee0e1",
-			19.0
+			19
 		],
 		"stress.gd": [
 			"272fe62274aee94ec0329a2ab79f2ec7f60d399df1596b1fc019f88a9077224e",
-			5127.0
+			5127
 		],
 		"stress.gd.uid": [
 			"caf4f9a494b628df6fabdd84732b59f0373c25d3682cf98184bca4851530a6f3",
-			19.0
+			19
 		],
 		"suite.gd": [
-			"a44bd374e7b9f3d2947716da8130193670c1ea79faddfaf5d8f7151512bfe5b5",
-			17725.0
+			"cd6d273ff881429056585e7e7ecb782710902fcf7813fd7bd293e329879067b3",
+			18072
 		],
 		"suite.gd.uid": [
 			"0f4980aee1816e300a91dafc4e95e2d462b6335fb094efec211a60fb8481fee4",
-			20.0
+			20
 		],
 		"tale.gd": [
 			"8e3533acacdf383b9f631acedc0ec8a68b686f9c77e328d4822e61023d10161b",
-			20968.0
+			20968
 		],
 		"tale.gd.uid": [
 			"db1458b47bfa250af93f06e7e1eb23a9cfa2db7a0d20cb761e365830c9ffa011",
-			20.0
+			20
 		],
 		"talks.gd": [
 			"c7e85638c4667aea399d6cef5e305b2e5373bb111d6fa2dcee9618c3f37187fa",
-			20506.0
+			20506
 		],
 		"talks.gd.uid": [
 			"6682a6c3a0b787cda275671a7e0b8d90bafd47379aafb208df5d91b467604d32",
-			19.0
+			19
 		],
 		"tools/ntw/build.gd": [
 			"4b1558f06453a728bbdedc93f3d5a37126a8daba02d035f5f467d446a4b69f4b",
-			90462.0
+			90462
 		],
 		"tools/ntw/busts.gd": [
 			"89fb933a9193ab93387ee759a983ae36e5b5c17cff042d1710fcb833a9f3d0ed",
-			6176.0
+			6176
 		],
 		"tools/ntw/cards.gd": [
 			"6445a883d6e4ce4cbe99235700f4ddd9c145b2390e64e0ff719568ff8129a861",
-			3892.0
+			3892
 		],
 		"tools/ntw/chiefs.gd": [
 			"391e5344e2759b257e35a7c96aec2b6362c83d23214f92d2c6356278cadd8bef",
-			2449.0
+			2449
 		],
 		"tools/ntw/folk.gd": [
 			"e9f7dd92fd1cf2e1c2b56784dd6756254a39345b478b8db58cc5d0ac9e27b8ed",
-			9479.0
+			9479
 		],
 		"tools/ntw/music.gd": [
 			"85174954b86d37ce07de1899ee0e533ea7e59ca28dec5fb61087661f39e4eb99",
-			8135.0
+			8135
 		],
 		"tools/ntw/peek.gd": [
 			"ce69f6c4056b88a1209e540bf041387038c7def01e83879953e84bd8d34ea6c2",
-			3513.0
+			3513
 		],
 		"tools/ntw/ships.gd": [
 			"82bafaee66a4878e6198253c1bf650069f22cad75b0539c9010772bba6fc06bd",
-			16698.0
+			16698
 		],
 		"tools/ntw/steps.json": [
 			"61c9128430cc2c99826dbbaf90507ab15e289127a9b56265776cdea1cf1ad6df",
-			3781.0
+			3781
 		],
 		"tools/ntw/voices.gd": [
 			"dfff2eb92ee002eeb266cf5678e816d31ad2dc7993793d6d2e83ca12e384d70d",
-			7475.0
+			7475
 		],
 		"trade.gd": [
 			"7bd26f934de7c7df20f6ce575845d99168a0113d2d06129ef08cf68580b45089",
-			16270.0
+			16270
 		],
 		"trade.gd.uid": [
 			"16a92606350fe5ca55c8c42af9673c5c0fd16df11bf2bbbdf46ad24062f261ec",
-			20.0
+			20
 		],
 		"tree.gdshader": [
 			"739faf8e1a49786f44e91584bba31f3ede60af7d22a79d2224605a4529b35916",
-			1238.0
+			1238
 		],
 		"tree.gdshader.uid": [
 			"ccc6e0f539d50f49c1ca84b8923fbb657b0b5e02a503e154d87503b36c4dd3b7",
-			20.0
+			20
 		],
 		"turf.gdshaderinc": [
 			"0da202033dc36774d8226394da221c37d01452716c9829840794cbdbe5111bb9",
-			2446.0
+			2446
 		],
 		"turf.gdshaderinc.uid": [
 			"9e7d19255174ad5baa84b0fbd709d588dfd817f16bf02b8d454fcc34e1b8262f",
-			19.0
+			19
 		],
 		"unrest.gd": [
 			"c9296a5665a66cf0aebc1b327a2bbe6455d2f01459e0692afd89c48ac35397d8",
-			6534.0
+			6534
 		],
 		"unrest.gd.uid": [
 			"77da7521e21817c3ac0a0fe9e82256ace778248091846c499af293642730b528",
-			20.0
+			20
 		],
 		"van.gd": [
 			"e566415aa3a52de5551ed6deeba7a3f47cb4385ec5deba0f4f16b75e75458146",
-			10319.0
+			10319
 		],
 		"van.gd.uid": [
 			"8854fdfcf8294b3f188e7ad5225636a96bd0b6a31034d47828fe0c5789f50dcc",
-			20.0
+			20
 		],
 		"veil.gdshaderinc": [
 			"550f3b76cb1e579fb0375f24882ba91e6f584824dfa5ce75b7aeb3e5e4c2d44b",
-			487.0
+			487
 		],
 		"veil.gdshaderinc.uid": [
 			"883f96d9f54154ddba114acd63e199a5ca905f638ed5698910356647fcc2e13c",
-			20.0
+			20
 		],
 		"voice.gd": [
 			"6bb7456fbc55fde50623db91b7f2d1cd0d1dbf7e4d8ced94f5e44de328bb9c22",
-			15355.0
+			15355
 		],
 		"voice.gd.uid": [
 			"c4734a3e29766fcad3d8f7ff9595b1a1745863c11062e98aa4bd2e4a9f05ad80",
-			20.0
+			20
 		],
 		"wake.gdshader": [
 			"0b9e0cc65e293e1e26dce8cb443d87f1c0ebce48387ff760315fed6bbdfecc51",
-			1818.0
+			1818
 		],
 		"wake.gdshader.uid": [
 			"348a365e58b858b5496de9ccffcca209dabb54d56af76af1235f652c6cd5ba47",
-			20.0
+			20
 		],
 		"wall.gd": [
 			"478f1a2cb9893cbfa2632357a1598322e1acc46403320431a2f6f1951555baae",
-			20721.0
+			20721
 		],
 		"wall.gd.uid": [
 			"3ca1d6997e81675baca10346c6ad40175591afbf4b8f2c2b9440f40a4616be84",
-			20.0
+			20
 		],
 		"war.gd": [
 			"edc8f7397787c9346e27cbb0f3b6e42360c34abed12879ba5ce16af475adb79f",
-			23748.0
+			23748
 		],
 		"war.gd.uid": [
 			"2d2a3556bfdbd4b87832b0f47107261cbf77950a6d87c8f1d0debc1e59e6a983",
-			20.0
+			20
 		],
 		"ways.gd": [
 			"4a4adf033ab05d68ac661a3abca8b8c4def9a52b01b8638ccfe1d93d05b9e893",
-			14836.0
+			14836
 		],
 		"ways.gd.uid": [
 			"4fab7e225fd02794c3f7e4b403e32224ec6d68951c9d870394798cbc3dcdaece",
-			21.0
+			21
 		],
 		"weather.gd": [
 			"2c15fb803276a743664c58709c89abc195f40f48efd20e86d0a3d6923c9efd7a",
-			4081.0
+			4081
 		],
 		"weather.gd.uid": [
 			"49e3bd2869be4451d3bc2df96048fb7453adbab8ad55038db12dbdc5b9a03eb8",
-			20.0
+			20
 		],
 		"words.gd": [
 			"ab082b58f29a72a1443d3a73a8561c231ac6dc539834292a07b16572998ec770",
-			97935.0
+			97935
 		],
 		"words.gd.uid": [
 			"5cc0718c5edfa102956818ad8c46c37622b105fac8954c6213ffd1c139067ed4",
-			21.0
+			21
 		],
 		"work.gd": [
 			"6bb5bd8ae88a1a1793a757a3b64cfa7873e7572e6857235476af58a1fe3b3381",
-			16796.0
+			16796
 		],
 		"work.gd.uid": [
 			"f7b0ca5a8010fe2f3a4ddb0ab6ad1e172c3d2f0a3ede45a5ad6bdc395d16fbe3",
-			20.0
+			20
 		],
 		"works.gd": [
 			"600468c5b47562440a8aa175021c5f883fa7cf5a06ff6b9e46aabdc62d70b255",
-			28107.0
+			28107
 		],
 		"works.gd.uid": [
 			"c5e901d4da52be576b03044c3b07d24d332a0a20196e3ea06a448d2fecbc3ad3",
-			20.0
+			20
 		]
 	},
+	"notes": "Version 0.092\n\nA beaten army has to get away, and a taken general is told.\n\n- A battle no longer ends the moment the enemy is beaten. His army marches off the field, and your cavalry can ride it down on the way. \"End the battle\" at the top ends it when you like; whoever is still on the field then gets away. It also ends when the last of them is gone, taken or cut down.\n- The same for you: when your army is beaten, the enemy's horse comes after your runners until they are off the field.\n- A general taken, killed or carried off is told in large letters in the middle of the screen, with the regiment that did it.\n- The prisoner rides with his captors under his own name (\"Prisoner of the 1st Hussars\"). The colonel who steps in has a smaller pin that says whom he replaces, and nobody can be sent after him.\n- \"Their general is taken\" (or killed, or wounded) stands among the reasons for a regiment's spirits for two minutes, for both armies.\n- Launcher: the soldiers, voices and sounds can now come from a second address, so the download has room to grow. Nothing changes for you.",
+	"version": "0.092",
 	"look": {
 		"all": 763935065,
 		"bytes": 111619,
 		"sum": "06a6facd89ac2a8d80ecda279b3ad1796788f69d3b07d6f32e37f17c4f97ddf0"
-	},
-	"notes": "Version 0.091\n\nThe bayonet walk, and cavalry that rides down the routed.\n\n- Infantry walking at the enemy with levelled bayonets steps forward properly. Before, the men ran on the spot and slid.\n- Cavalry ordered by a right click at a routing regiment now rides after it and cuts it down. Before, the order was thrown away unless the riders were already attacking that regiment.\n- Men get their breath back about a third faster while they stand quiet: from tired to fresh in about seven and a half minutes instead of ten. Both armies.\n- Cavalry sent at an enemy general really rides him down. Before, the regiment kept re-forming beside him and never got going, lost him the moment he dipped out of sight, and gave up after any brush with an enemy on the way. A whole corps in hand now sends its horse after him too.\n- News about generals (taken, killed, wounded, got away) stays at the top of the messages.\n- Friends who use the download now also get the mod's drum corps for the advance and its short drum roll.",
-	"version": "0.091"
+	}
 }
