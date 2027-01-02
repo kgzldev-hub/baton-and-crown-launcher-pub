@@ -1658,6 +1658,7 @@
 	"look": {
 		"all": 763935065,
 		"bytes": 111619,
-		"sum": "06a6facd89ac2a8d80ecda279b3ad1796788f69d3b07d6f32e37f17c4f97ddf0"
+		"sum": "06a6facd89ac2a8d80ecda279b3ad1796788f69d3b07d6f32e37f17c4f97ddf0",
+		"from": "https://github.com/kgzldev-hub/baton-and-crown-launcher-pub/releases/download/look"
 	}
 }
