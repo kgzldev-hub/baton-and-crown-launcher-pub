@@ -773,7 +773,7 @@
 			20
 		],
 		"main.gd": [
-			"20a3e573ff0ddff77a34fdfebc9085640885227ff8235e78ccfaab22530256aa",
+			"97bff1e4a06f0a76336f76f2d4432270b865fa2822b04262739ebe7b9549ea67",
 			180665
 		],
 		"main.gd.uid": [
@@ -865,8 +865,8 @@
 			20
 		],
 		"ntw.gd": [
-			"86e7c04bc67b9f8e41e55b64329ebe3e05819ed4f882a734e5a0c20b9cd9a3cf",
-			19796
+			"4cd79a574a4c36379c3fb2ca03afa43698d62f2b2c5147c94378dd46e37ea914",
+			20176
 		],
 		"ntw.gd.uid": [
 			"53d3dcd3b9143df06fe1cc4bc41828ef6cbda1ce91e57490200b83e30a8c6335",
@@ -1626,6 +1626,6 @@
 		"bytes": 111467,
 		"sum": "056c4268d89ed369ee91bc2158e456e705f175a7115a998fc30161f1450da1c4"
 	},
-	"notes": "Version 0.088\n\nThe bayonet attack in two stages.\n\n- With melee mode on, infantry sent at an enemy now walks at him with bayonets levelled while the drums beat the advance, and breaks into the charge about 30 metres from him, running and shouting. Computer regiments do the same.\n- The walk takes longer than the old run, so a steady enemy may load again and fire once more before your men are on him. With Run (R) on before the order they run the whole way as before: there sooner, but more tired and without the drums.\n- A man knocked flat falls and gets up as slowly as the mod recorded it: he is out of the fight about 14 seconds, 8 before.\n- Blows and men reeling play at their recorded speed, and each movement passes into the next in the mod's own time.\n- The melee button and the book (F1, \"The bayonet attack\") explain it.",
-	"version": "0.088"
+	"notes": "Version 0.089\n\nTorn hands repaired.\n\n- From a little way off, soldiers had slabs of skin stretched along the musket between their two hands, clearest in the bayonet charge. It is gone: hands are hands again at every distance.\n- The fault was in how the game thins out the soldiers' faces and hands for the middle distance, and had been there since v0.069. Close up and far away they were always right. Nothing of the mod's models or movements was wrong, and nothing has to be downloaded or built again.",
+	"version": "0.089"
 }
